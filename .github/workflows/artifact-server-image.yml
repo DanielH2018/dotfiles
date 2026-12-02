@@ -49,7 +49,8 @@ jobs:
       - name: Build the image
         run: docker build -t "$IMAGE:candidate" "$CONTEXT"
       - name: Run it the way the pod does
-        run: "$CONTEXT/tests/smoke-image.sh" "$IMAGE:candidate"
+        run: |
+          "$CONTEXT/tests/smoke-image.sh" "$IMAGE:candidate"
       - name: Log in to the registry
         if: github.event_name == 'push'
         env:
