@@ -96,7 +96,7 @@ claude-ubuntu() {
 }
 
 # claude-agents — start `claude agents` as the dedicated `claude` UNIX user (daniel-box moves
-# new interactive sessions there; see server/docs/claude-agent-user.md). It is a separate name
+# new interactive sessions there; see server/docs/claude/sessions/claude-agent-user.md). It is a separate name
 # on purpose: it opens the agents view, which plain `claude` never does. Plain `claude` above
 # reaches the same user only from ~/server. Defined only where that user exists, so every other
 # machine gets no function and no failing sudo. The `id` test keeps it out of the claude

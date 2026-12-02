@@ -785,7 +785,7 @@
            and each ordinary argument that merely contains a flag's text
            (`-name '*-delete*'`, `./k8s-ok/`, `/filesystem/`) is allowed.
 
-           docs/claude-shell-permissions.md in the server repo concludes a flag-level guard
+           docs/claude/claude-shell-permissions.md in the server repo concludes a flag-level guard
            "cannot be written at all" in the native matcher, and a reviewer has read that as
            grounds to delete these rules as decorative. They are not: the #680 denies show
            the native matcher acting on them. Deleting one that no claude_guard check
