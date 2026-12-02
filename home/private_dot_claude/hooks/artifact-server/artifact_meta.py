@@ -14,8 +14,8 @@ defaulting to the constants below, so a test bounds them by argument rather than
 this module's globals.
 """
 
-# Local copy: the server runs under macOS's /usr/bin/python3 (3.9), so annotations are
-# deferred and the multi-except is parenthesised. See artifact_server.py's docstring.
+# Runs under macOS's /usr/bin/python3 (3.9), so annotations are deferred and a multi-except
+# is parenthesised.
 from __future__ import annotations
 
 import html

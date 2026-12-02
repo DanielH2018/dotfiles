@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Standalone tests for the local changes to artifact-server/artifact_server.py.
+"""Standalone tests for the artifact server as serve-artifacts.sh runs it.
 
 Run: python3 test_artifact_server.py
 
-Upstream (DanielH2018/Server) tests the index, metadata and /a/<host>/ routing.
-This covers only what the local copy adds: the bare /<relpath> route that keeps
-link-artifact.sh's URLs working, a root laid out the way serve-artifacts.sh lays
-it out (one symlink per host), the loopback default bind, the Host/Origin guard
-on a live server, the star list's read-only mode, and the star button added to
-served HTML pages. One star round trip also runs here, because the port to 3.9 is
-local and upstream's tests never execute it, and so do the outline script and the
-prune date. So do trash and restore, which only the local copy has.
+artifact-server/tests/ is the pytest suite for the index, metadata, stars and
+/a/<host>/ routing. This covers the workstation deployment: the bare /<relpath>
+route that keeps link-artifact.sh's URLs working, a root laid out the way
+serve-artifacts.sh lays it out (one symlink per host), the loopback default bind,
+the Host/Origin guard on a live server, the star list's read-only mode, the star
+button and outline script added to served HTML pages, the prune date, and trash
+and restore.
 """
 
 import http.client

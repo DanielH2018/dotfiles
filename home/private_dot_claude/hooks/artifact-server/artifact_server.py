@@ -20,10 +20,10 @@ that wrote the file:
     /a/<host>/<relpath>     one artifact, served from ROOT/<host>/<relpath>
     /healthz                liveness
 
-Upstream writes only the star list, and every artifact tree stays mounted read-only there;
-the list lives in its own file, ARTIFACTS_STARS_FILE, which retention-sweep on each host
-reads so that a starred artifact is never aged out. The local copy also writes the local
-host's own tree when ARTIFACTS_TRASH=1, and only to move a file into `.trash/` or back.
+By default the server writes only the star list, ARTIFACTS_STARS_FILE, which
+retention-sweep on each host reads so that a starred artifact is never aged out. With
+ARTIFACTS_TRASH=1 it also writes the local host's own tree, and only to move a file into
+`.trash/` or back.
 
 The index is built ON REQUEST and cached against a signature of (path, mtime, size) for
 every file under ROOT. It is not built on a timer: retention-sweep deletes artifacts after
@@ -35,32 +35,29 @@ contents panel from the page's h2/h3 headings, and, when a star list is configur
 `<script src="/api/star.js">` tag, so the page can be starred where it is read. The file on
 disk is never changed, so a copied artifact carries neither.
 
-Three siblings ship beside this one in the same ConfigMap: `artifact_meta.py` holds the
-taxonomy and the metadata parsers, `_gui_html.py` holds the page served at `/`, and
-`_page_scripts.py` holds the scripts every served HTML artifact loads.
+Four siblings ship beside this one: `artifact_meta.py` holds the taxonomy and the metadata
+parsers, `_gui_html.py` the page served at `/`, `_page_scripts.py` the scripts every served
+HTML artifact loads, and `host_guard.py` the Host and Origin checks.
 
-Local copy: vendored from DanielH2018/Server at 798af1cc36d7, from the role that master keeps at
-k8s/roles/artifacts/files/, and started by serve-artifacts.sh on each workstation. The star list (StarStore, POST
-/api/star) was ported from upstream later, in DanielH2018/Server#4430. It differs from upstream
-in eight places:
+Two deployments run this code, and every difference between them is an environment variable.
+serve-artifacts.sh starts it on each workstation under the system python3, which is 3.9 on
+macOS, so the code stays 3.9-clean. The homelab's artifacts pod runs the image
+.github/workflows/artifact-server-image.yml publishes, which sets ARTIFACTS_BIND=0.0.0.0.
 
-- It binds ARTIFACTS_BIND, default 127.0.0.1. Upstream binds 0.0.0.0 inside a pod; a laptop
-  must never serve these documents to the LAN.
-- ARTIFACTS_LOCAL_HOST names the one host tree that also answers a bare /<relpath>.
-  link-artifact.sh emits http://127.0.0.1:<port>/<relpath>, which `http.server` served before
-  this did, and every link already in a transcript keeps working.
-- The multi-except clauses are parenthesised, and artifact_meta.py defers annotations, because
-  macOS's /usr/bin/python3 is 3.9.
-- Each local artifact carries the repository its session worked in, read from
-  ARTIFACTS_REPOS_FILE, and the GUI filters and sorts on it. Upstream has no such field.
+- ARTIFACTS_BIND, default 127.0.0.1: a laptop must never serve these documents to the LAN.
+- ARTIFACTS_ALLOWED_ORIGINS: every request must carry a Host, and any Origin, from this list,
+  so a DNS-rebound page cannot read a loopback server. The default is
+  http://127.0.0.1:<ARTIFACTS_PORT>, which `localhost` also matches. The pod lists its public
+  and LAN names, and its probes send a matching Host.
+- ARTIFACTS_LOCAL_HOST names the one host tree that also answers a bare /<relpath>, the
+  shape link-artifact.sh emits for a loopback link.
+- ARTIFACTS_REPOS_FILE gives each local artifact the repository its session worked in, and
+  the GUI filters and sorts on it. The filter hides when no artifact carries one.
 - ARTIFACTS_STARS_READONLY=1 shows the star list without letting the GUI change it.
   serve-artifacts.sh sets it on the k3s nodes, where the cluster's browser owns the list.
-- Every request must carry a Host, and any Origin, from ARTIFACTS_ALLOWED_ORIGINS, so a
-  DNS-rebound page cannot read a loopback server (host_guard.py). The default is
-  http://127.0.0.1:<ARTIFACTS_PORT>, which `localhost` also matches. The pod would need
-  its public and LAN names listed there, and its probes a matching Host header.
 - ARTIFACTS_TRASH=1 lets the GUI move a LOCAL_HOST artifact into `<tree>/.trash/` and back
   (Trash). A file under `.trash/` is indexed with `trashed: true` and its original path.
+  The pod never sets it, and mounts every tree read-only.
 """
 
 from __future__ import annotations

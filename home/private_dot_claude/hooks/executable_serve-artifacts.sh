@@ -23,10 +23,10 @@
 # into the artifacts dir always fails. Its Browser pane — the only surface that renders
 # .html inside the app — loads http:// but refuses file:// even for an in-session file.
 #
-# The server is artifact-server/artifact_server.py, vendored from the homelab's artifacts
-# role (DanielH2018/Server k8s/roles/artifacts). It serves a searchable index at /,
-# each artifact at /a/<host>/<relpath>, and the same file at the bare /<relpath> that
-# link-artifact.sh emits. Its docstring lists where it differs from upstream.
+# The server is artifact-server/artifact_server.py, the same code the homelab's artifacts pod
+# runs as an image. It serves a searchable index at /, each artifact at /a/<host>/<relpath>,
+# and the same file at the bare /<relpath> that link-artifact.sh emits. Its docstring lists
+# the environment that separates this deployment from the pod's.
 #
 # Idempotent + fast: no-op if the server is already running the current code and settings;
 # otherwise it (re)starts the server in its own session (setsid) so it outlives this hook
@@ -40,7 +40,7 @@ PORT="${CLAUDE_ARTIFACTS_PORT:-8181}"
 DIR="$HOME/.claude/artifacts"
 SERVER="$HOME/.claude/hooks/artifact-server/artifact_server.py"
 LOG="$HOME/.claude/.artifacts-server.log"
-# The server reads one subdirectory per host under its root, because upstream mounts every
+# The server reads one subdirectory per host under its root, because the pod mounts every
 # host's tree side by side. A workstation has one tree, so the root holds one symlink to it.
 ROOT="$ARTIFACT_SERVER_ROOT"
 # The same label link-artifact.sh puts in /a/<host>/ links, and retention-sweep's G20 row
