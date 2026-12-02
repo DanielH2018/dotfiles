@@ -111,9 +111,9 @@ test('use_latest_prompt_as_title stays off', { skip: tomlSkip }, () => {
     'this overrides the OSC 0 session title; leave it at its default of false');
 });
 
-test('restore and the login item are off only where the startup shortcut replaces them', { skip: tomlSkip || (process.platform === 'win32' ? false : 'the shortcut is Windows-only') }, () => {
-  // Left on beside warp-homelab.url, each one opens a second window at login. On any machine
-  // without the shortcut, turning them off would leave Warp neither starting nor restoring.
+test('the personal Windows PC neither restores Warp nor opens it at login', { skip: tomlSkip || (process.platform === 'win32' ? false : 'the override is Windows-only') }, () => {
+  // Restore loses every shell at a Windows shutdown, and Warp is not a login app on that PC.
+  // Everywhere else Warp keeps its restore default and its own login toggle.
   const personal = parseToml(renderFile(TMPL, { data: { work: false } })).general;
   assert.strictEqual(personal.restore_session, false);
   assert.strictEqual(personal.login_item, false);

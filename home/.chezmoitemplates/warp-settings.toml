@@ -126,11 +126,11 @@ show_warning_before_quitting = false
 default_tab_config_path = "{{ includeTemplate "warp-tab-configs-dir" . }}/local-shell.toml"
 new_tab_placement = "after_all_tabs"
 {{- if and (eq .chezmoi.os "windows") (not .work) }}
-# On the personal PC, the Startup-folder shortcut warp-homelab.url opens the homelab launch
-# configuration at login, so both of Warp's own mechanisms are off. Restore cannot survive a
-# Windows shutdown: the shells die first, Warp saves each as a closed tab, and only non-shell
-# panes come back. `login_item` is Warp's "launch at login" toggle; Warp keeps its
-# HKCU\...\Run entry in step with it, and that entry would open a second, bare window.
+# On the personal PC, Warp does not open at login, and the homelab launch configuration opens
+# on demand from the Command Palette. Restore is off because it cannot survive a Windows
+# shutdown: the shells die first, Warp saves each as a closed tab, and only non-shell panes
+# come back. `login_item` is Warp's "launch at login" toggle; Warp keeps its HKCU\...\Run
+# entry in step with it.
 restore_session = false
 login_item = false
 {{- else }}

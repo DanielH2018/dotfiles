@@ -380,3 +380,8 @@ Scripts/wslhost-interop-reaper
 .claude/skills/security-audit/SUPPLY-CHAIN-AND-RELEASE.md
 .claude/skills/security-audit/VALIDATION-AND-REPORTING.md
 .claude/skills/security-audit/WEB-PROTOCOL-AND-AUTH.md
+
+# 2026-12-02: Warp no longer opens at login on the personal Windows PC. This Startup-folder
+# shortcut opened the homelab launch configuration; that configuration stays, and the Command
+# Palette ("Launch Configuration") still opens it on demand.
+AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url

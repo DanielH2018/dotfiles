@@ -3,18 +3,17 @@
 // Warp fails silently on both mistakes these guard against. A launch configuration with a `~`
 // or empty `cwd` is left out of the list with no error. A tab whose `group` index points past
 // the end of `tab_groups` loses its group. And the file names homelab hosts, so the `.work` gate
-// that keeps it off a work machine has to match the path Windows deploys. The Startup-folder
-// shortcut that opens it at login is gated with it, and has to name it.
+// that keeps it off a work machine has to match the path Windows deploys. Warp does not open
+// it at login, so the retired Startup-folder shortcut must stay deleted from the deployed PC.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const path = require('node:path');
 const { renderFile, chezmoiAvailable } = require('../lib/render');
 const { srcPath } = require('../lib/paths');
 
 const SOURCE = srcPath('AppData', 'Roaming', 'warp', 'Warp', 'data', 'launch_configurations', 'homelab.yaml.tmpl');
 const STARTUP = 'AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url';
-const TARGETS = ['AppData/Roaming/warp/Warp/data/launch_configurations/homelab.yaml', STARTUP];
+const TARGET = 'AppData/Roaming/warp/Warp/data/launch_configurations/homelab.yaml';
 const skip = chezmoiAvailable ? false : 'chezmoi unavailable';
 // The ignore file spells this path only in its Windows branch, so other OSes cannot check the gate.
 const gateSkip = skip || (process.platform === 'win32' ? false : 'the gate is Windows-only');
@@ -22,20 +21,20 @@ const gateSkip = skip || (process.platform === 'win32' ? false : 'the gate is Wi
 const ignored = (work) =>
   new Set(renderFile(srcPath('.chezmoiignore'), { data: { work } }).split('\n').map((l) => l.trim()));
 
-test('a work machine gets neither the launch configuration nor its startup shortcut', { skip: gateSkip }, () => {
-  const gated = ignored(true);
-  for (const target of TARGETS) assert.ok(gated.has(target), `${target} names homelab hosts and must be gated`);
+test('a work machine does not get the launch configuration', { skip: gateSkip }, () => {
+  assert.ok(ignored(true).has(TARGET), `${TARGET} names homelab hosts and must be gated`);
 });
 
-test('a personal machine gets the launch configuration and its startup shortcut', { skip: gateSkip }, () => {
-  const gated = ignored(false);
-  for (const target of TARGETS) assert.ok(!gated.has(target), `the gate is inverted; the personal PC loses ${target}`);
+test('a personal machine gets the launch configuration', { skip: gateSkip }, () => {
+  assert.ok(!ignored(false).has(TARGET), `the gate is inverted; the personal PC loses ${TARGET}`);
 });
 
-test('the startup shortcut opens the tracked launch configuration', () => {
-  const url = fs.readFileSync(srcPath(...STARTUP.split('/')), 'utf8').match(/^URL=warp:\/\/launch\/(\S+)/m);
-  assert.ok(url, 'the shortcut must be an [InternetShortcut] with a warp://launch/ URL');
-  assert.strictEqual(path.basename(SOURCE, '.tmpl'), url[1], 'the shortcut names a launch configuration that is not tracked');
+test('Warp does not open at login from the Startup folder', () => {
+  assert.ok(!fs.existsSync(srcPath(...STARTUP.split('/'))), 'the startup shortcut is back in the source');
+  // chezmoi skips a .chezmoiremove entry that .chezmoiignore matches, so the personal PC would keep it.
+  assert.ok(!ignored(false).has(STARTUP), 'an ignored path makes its .chezmoiremove entry a no-op');
+  const removals = fs.readFileSync(srcPath('.chezmoiremove'), 'utf8').split('\n').map((l) => l.trim());
+  assert.ok(removals.includes(STARTUP), 'without a .chezmoiremove entry the deployed shortcut survives an apply');
 });
 
 test('every tab has an absolute cwd', { skip }, () => {
