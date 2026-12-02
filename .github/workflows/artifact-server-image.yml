@@ -1,0 +1,64 @@
+# Builds the artifact browser's image, runs it the way the homelab's artifacts pod does, and on
+# main publishes it to ghcr.io/danielh2018/artifact-server. The homelab's artifacts role pins
+# the published digest, and Renovate opens the bump there.
+#
+# Path-filtered: the account shares a 20-job Actions cap with the homelab repo, so a dotfiles
+# change that cannot alter the image starts no job here.
+#
+# Every merge to main that touches the server publishes, tagged 0.1.<run number>. A tag a
+# person had to cut by hand is a release someone forgets, and the homelab then serves a copy
+# older than every workstation's.
+
+name: artifact-server image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - home/private_dot_claude/hooks/artifact-server/**
+      - .github/workflows/artifact-server-image.yml
+  pull_request:
+    paths:
+      - home/private_dot_claude/hooks/artifact-server/**
+      - .github/workflows/artifact-server-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: artifact-server-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/danielh2018/artifact-server
+  CONTEXT: home/private_dot_claude/hooks/artifact-server
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # The gate's run covers the 3.9 floor; this one covers the Python the image ships.
+      - name: Run the suite on the image's Python
+        working-directory: ${{ env.CONTEXT }}
+        run: uv run --no-project --python 3.15 --with 'pytest~=8.0' pytest -p no:cacheprovider -q
+      - name: Build the image
+        run: docker build -t "$IMAGE:candidate" "$CONTEXT"
+      - name: Run it the way the pod does
+        run: "$CONTEXT/tests/smoke-image.sh" "$IMAGE:candidate"
+      - name: Log in to the registry
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push the image
+        if: github.event_name == 'push'
+        run: |
+          tag="0.1.${GITHUB_RUN_NUMBER}"
+          docker tag "$IMAGE:candidate" "$IMAGE:$tag"
+          docker push "$IMAGE:$tag"
+          echo "Pushed $IMAGE:$tag" >>"$GITHUB_STEP_SUMMARY"
