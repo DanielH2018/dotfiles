@@ -1,6 +1,10 @@
 ---
 name: memory-consolidation
 description: Consolidate a project's Claude memory store — merge duplicates, retire stale entries, re-verify what survives, and propose a diff for review. Use when MEMORY.md is over its line cap, when the index has drifted from what sessions actually cite, or on a schedule. Proposes changes; never writes to the store itself.
+argument-hint: "[--memory-dir <dir> --transcript-dir <dir>]"
+context: fork
+agent: general-purpose
+background: false
 ---
 
 # Memory consolidation
@@ -14,8 +18,11 @@ whose output is only additions has failed.
 The session that did the work is the worst-placed writer of the memory about it. It is optimising
 for finishing the task, and it writes the memory as an afterthought from inside one run's view.
 That view cannot see that four other entries already say the same thing. Separating the
-memory-quality objective from the task-completion objective is the whole point. Run this as its
-own session or subagent, and do not fold it into the end of a working session.
+memory-quality objective from the task-completion objective is the whole point. So the skill runs
+as a forked subagent: it sees no conversation, and the store it reads stays out of the invoking
+session. Its only input is `$ARGUMENTS`, which step 1 passes to the survey. Its final message is
+all the invoking session receives, so that message is the whole proposal, all four headings and
+the arithmetic, never a summary.
 
 ## Hard rules
 
@@ -56,7 +63,7 @@ works: the survey maps it to the primary checkout's memory directory, the same w
 names it.
 
 ```bash
-python3 ~/.claude/skills/memory-consolidation/memory_survey.py --transcript-days 30
+python3 ~/.claude/skills/memory-consolidation/memory_survey.py --transcript-days 30 $ARGUMENTS
 python3 ~/.claude/skills/memory-consolidation/memory_survey.py --duplicate-threshold 0.05   # if the default reports none
 ```
 

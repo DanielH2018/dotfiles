@@ -1,8 +1,13 @@
 ---
 description: "Changelog watch: review new Claude Code CHANGELOG entries and propose which could improve your setup."
+context: fork
+agent: general-purpose
+background: false
 ---
 
 Changelog watch: Fetch the latest Claude Code CHANGELOG, find entries new since the last run, and propose which changes could improve your Claude Code setup. Proposals only — never edit config.
+
+This command runs as a forked subagent, so the changelog and the vault notes stay out of the invoking session. Its final message is all that session receives: make it the section STEP 5 prepended, in full, or the one line saying the run found nothing new.
 
 STEP 0 — Resolve the vault
 

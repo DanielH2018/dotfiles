@@ -1,6 +1,9 @@
 ---
 name: otel-review
 description: "Use when reviewing or debugging Claude Code OTEL telemetry on this PC, daniel-box or daniel-server: pipeline health and sessions exporting nowhere, then spend, cache, error, hook and MCP analysis. Triggers on \"check telemetry\", \"is anything not exporting\", \"why is Loki empty\"."
+context: fork
+agent: general-purpose
+background: false
 ---
 
 # otel-review
@@ -18,6 +21,12 @@ A run has two phases, and the second follows the first without asking:
 The user asking for a review is the ask for the analysis. Do not stop after a clean health
 check to ask whether to look at the data. A health report that says "all three healthy" and
 nothing else is an unfinished run.
+
+The skill runs as a forked subagent, so the sweep and query output stay out of the invoking
+session. The fork sees no conversation, only `$ARGUMENTS`, and cannot ask anything. Its final
+message is all the invoking session receives, so that message is the whole report, and the
+one-line offer of the analysis after a fault is its last line, for the invoking session to put
+to the operator.
 
 ## Gather
 
@@ -326,4 +335,5 @@ move it, such as a hook to fix or a rule to tighten.
 Done when every machine is either accounted for as healthy or carries a named finding with a
 command attached, and any machine the sweep could not reach is called out as unknown rather
 than silently dropped. When the gate cleared, every step in *Analyse the data* also has
-either a finding or a one-line all-clear.
+either a finding or a one-line all-clear. The final message holds the report in full, not a
+summary of it.

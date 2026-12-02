@@ -1,6 +1,9 @@
 ---
 name: scaffolding-delete-pass
 description: Audit hooks, CLAUDE.md rules, skills and agents for scaffolding a newer model no longer needs, and propose removals. Use at a model upgrade, or when the config has grown and nobody can say why a rule is there. The presumption is deletion; a run that removes nothing must say what it checked.
+context: fork
+agent: general-purpose
+background: false
 ---
 
 # Scaffolding delete pass
@@ -124,6 +127,10 @@ because "I could not find why" and "there is no reason" are different claims.
 A run that proposes nothing is a legitimate result, and it must still say what it examined and what
 evidence held each item in place. "Nothing to remove" with no list is indistinguishable from not
 having run the pass.
+
+The skill runs as a forked subagent, so everything it reads stays out of the invoking session,
+and its final message is all that session receives. That message holds every candidate block
+and the outcome statement in full, never a summary.
 
 ## Trigger
 
