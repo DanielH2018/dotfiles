@@ -81,10 +81,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 # Flat siblings in the same directory, mounted together at /app from one ConfigMap, so a
 # plain import resolves each under `python3 /app/artifact_server.py` and under the tests'
 # path insert. None of them imports back.
-from _gui_html import GUI_HTML
+from _gui_html import FAVICON_SVG, GUI_HTML
 from _page_scripts import OUTLINE_JS, STAR_JS
 from artifact_meta import (
     apply_metadata,
+    derive_origin,
     load_known_services,
     parse_html,
     parse_markdown,
@@ -362,7 +363,7 @@ def build_index(
 
     Returns:
         The index dict, with keys `generated`, `count`, `hosts`, `repos`, `categories`,
-        `statuses`, `star_writable`, `trash_host`, `retention_days` and `artifacts`. An
+        `statuses`, `origins`, `star_writable`, `trash_host`, `retention_days` and `artifacts`. An
         artifact under a host's `.trash/` carries `trashed: true` and the relpath it is
         restored to.
     """
@@ -398,6 +399,7 @@ def build_index(
         entry.setdefault("summary", "")
         if suffix in PARSEABLE:
             apply_metadata(entry, body, suffix == ".md", known)
+        entry.setdefault("origin", derive_origin(path.name))
         # An .md alongside an .html of the same stem is the same document — the skill writes
         # both. Flagged so the GUI can fold the Markdown copy away by default.
         entry["companion_html"] = (
@@ -414,6 +416,7 @@ def build_index(
         # category nothing uses never appears as a dead dropdown entry.
         "categories": sorted({e["category"] for e in entries if e.get("category")}),
         "statuses": sorted({e["status"] for e in entries if e.get("status")}),
+        "origins": sorted({e["origin"] for e in entries}),
         "star_writable": bool(stars and stars.writable),
         "trash_host": trash_host,
         "retention_days": RETENTION_DAYS,
@@ -598,6 +601,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/healthz":
             self._send(200, b"ok\n", "text/plain; charset=utf-8")
+            return
+        if path == "/favicon.ico":
+            self._send(200, FAVICON_SVG.encode("utf-8"), "image/svg+xml")
             return
         if path == "/api/star":
             self._get_star()
@@ -804,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
         # posixpath.normpath collapses `.`/`..` before safe_path resolves; both run, because
         # normpath alone does not stop a symlink and resolve() alone does not stop `%2e%2e`.
         rel = posixpath.normpath(rel).lstrip("/")
-        target = safe_path(ROOT, host, rel)
+        target = safe_path(self.cache.root, host, rel)
         if target is None:
             self._send(404, b"not found\n", "text/plain; charset=utf-8")
             return

@@ -1,0 +1,16 @@
+[project]
+name = "artifact-server"
+version = "0.1.0"
+description = "The artifact browser: the loopback server on every workstation and the homelab's artifacts pod."
+# serve-artifacts.sh runs it under macOS's /usr/bin/python3; the pod runs the image's Python.
+requires-python = ">=3.9"
+dependencies = []
+
+# Not built or installed: serve-artifacts.sh starts artifact_server.py by path, and the image
+# copies the modules flat.
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

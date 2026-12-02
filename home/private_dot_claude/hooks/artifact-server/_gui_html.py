@@ -1,4 +1,4 @@
-"""The single-page GUI artifact_server.py serves at `/`.
+"""The GUI artifact_server.py serves at `/`, and the favicon.
 
 Raw strings, no Python logic. It is a module rather than a `.html` file so that the pod
 needs only the ConfigMap keys it already mounts — a separate asset would need its own key,
@@ -13,10 +13,11 @@ GUI_HTML = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Homelab Artifacts</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.ico">
 <style>
 :root{--base:#1e1e2e;--mantle:#181825;--crust:#11111b;--surface0:#313244;--surface1:#45475a;
 --text:#cdd6f4;--subtext0:#a6adc8;--overlay0:#6c7086;--blue:#89b4fa;--green:#a6e3a1;
---yellow:#f9e2af;--mauve:#cba6f7;--red:#f38ba8}
+--yellow:#f9e2af;--mauve:#cba6f7;--red:#f38ba8;--peach:#fab387}
 *{box-sizing:border-box}
 body{margin:0;background:var(--base);color:var(--text);
 font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -44,6 +45,7 @@ color:var(--crust)}
 .chip-active{background:var(--yellow)}.chip-planned{background:var(--overlay0)}
 .chip-cat{background:var(--blue)}.chip-svc{background:var(--surface1);color:var(--text)}
 .chip-tag{background:transparent;color:var(--subtext0);border:1px solid var(--surface1)}
+.chip-auto{background:var(--peach)}
 /* Derived, not declared: hollow rather than filled, so a guess never reads as a statement. */
 .chip-derived{background:transparent;border:1px dashed var(--overlay0);color:var(--subtext0)}
 .tagrow{margin-top:8px}
@@ -74,6 +76,7 @@ footer{color:var(--overlay0);font-size:12px;padding:0 24px 30px;max-width:1100px
     <select id="repo"><option value="">All repositories</option></select>
     <select id="category"><option value="">All categories</option></select>
     <select id="status"><option value="">Any status</option></select>
+    <select id="origin"><option value="">Any origin</option></select>
     <select id="sort">
       <option value="mtime">Newest first</option>
       <option value="title">Title A-Z</option>
@@ -110,7 +113,7 @@ function fmtSize(n) {
 function matches(a, terms) {
   if (!terms.length) return true;
   const hay = [a.title, a.summary, a.name, a.host, a.repo, a.text, a.category, a.status,
-               (a.services || []).join(" "), (a.tags || []).join(" ")]
+               a.origin, (a.services || []).join(" "), (a.tags || []).join(" ")]
     .join(" ").toLowerCase();
   return terms.every(t => hay.includes(t));
 }
@@ -129,6 +132,7 @@ function render() {
   const repo = $("repo").value;
   const category = $("category").value;
   const status = $("status").value;
+  const origin = $("origin").value;
   const sort = $("sort").value;
   const dupes = $("dupes").checked;
   const starredOnly = $("starred").checked;
@@ -138,7 +142,8 @@ function render() {
   let items = DATA.artifacts.filter(a => !!a.trashed === trashView &&
     (!host || a.host === host) && (!repo || a.repo === repo) &&
     (!category || a.category === category) &&
-    (!status || a.status === status) && (!starredOnly || a.starred) &&
+    (!status || a.status === status) && (!origin || a.origin === origin) &&
+    (!starredOnly || a.starred) &&
     (dupes || !a.companion_html) && matches(a, terms));
   items.sort((x, y) => sort === "title" ? x.title.localeCompare(y.title)
            : sort === "repo" ? ((x.repo || "\uffff") + x.title).localeCompare((y.repo || "\uffff") + y.title)
@@ -158,6 +163,9 @@ function render() {
       ? `<span class="chip chip-cat${der("category")}"${derTitle("category")}>${esc(a.category)}</span>` : "";
     const stat = a.status
       ? `<span class="chip chip-${a.status}${der("status")}"${derTitle("status")}>${esc(a.status)}</span>` : "";
+    // Only the minority origin gets a chip; a "session" chip on nearly every card says nothing.
+    const auto = a.origin === "scheduled"
+      ? `<span class="chip chip-auto${der("origin")}"${derTitle("origin")}>scheduled</span>` : "";
     const svcs = (a.services || []).map(s =>
       `<span class="chip chip-svc${der("services")}"${derTitle("services")}>${esc(s)}</span>`).join(" ");
     const tags = (a.tags || []).map(t => `<span class="chip chip-tag">${esc(t)}</span>`).join(" ");
@@ -186,7 +194,7 @@ function render() {
       <div class="meta">
         <span class="chip chip-host">${esc(a.host)}</span>
         ${a.repo ? `<span class="chip chip-repo">${esc(a.repo)}</span>` : ""}
-        ${cat}${stat}
+        ${cat}${stat}${auto}
         <span>${esc(a.name)}</span>
         <span>${fmtDate(a.updated || a.mtime)}</span>
         <span>${fmtSize(a.size)}</span>
@@ -257,6 +265,9 @@ async function load() {
   fill("repo", "All repositories", DATA.repos);
   fill("category", "All categories", DATA.categories);
   fill("status", "Any status", DATA.statuses);
+  fill("origin", "Any origin", DATA.origins);
+  // A facet with no values, such as repositories on a server with no repos file, hides.
+  $("repo").hidden = !(DATA.repos || []).length;
   $("trashbox").hidden = !DATA.trash_host;
   $("foot").textContent = "Indexed " + fmtDate(DATA.generated) +
     " - starred artifacts are kept; the rest are pruned " + DATA.retention_days +
@@ -264,7 +275,7 @@ async function load() {
     " days after they were trashed.";
   render();
 }
-["q", "host", "repo", "category", "status", "sort", "starred", "dupes", "trashed"].forEach(
+["q", "host", "repo", "category", "status", "origin", "sort", "starred", "dupes", "trashed"].forEach(
   id => $(id).addEventListener("input", render));
 $("list").addEventListener("click", e => {
   const btn = e.target.closest("button.star, button.trash, button.restore");
@@ -275,4 +286,7 @@ $("list").addEventListener("click", e => {
 load();
 </script>
 </body></html>
+"""
+
+FAVICON_SVG = r"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#38bdf8" d="M4 4V22H20V24H4C2.9 24 2 23.1 2 22V4H4M15 7H20.5L15 1.5V7M8 0H16L22 6V18C22 19.11 21.11 20 20 20H8C6.89 20 6 19.1 6 18V2C6 .89 6.89 0 8 0M17 16V14H8V16H17M20 12V10H8V12H20Z"/></svg>
 """

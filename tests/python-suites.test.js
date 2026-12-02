@@ -237,6 +237,9 @@ const PYTEST_PROJECTS = [
   { root: SHARE, dir: 'claude-guard', deps: ['pytest>=8.0'], env: { PYTHONPATH: '.' }, python: '3.15' },
   // cc-wait runs under the same managed 3.15 (spec: docs/specs/2026-10-04-cc-wait-design.md).
   { root: SHARE, dir: 'cc-wait', deps: ['pytest>=8.0'], env: { PYTHONPATH: '.' }, python: '3.15' },
+  // The artifact server runs under macOS's /usr/bin/python3 on a workstation, so its suite
+  // runs on that 3.9 floor; the image's publish job runs it again on the image's Python.
+  { root: srcPath('private_dot_claude', 'hooks'), dir: 'artifact-server', deps: ['pytest~=8.0'], env: {}, python: '3.9' },
   // claude-worktree names no interpreter. The prune-worktrees.py hook runs it under the
   // managed 3.15 (hooks/lib/run-python.sh), but falls back to the system python3 on a host
   // without one, so its floor stays 3.10, not the root's 3.9.
