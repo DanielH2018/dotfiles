@@ -21,8 +21,10 @@ closed port. That happened on 2026-08-23 and it read as "Loki is down" from a
 machine whose telemetry was entirely healthy. The ClusterIP is routed on every
 node, so it answers wherever the pod landed.
 
-  otelq logs 'sum by (event_name) (count_over_time({service_name=~"claude-code.*"}[19h]))'
-  otelq logs '{service_name=~"claude-code.*"} | event_name=`api_error`' --stream --limit 5
+  otelq logs 'sum by (event_name)
+    (count_over_time({service_name=~"claude-code.*"}[19h]))'
+  otelq logs '{service_name=~"claude-code.*"} | event_name=`api_error`' \
+    --stream --limit 5
   otelq metric 'sum by (model) (increase(claude_code_cost_usage_USD_total[19h]))'
   otelq labels --name service_name
   otelq ready
