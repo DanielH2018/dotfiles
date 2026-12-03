@@ -13,7 +13,10 @@ const { srcPath } = require('../lib/paths');
 const { skipUnless } = require('../lib/probe');
 
 const HOOK = srcPath('private_dot_claude', 'hooks', 'executable_serve-artifacts.sh');
-const skip = skipUnless('bash', 'python3', 'pgrep', 'pkill');
+const skip = skipUnless('bash', 'uv', 'pgrep', 'pkill');
+// The hook starts the server under uv's managed 3.15, which lives under the real HOME, not the
+// scratch one each test runs in.
+const UV_PYTHONS = skip ? '' : spawnSync('uv', ['python', 'dir'], { encoding: 'utf8' }).stdout.trim();
 
 // Records "<pid> <stars file> <read-only flag> <retention days> swept=<hosts>" on each start,
 // then idles like a server.
@@ -44,6 +47,8 @@ function fixture(t) {
     HOME: home,
     PATH: `${bin}${path.delimiter}${process.env.PATH}`,
     STUB_LOG: log,
+    UV_PYTHON_INSTALL_DIR: UV_PYTHONS,
+    GUARD_PYTHON_CACHE: '0',
     // A port nothing real listens on: the hook also stops a legacy http.server on its port.
     CLAUDE_ARTIFACTS_PORT: '18999',
     CLAUDE_ARTIFACTS_HOST: 'testhost',
@@ -64,8 +69,26 @@ function fixture(t) {
   };
   const running = () => spawnSync('pgrep', ['-f', server], { encoding: 'utf8' })
     .stdout.trim().split('\n').filter(Boolean);
-  return { server, run, starts, waitForStarts, running };
+  return { home, server, run, starts, waitForStarts, running };
 }
+
+test('the server runs under the managed 3.15', { skip }, async (t) => {
+  const f = fixture(t);
+  f.run();
+  await f.waitForStarts(1);
+  const [pid] = f.running();
+  const command = spawnSync('ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' }).stdout;
+  assert.ok(command.startsWith(`${UV_PYTHONS}/cpython-3.15`), command);
+});
+
+test('with no managed 3.15 the hook starts nothing and logs why', { skip }, async (t) => {
+  const f = fixture(t);
+  f.run({ UV_PYTHON_INSTALL_DIR: path.join(f.home, 'no-pythons'), UV_PYTHON_DOWNLOADS: 'never' });
+  await sleep(300);
+  assert.deepStrictEqual(f.starts(), []);
+  assert.match(fs.readFileSync(path.join(f.home, '.claude', '.artifacts-server.log'), 'utf8'),
+    /no uv-managed Python 3\.15/);
+});
 
 test('an unchanged server is left running', { skip }, async (t) => {
   const f = fixture(t);

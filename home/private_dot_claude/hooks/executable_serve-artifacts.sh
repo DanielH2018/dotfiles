@@ -33,13 +33,22 @@
 # and the Claude session, and returns immediately so it never delays session start.
 set -u
 
+lib=${BASH_SOURCE[0]%/*}/lib
 # shellcheck source=/dev/null
-. "${ARTIFACT_STATE_LIB:-${BASH_SOURCE[0]%/*}/lib/artifact-state.sh}"
+. "${ARTIFACT_STATE_LIB:-$lib/artifact-state.sh}"
 
 PORT="${CLAUDE_ARTIFACTS_PORT:-8181}"
 DIR="$HOME/.claude/artifacts"
 SERVER="$HOME/.claude/hooks/artifact-server/artifact_server.py"
 LOG="$HOME/.claude/.artifacts-server.log"
+# The server needs 3.15, so it runs under the managed interpreter every Python hook uses. The
+# system python3 is no fallback: on macOS it is 3.9, which cannot import the server.
+PY=''
+# shellcheck source=/dev/null
+if . "$lib/run-bounded.sh" 2>/dev/null && . "$lib/guard-python.sh" 2>/dev/null \
+  && guard_python 2; then
+  PY=$GUARD_PY
+fi
 # The server reads one subdirectory per host under its root, because the pod mounts every
 # host's tree side by side. A workstation has one tree, so the root holds one symlink to it.
 ROOT="$ARTIFACT_SERVER_ROOT"
@@ -68,7 +77,7 @@ fi
 STAMP="$HOME/.claude/.artifacts-server.stamp"
 stamp=$(
   cat "${SERVER%/*}"/*.py 2>/dev/null | cksum
-  printf '%s\n' "$PORT" "$HOST" "$REPOS_FILE" "$ARTIFACT_STARS_FILE" "$STARS_READONLY" \
+  printf '%s\n' "$PY" "$PORT" "$HOST" "$REPOS_FILE" "$ARTIFACT_STARS_FILE" "$STARS_READONLY" \
     "$RETENTION_DAYS" "$SWEPT_HOSTS"
 )
 
@@ -93,8 +102,12 @@ if pgrep -f "$SERVER" >/dev/null 2>&1; then
   done
 fi
 
-command -v python3 >/dev/null 2>&1 || exit 0
 [[ -f "$SERVER" ]] || exit 0
+if [[ -z "$PY" ]]; then
+  printf 'serve-artifacts: no uv-managed Python 3.15 (%s); run: uv python install 3.15\n' \
+    "${GUARD_PY_STATUS:-lookup unavailable}" >"$LOG"
+  exit 0
+fi
 
 # Before this server existed, the hook started `python3 -m http.server $PORT`, and that
 # process outlives every session. Stop it once, or the new server fails to bind and only
@@ -124,6 +137,6 @@ ARTIFACTS_ROOT="$ROOT" ARTIFACTS_PORT="$PORT" ARTIFACTS_BIND=127.0.0.1 \
   ARTIFACTS_STARS_FILE="$ARTIFACT_STARS_FILE" ARTIFACTS_STARS_READONLY="$STARS_READONLY" \
   ARTIFACTS_RETENTION_DAYS="$RETENTION_DAYS" ARTIFACTS_SWEPT_HOSTS="$SWEPT_HOSTS" \
   ARTIFACTS_TRASH=1 PYTHONDONTWRITEBYTECODE=1 \
-  detach python3 "$SERVER" >"$LOG" 2>&1 </dev/null &
+  detach "$PY" "$SERVER" >"$LOG" 2>&1 </dev/null &
 disown 2>/dev/null || true
 exit 0

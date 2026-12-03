@@ -40,9 +40,10 @@ parsers, `_gui_html.py` the page served at `/`, `_page_scripts.py` the scripts e
 HTML artifact loads, and `host_guard.py` the Host and Origin checks.
 
 Two deployments run this code, and every difference between them is an environment variable.
-serve-artifacts.sh starts it on each workstation under the system python3, which is 3.9 on
-macOS, so the code stays 3.9-clean. The homelab's artifacts pod runs the image
-.github/workflows/artifact-server-image.yml publishes, which sets ARTIFACTS_BIND=0.0.0.0.
+Both run CPython 3.15. serve-artifacts.sh starts it on each workstation under uv's managed
+3.15, the interpreter every Python hook runs under (lib/guard-python.sh). The homelab's
+artifacts pod runs the image .github/workflows/artifact-server-image.yml publishes, which sets
+ARTIFACTS_BIND=0.0.0.0.
 
 - ARTIFACTS_BIND, default 127.0.0.1: a laptop must never serve these documents to the LAN.
 - ARTIFACTS_ALLOWED_ORIGINS: every request must carry a Host, and any Origin, from this list,
@@ -60,8 +61,6 @@ macOS, so the code stays 3.9-clean. The homelab's artifacts pod runs the image
   The pod never sets it, and mounts every tree read-only.
 """
 
-from __future__ import annotations
-
 import contextlib
 import html
 import json
@@ -70,7 +69,7 @@ import posixpath
 import tempfile
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -380,7 +379,7 @@ def build_index(
             "url": f"/a/{host}/{stored}",
             "kind": suffix.lstrip("."),
             "size": st.st_size,
-            "mtime": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(),
+            "mtime": datetime.fromtimestamp(st.st_mtime, UTC).isoformat(),
             "starred": not trashed and f"{host}/{rel}" in starred,
             "trashed": trashed,
         }
@@ -405,7 +404,7 @@ def build_index(
         entries.append(entry)
     entries.sort(key=lambda e: e["mtime"], reverse=True)
     return {
-        "generated": datetime.now(timezone.utc).isoformat(),
+        "generated": datetime.now(UTC).isoformat(),
         "count": len(entries),
         "hosts": sorted({e["host"] for e in entries}),
         "repos": sorted({e["repo"] for e in entries if e.get("repo")}),
@@ -476,7 +475,7 @@ def safe_path(root: Path, host: str, rel: str) -> Path | None:
     try:
         base = os.path.realpath(os.path.join(root, host))
         resolved = os.path.realpath(os.path.join(base, rel))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     if not resolved.startswith(base + os.sep):
         return None
@@ -508,7 +507,7 @@ def prunes_at(
     st = path.stat()
     if st.st_mode & 0o111:
         return None
-    mtime = datetime.fromtimestamp(st.st_mtime, timezone.utc)
+    mtime = datetime.fromtimestamp(st.st_mtime, UTC)
     return (mtime + timedelta(days=RETENTION_DAYS)).isoformat()
 
 

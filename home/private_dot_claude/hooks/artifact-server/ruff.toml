@@ -1,8 +1,7 @@
 line-length = 88
-# serve-artifacts.sh runs these under macOS's /usr/bin/python3, which is 3.9. Without this pin
-# the autofix rewrites timezone.utc to datetime.UTC (3.11+), the formatter strips the parens
-# from a multi-except (3.14+), and the server dies at import.
-target-version = "py39"
+# serve-artifacts.sh runs these under uv's managed CPython 3.15 (lib/guard-python.sh), and the
+# image under python:3.15.
+target-version = "py315"
 
 [lint]
 # chezmoi deploys artifact_server.py without the executable bit, because serve-artifacts.sh

@@ -14,10 +14,6 @@ defaulting to the constants below, so a test bounds them by argument rather than
 this module's globals.
 """
 
-# Runs under macOS's /usr/bin/python3 (3.9), so annotations are deferred and a multi-except
-# is parenthesised.
-from __future__ import annotations
-
 import html
 import json
 import os
@@ -235,7 +231,7 @@ def load_known_services(path: Path | None = None) -> list[str]:
     path = path or SERVICES_FILE
     try:
         names = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return []
     return sorted({str(n).lower() for n in names if str(n).strip()})
 
