@@ -155,7 +155,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "quantile_over_time(0.95, {service_name=\"claude-code\"} | event_name=`api_request` | unwrap duration_ms [$__auto]) by (model)", "legendFormat": "{{model}}", "queryType": "range" }
+        { "refId": "A", "expr": "quantile_over_time(0.95, {service_name=~\"claude-code.*\"} | event_name=`api_request` | unwrap duration_ms [$__auto]) by (model)", "legendFormat": "{{model}}", "queryType": "range" }
       ]
     },
     {
@@ -174,7 +174,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "sum by (tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=`tool_result` [$__auto]))", "legendFormat": "{{tool_name}}", "queryType": "range" }
+        { "refId": "A", "expr": "sum by (tool_name) (count_over_time({service_name=~\"claude-code.*\"} | event_name=`tool_result` [$__auto]))", "legendFormat": "{{tool_name}}", "queryType": "range" }
       ]
     },
     {
@@ -185,7 +185,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "quantile_over_time(0.95, {service_name=\"claude-code\"} | event_name=`tool_result` | unwrap duration_ms [$__auto]) by (tool_name)", "legendFormat": "{{tool_name}}", "queryType": "range" }
+        { "refId": "A", "expr": "quantile_over_time(0.95, {service_name=~\"claude-code.*\"} | event_name=`tool_result` | unwrap duration_ms [$__auto]) by (tool_name)", "legendFormat": "{{tool_name}}", "queryType": "range" }
       ]
     },
     {
@@ -197,7 +197,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "sum by (tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=`tool_result` | success=`false` [$__auto]))", "legendFormat": "{{tool_name}}", "queryType": "range" }
+        { "refId": "A", "expr": "sum by (tool_name) (count_over_time({service_name=~\"claude-code.*\"} | event_name=`tool_result` | success=`false` [$__auto]))", "legendFormat": "{{tool_name}}", "queryType": "range" }
       ]
     },
     {
@@ -217,7 +217,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "sum by (hook_event) (count_over_time({service_name=\"claude-code\"} | event_name=`hook_execution_complete` [$__auto]))", "legendFormat": "{{hook_event}}", "queryType": "range" }
+        { "refId": "A", "expr": "sum by (hook_event) (count_over_time({service_name=~\"claude-code.*\"} | event_name=`hook_execution_complete` [$__auto]))", "legendFormat": "{{hook_event}}", "queryType": "range" }
       ]
     },
     {
@@ -229,7 +229,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "quantile_over_time(0.95, {service_name=\"claude-code\"} | event_name=`hook_execution_complete` | unwrap total_duration_ms [$__auto]) by (hook_event)", "legendFormat": "{{hook_event}}", "queryType": "range" }
+        { "refId": "A", "expr": "quantile_over_time(0.95, {service_name=~\"claude-code.*\"} | event_name=`hook_execution_complete` | unwrap total_duration_ms [$__auto]) by (hook_event)", "legendFormat": "{{hook_event}}", "queryType": "range" }
       ]
     },
     {
@@ -261,7 +261,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "sum by (trigger, precompute_reuse) (count_over_time({service_name=\"claude-code\"} | event_name=`compaction` [$__auto]))", "legendFormat": "{{trigger}} / reuse={{precompute_reuse}}", "queryType": "range" }
+        { "refId": "A", "expr": "sum by (trigger, precompute_reuse) (count_over_time({service_name=~\"claude-code.*\"} | event_name=`compaction` [$__auto]))", "legendFormat": "{{trigger}} / reuse={{precompute_reuse}}", "queryType": "range" }
       ]
     },
     {
@@ -284,7 +284,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "sum by (agent_type) (count_over_time({service_name=\"claude-code\"} | event_name=`subagent_completed` [$__auto]))", "legendFormat": "{{agent_type}}", "queryType": "range" }
+        { "refId": "A", "expr": "sum by (agent_type) (count_over_time({service_name=~\"claude-code.*\"} | event_name=`subagent_completed` [$__auto]))", "legendFormat": "{{agent_type}}", "queryType": "range" }
       ]
     },
     {
@@ -295,7 +295,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "sum by (skill_name) (count_over_time({service_name=\"claude-code\"} | event_name=`skill_activated` [$__auto]))", "legendFormat": "{{skill_name}}", "queryType": "range" }
+        { "refId": "A", "expr": "sum by (skill_name) (count_over_time({service_name=~\"claude-code.*\"} | event_name=`skill_activated` [$__auto]))", "legendFormat": "{{skill_name}}", "queryType": "range" }
       ]
     },
     {
@@ -306,7 +306,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "sum by (status) (count_over_time({service_name=\"claude-code\"} | event_name=`mcp_server_connection` [$__auto]))", "legendFormat": "{{status}}", "queryType": "range" }
+        { "refId": "A", "expr": "sum by (status) (count_over_time({service_name=~\"claude-code.*\"} | event_name=`mcp_server_connection` [$__auto]))", "legendFormat": "{{status}}", "queryType": "range" }
       ]
     },
     {
@@ -326,7 +326,7 @@
       "datasource": { "type": "loki", "uid": "loki" },
       "options": { "showTime": true, "wrapLogMessage": true, "dedupStrategy": "none", "enableLogDetails": true, "sortOrder": "Descending" },
       "targets": [
-        { "refId": "A", "expr": "{service_name=\"claude-code\"} | event_name=~`user_prompt|assistant_response`", "queryType": "range" }
+        { "refId": "A", "expr": "{service_name=~\"claude-code.*\"} | event_name=~`user_prompt|assistant_response`", "queryType": "range" }
       ]
     },
     {

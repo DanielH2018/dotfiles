@@ -106,7 +106,7 @@ PROG = "claude-transcript-scan"
 # the one failure this tool cannot recover from.
 LOKI_LIMIT = 5000
 LOKI_QUERY = (
-    '{service_name="claude-code"} | event_name=~`tool_result|user_prompt` '
+    '{service_name=~"claude-code.*"} | event_name=~`tool_result|user_prompt` '
     "| keep tool_input, tool_parameters, prompt"
 )
 NOTIFY_TITLE = "Credential in a Claude transcript"

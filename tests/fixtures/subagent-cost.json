@@ -4,12 +4,12 @@
   "window": "7d",
   "window_end_epoch": 1790197590,
   "queries": {
-    "agent_summary_cache_read_tokens": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | query_source=\"agent_summary\" | unwrap cache_read_tokens [7d]))",
-    "agent_summary_input_tokens": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | query_source=\"agent_summary\" | unwrap input_tokens [7d]))",
-    "agent_summary_output_tokens": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | query_source=\"agent_summary\" | unwrap output_tokens [7d]))",
-    "cost_usd_by_query_source": "sum by (query_source) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | unwrap cost_usd [7d]))",
-    "requests_by_query_source": "sum by (query_source) (count_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" [7d]))",
-    "subagent_completed_by_is_async": "sum by (is_async) (count_over_time({service_name=\"claude-code\"} | event_name=\"subagent_completed\" [7d]))"
+    "agent_summary_cache_read_tokens": "sum(sum_over_time({service_name=~\"claude-code.*\"} | event_name=\"api_request\" | query_source=\"agent_summary\" | unwrap cache_read_tokens [7d]))",
+    "agent_summary_input_tokens": "sum(sum_over_time({service_name=~\"claude-code.*\"} | event_name=\"api_request\" | query_source=\"agent_summary\" | unwrap input_tokens [7d]))",
+    "agent_summary_output_tokens": "sum(sum_over_time({service_name=~\"claude-code.*\"} | event_name=\"api_request\" | query_source=\"agent_summary\" | unwrap output_tokens [7d]))",
+    "cost_usd_by_query_source": "sum by (query_source) (sum_over_time({service_name=~\"claude-code.*\"} | event_name=\"api_request\" | unwrap cost_usd [7d]))",
+    "requests_by_query_source": "sum by (query_source) (count_over_time({service_name=~\"claude-code.*\"} | event_name=\"api_request\" [7d]))",
+    "subagent_completed_by_is_async": "sum by (is_async) (count_over_time({service_name=~\"claude-code.*\"} | event_name=\"subagent_completed\" [7d]))"
   },
   "cost_usd_by_query_source": {
     "agent:builtin:Explore": "45.06349485",

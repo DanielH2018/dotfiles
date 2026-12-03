@@ -69,7 +69,7 @@ matters (disaster recovery, a yearly rotation). Name the case, or drop it.
 
 The counts that settled the 2026-09-26 run:
 
-- `sum by (skill_name) (count_over_time({service_name="claude-code"} | event_name="skill_activated" [30d]))`,
+- `sum by (skill_name) (count_over_time({service_name=~"claude-code.*"} | event_name="skill_activated" [30d]))`,
   and the same with `agent_type` over `subagent_completed`. `invocation_trigger=user-slash`
   shows typed slash commands are counted, so a zero is a real zero.
 - The cluster Loki holds daniel-box and daniel-server only. A user-level skill or agent also

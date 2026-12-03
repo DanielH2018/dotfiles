@@ -105,7 +105,7 @@ query path and nothing else. Nothing in the pipeline records a hostname, so spli
 by kernel:
 
 ```
-sum by (os_version) (count_over_time({service_name="claude-code"}[24h]))
+sum by (os_version) (count_over_time({service_name=~"claude-code.*"}[24h]))
 ```
 
 Map each `os_version` to a machine with `kubectl get nodes -o wide`, which prints the live
@@ -135,9 +135,13 @@ first two hid 116 real hook failures, and the last two inverted a headline findi
 nothing inside `{...}` and must be filtered after a pipe:
 
 ```
-{service_name="claude-code"} | event_name="compaction"          # correct
-{service_name="claude-code", event_name="compaction"}           # matches no stream, returns []
+{service_name=~"claude-code.*"} | event_name="compaction"          # correct
+{service_name=~"claude-code.*", event_name="compaction"}        # matches no stream, returns []
 ```
+
+**Match `service_name=~"claude-code.*"`, never `="claude-code"`.** Since Claude Code 2.1.332
+a desktop Code-tab session exports as `claude-code-desktop`, and the exact match drops about
+half the events. `app_entrypoint` tells the two apart after the pipe.
 
 The stream selector holds `service_name` and little else. When unsure which a field is, name
 it in a `sum by (...)` over the bare selector — a field that aggregates is present, whatever
@@ -147,7 +151,7 @@ side of the pipe it belongs on.
 guess, and a wrong one is indistinguishable from a real zero. Enumerate first:
 
 ```
-sum by (event_name) (count_over_time({service_name="claude-code"}[24h]))
+sum by (event_name) (count_over_time({service_name=~"claude-code.*"}[24h]))
 ```
 
 The hook completion event is `hook_execution_complete`, not `hook_execution_end`.
@@ -165,7 +169,7 @@ past. At `--since 7d` it reported 210 prompts against a true 487. For a count, a
 a classifier allow, and only `classifier_verdict` separates them. Group by all three fields:
 
 ```
-sum by (permission_mode, source, classifier_verdict) (count_over_time({service_name="claude-code"} | event_name="tool_decision" [24h]))
+sum by (permission_mode, source, classifier_verdict) (count_over_time({service_name=~"claude-code.*"} | event_name="tool_decision" [24h]))
 ```
 
 A `config` row with `classifier_verdict=allow` is a call that no allow rule matched. Those
@@ -281,8 +285,8 @@ change between releases, so a step that returns nothing gets the enumerate query
    5m write. The `api_request` event does split it. Run the query twice, once per field:
 
    ```
-   sum (sum_over_time({service_name="claude-code"} | event_name="api_request" | unwrap cache_creation_1h_tokens [7d]))
-   sum (sum_over_time({service_name="claude-code"} | event_name="api_request" | unwrap cache_creation_5m_tokens [7d]))
+   sum (sum_over_time({service_name=~"claude-code.*"} | event_name="api_request" | unwrap cache_creation_1h_tokens [7d]))
+   sum (sum_over_time({service_name=~"claude-code.*"} | event_name="api_request" | unwrap cache_creation_5m_tokens [7d]))
    ```
 
    Report the 1h share of cache writes. On 2026-11-07 it was 77% (124M of 160M tokens). A
@@ -296,7 +300,7 @@ change between releases, so a step that returns nothing gets the enumerate query
 4. **Tool failures.** `tool_result` carries `success` and `tool_name`:
 
    ```
-   sum by (tool_name) (count_over_time({service_name="claude-code"} | event_name="tool_result" | success="false" [7d]))
+   sum by (tool_name) (count_over_time({service_name=~"claude-code.*"} | event_name="tool_result" | success="false" [7d]))
    ```
 
    Compare each tool's failures against its total. A tool failing at several times the
@@ -305,7 +309,7 @@ change between releases, so a step that returns nothing gets the enumerate query
 5. **Hook failures.** Group by `hook_event`, then pull an example of the worst one:
 
    ```
-   sum by (hook_event) (count_over_time({service_name="claude-code"} | event_name="hook_execution_complete" | num_non_blocking_error!="0" [7d]))
+   sum by (hook_event) (count_over_time({service_name=~"claude-code.*"} | event_name="hook_execution_complete" | num_non_blocking_error!="0" [7d]))
    ```
 
    The event says how many hooks failed, never which. Name the hook event, and then read the

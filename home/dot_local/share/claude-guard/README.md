@@ -132,7 +132,7 @@ Loki and bridge it with one `jq` line — `otelq`'s `tool_decision` rows carry n
 `cwd` label, so this fills the field with `$HOME` the same way `prompt-friction`
 filled it with its own analysis process's cwd, not the historical session's:
 
-    otelq logs '{service_name="claude-code"} | event_name="tool_decision" | source=~"user.*" | tool_name="Bash"' --stream --since 7d \
+    otelq logs '{service_name=~"claude-code.*"} | event_name="tool_decision" | source=~"user.*" | tool_name="Bash"' --stream --since 7d \
       | jq -c '.data.result[] | . as $s | ($s.stream.tool_parameters | fromjson) as $p | range($s.values|length) | {command: $p.full_command, cwd: $ENV.HOME}' \
       > commands.jsonl
     claude-guard replay commands.jsonl --deny

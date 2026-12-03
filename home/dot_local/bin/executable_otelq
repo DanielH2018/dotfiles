@@ -21,8 +21,8 @@ closed port. That happened on 2026-08-23 and it read as "Loki is down" from a
 machine whose telemetry was entirely healthy. The ClusterIP is routed on every
 node, so it answers wherever the pod landed.
 
-  otelq logs 'sum by (event_name) (count_over_time({service_name="claude-code"}[19h]))'
-  otelq logs '{service_name="claude-code"} | event_name=`api_error`' --stream --limit 5
+  otelq logs 'sum by (event_name) (count_over_time({service_name=~"claude-code.*"}[19h]))'
+  otelq logs '{service_name=~"claude-code.*"} | event_name=`api_error`' --stream --limit 5
   otelq metric 'sum by (model) (increase(claude_code_cost_usage_USD_total[19h]))'
   otelq labels --name service_name
   otelq ready
@@ -715,7 +715,7 @@ def _bytes_by_tool(since, now, timeout):
     """
     parse_duration(since)
     query = (
-        'sum by (tool_name) (sum_over_time({service_name="claude-code"} | json '
+        'sum by (tool_name) (sum_over_time({service_name=~"claude-code.*"} | json '
         '| event_name="tool_result" '
         '| line_format "{{.tool_name}}#{{.tool_result_size_bytes}}" '
         '| regexp "#(?P<sz>[0-9]+)$" | unwrap sz | __error__!="" [' + since + ']))'
@@ -748,7 +748,7 @@ def _count_matching(pattern, since, now, timeout):
     """
     parse_duration(since)
     query = (
-        'sum by (tool_name) (count_over_time({service_name="claude-code"} | json '
+        'sum by (tool_name) (count_over_time({service_name=~"claude-code.*"} | json '
         '| event_name="tool_result" | tool_name="Bash" '
         '| line_format "{{.tool_parameters}}" | json '
         '| line_format "{{.full_command}}" '
@@ -853,7 +853,7 @@ def report_trend(records, window):
     }
 
 
-_CLAUDE = '{service_name="claude-code"}'
+_CLAUDE = '{service_name=~"claude-code.*"}'
 
 # (key, label) for the grouped queries. The keys are the ones
 # tests/fixtures/subagent-cost.json stores, so its refresh script writes this report's
@@ -968,14 +968,14 @@ def cmd_savings(ns, now):
 
     if ns.report == "bytes":
         fetched = _savings_fetch(
-            '{service_name="claude-code"} | json | event_name="tool_result" '
+            '{service_name=~"claude-code.*"} | json | event_name="tool_result" '
             f'| tool_result_size_bytes > {BIG_RESULT_BYTES}',
             ns.since, now, ns.timeout)
         payload = report_bytes(_bytes_by_tool(ns.since, now, ns.timeout),
                                fetched, ns.since, BIG_RESULT_BYTES, loki_scope())
     elif ns.report == "failures":
         fetched = _savings_fetch(
-            '{service_name="claude-code"} | json | event_name="tool_result" '
+            '{service_name=~"claude-code.*"} | json | event_name="tool_result" '
             '| success="false"',
             ns.since, now, ns.timeout)
         payload = report_failures(fetched, ns.since, loki_scope())
@@ -985,7 +985,7 @@ def cmd_savings(ns, now):
         # the window ends — 7d is ~15k decisions but only ~600 prompts — and
         # silently reports a fraction of the real count as if it were the whole.
         fetched = _savings_fetch(
-            '{service_name="claude-code"} | json | event_name="tool_decision" '
+            '{service_name=~"claude-code.*"} | json | event_name="tool_decision" '
             '| source=~"user_.*|hook"',
             ns.since, now, ns.timeout)
         payload = report_prompts(fetched, ns.since, loki_scope())

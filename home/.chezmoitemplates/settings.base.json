@@ -176,7 +176,7 @@
          non_interactive, swarm_teammate, setting), so setting it off wins locally.
 
          Verify after apply — the source should go quiet, not merely get cheaper:
-           otelq logs 'sum(count_over_time({service_name="claude-code"}
+           otelq logs 'sum(count_over_time({service_name=~"claude-code.*"}
              | event_name="api_request" | query_source="prompt_suggestion" [1h]))' --rows */}}
     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "0"{{ if and (ne .chezmoi.hostname "daniel-pi") (ne .chezmoi.os "darwin") }},
     {{/* Telemetry is on everywhere except daniel-pi and darwin, and the exclusion is deliberately

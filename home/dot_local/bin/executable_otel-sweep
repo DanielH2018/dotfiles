@@ -235,7 +235,7 @@ def loki(query, path="/loki/api/v1/query", strict=False, **extra):
         return []
 
 
-CC = '{service_name="claude-code"}'
+CC = '{service_name=~"claude-code.*"}'
 
 
 def tally(query, label):
