@@ -58,7 +58,8 @@ if [ "$got" != "$want" ]; then
 fi
 
 if [ "$ext" = zip ]; then
-  unzip -q -o "$tmp/$file" "$exe" -d "$tmp"
+  # Git Bash on windows-2025 ships no unzip; Windows' own bsdtar reads a zip.
+  "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$tmp/$file" -C "$tmp" "$exe"
 else
   tar -xzf "$tmp/$file" -C "$tmp" "$exe"
 fi
