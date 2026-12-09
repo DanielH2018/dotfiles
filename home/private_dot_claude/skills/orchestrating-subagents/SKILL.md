@@ -33,7 +33,8 @@ its subtask genuinely needs the stronger reasoning.
 
 **Every subagent brief carries:** one core objective; background on how it fits the whole; which tools
 to use (for internal questions, prefer internal MCP sources over the web); the expected output format;
-and a budget — roughly <5 tool calls (simple) / 5 / ~10 (hard) / up to 15, hard stop ~20. If every
+and the time budget described below, with no tool-call count. A small count shown to the agent makes
+it stop early with the work unfinished (Anthropic's *Unhobbling agent harnesses*, 2026-12-08). If every
 brief is followed, their union must fully answer the question. A brief for an agent spawned with `isolation: "worktree"` also says two things about Bash.
 First, start every compound command with `cd <your worktree> &&`; the prefix cleared 1,047
 refusals across 99 sessions (2026-10-16 to 2026-10-25). Second, write every command in plain
