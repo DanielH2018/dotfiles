@@ -42,6 +42,20 @@ Examples from the homelab repo, as a calibration and not a verdict:
 
 ## Procedure
 
+### 0. Run the prompt audit for the prose
+
+Claude Code's `/doctor prompt-audit` reads every instruction file that loads in the project:
+each `CLAUDE.md`, the rules, skills, agents and output styles, user-level and project. It
+reports text written for an older model, instruction files that contradict each other, and stale
+facts, each with a proposed hunk. To run it unattended and read-only, run
+`claude -p "/doctor prompt-audit" --permission-mode plan` from the project root; it writes its
+report and diff to a plan file and names the path. The 2026-12-09 run over 204 files found
+almost no older-model prose but 30 contradictions and wrong facts.
+
+The audit covers the prose. The steps below cover what it does not read: hooks, invocation
+counts, and the executable checks behind a rule. Its high- and medium-confidence hunks feed
+step 4 as candidates; its flagged conflicts are the operator's to decide.
+
 ### 1. Establish what the new model actually does
 
 Before reading a single rule, run the thing each candidate rule guards against and see whether the
@@ -97,7 +111,8 @@ project `.claude/` path as the argument.
 
 Cheapest to reverse first, so a mistake costs least:
 
-1. **CLAUDE.md prose**: a deleted paragraph is restored from git in seconds.
+1. **CLAUDE.md prose**: a deleted paragraph is restored from git in seconds. Start from the
+   audit's findings rather than rereading every file.
 2. **Skills and agents**: check for a caller before removing. A skill named in another skill's
    text has a consumer that grep will find.
 3. **Hooks**: these change what the harness *permits*, so a wrong removal fails open and
