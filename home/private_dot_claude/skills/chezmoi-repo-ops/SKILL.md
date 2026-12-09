@@ -126,5 +126,5 @@ before the first command is file-wide, not scoped.
 ## Concurrent sessions
 
 Other sessions move this repo constantly, so re-read `git rev-parse HEAD` rather than trusting a
-value read a moment earlier. Never `git stash` or reset: the index is shared across worktrees,
-not per-worktree. The repo's `CLAUDE.md` carries the rest.
+value read a moment earlier. Never `git stash` or reset: the stash stack is shared across
+worktrees, so a pop can take another session's changes. The repo's `CLAUDE.md` carries the rest.

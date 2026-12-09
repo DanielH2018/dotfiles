@@ -47,7 +47,7 @@ vault, `Work/Claude_Code_Setup.md` — not in this repo.
 Assume other Claude sessions are in this repo right now, in worktrees under
 `.claude/worktrees/`. Both rules below come from incidents, not caution.
 
-- **The index, stash stack, and `.git/config` are shared.** They are not per-worktree. Never
+- **The stash stack and `.git/config` are shared. Each worktree has its own index.** Never
   `git stash` (even with a pathspec), reset, or otherwise rewrite the index — you will capture
   or destroy work in flight elsewhere. To compare against HEAD, `git show HEAD:<path>`. An
   unexpected `M ` entry or a `git status` that suddenly fails is someone else's work: report

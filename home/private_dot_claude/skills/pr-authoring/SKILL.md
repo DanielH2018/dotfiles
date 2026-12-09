@@ -17,7 +17,7 @@ rule below serves that one job.
    when the repo has none.
 2. **This skill owns the prose, and the size and history check.** Splitting and
    stacking belong to `gh-stack` (work machines only); dispatching review agents belongs
-   to the `## Code review` rule in `~/.claude/CLAUDE.md`. Do not restate their rules
+   to `## Verification & self-checking` in `~/.claude/CLAUDE.md`. Do not restate their rules
    here or in the PR — a second source of truth on "how big is too big" is how this
    goes wrong.
 3. **A template checkbox is a task, not a claim.** Where a template asks you to tick

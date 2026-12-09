@@ -20,7 +20,7 @@ made in different places:
 
 - **Model-invoked** — keeps a `description` in the window every turn, so the agent can
   fire it autonomously and other skills can reach it. Costs **context load**. Mechanics:
-  omit `disable-model-invocation`; write a rich, trigger-heavy description.
+  omit `disable-model-invocation`; write a description keyed on how the problem first presents.
 - **User-invoked** — strips the description from the agent's reach; only you, typing its
   name, invoke it. Zero context load, but spends **cognitive load** — *you* are the index
   that must remember it exists. Mechanics: `disable-model-invocation: true`; the

@@ -75,7 +75,7 @@ substance into the repo's docs in the same PR that acts on it.
     paths out of the Bash command and re-drives both, but a write inside `python3 -c` or
     a called script is invisible in the command text, and only a path that exists as a regular
     file afterwards is handed on. Use the Write tool and the question does not arise.
-- **The link goes last.** Write the plan out in the chat first, then write the HTML file, then close the reply with the path — a bare link line, nothing after it. If the link lands above the written plan, Daniel has to scroll back up through the plan to open the file. Relay the link `link-artifact.sh` emits verbatim.
+- **The link goes after the written plan.** Write the plan out in the chat first, then write the HTML file, then put the path on its own line after the plan and after any `**Takeaway**`. If the link lands above the written plan, Daniel has to scroll back up through the plan to open the file. Relay the link `link-artifact.sh` emits verbatim.
 - **In the Claude desktop app, also load that URL in the Browser pane.** The pane is the only surface that renders `.html` inside the app, and it refuses `file://`. Open the pane *and* close with the link.
 - **Never publish to claude.ai** or call the Artifact tool unless Daniel explicitly asks for it. Serving an artifact inside the homelab is not publishing — see *Where the link points* below; the rule is about claude.ai, not about the LAN.
 - **Self-contained.** Inline all CSS; no external fonts, scripts, or network assets — it must render offline from `file://`. A minimal skeleton:
@@ -147,15 +147,14 @@ only way anyone reaches an artifact, so it has to work from wherever the reader 
 on the LAN. `CLAUDE_ARTIFACTS_BASE_URL` in chezmoi's `settings.base.json` is the source of
 truth and the table follows it — don't "correct" either one back to the `.local` name.
 
-The cluster route is an addition, not a replacement. The loopback server stays installed on
-every Linux host and is the fallback whenever the cluster route or its pod is down — so
-nothing about a local, non-server session changes.
+The loopback server runs on every Linux host and serves whenever the cluster route or its pod
+is down, so a local, non-server session works the same either way.
 
 Two things worth knowing when you serve one:
 
 - **Search reads the metadata this skill already requires.** `<title>`, `data-updated` and the
   `data-status` chips are indexed and are what the browser filters on, so the slice markers
-  above earn their keep twice.
+  above serve both the reader and the index.
 - **A daniel-server artifact takes up to 5 minutes to appear.** Only daniel-box mounts its own
   tree directly; daniel-server's copy is rsynced across by a cron there. The file is written
   and the local link works immediately either way.
@@ -163,9 +162,8 @@ Two things worth knowing when you serve one:
 ## Palette
 
 Use **Catppuccin Mocha** — the terminal's own theme, so an artifact and the terminal it was
-generated from look like one system. "A dark palette" used to be the only guidance here, and
-the result was drift: artifacts landed in GitHub Dark, Tokyo Night, and several one-off
-schemes. Don't pick a palette per artifact; use these values.
+generated from look like one system. Don't pick a palette per artifact; a per-artifact choice
+makes artifacts drift apart. Use these values.
 
 | role | hex | | role | hex |
 |---|---|---|---|---|

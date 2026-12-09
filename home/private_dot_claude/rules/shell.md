@@ -8,7 +8,7 @@ paths:
 - Quote all variable expansions: `"$var"` not `$var`
 - Use `[[ ]]` over `[ ]` for conditionals
 - Prefer `$(command)` over backticks
-- Use shellcheck-clean patterns; the lint hook runs shellcheck automatically
+- Use shellcheck-clean patterns; a repo's prek or pre-commit config runs shellcheck where it has one
 
 ## Comments
 

@@ -23,12 +23,11 @@ scale the count to the work: 2–3 for a standard question, 3–5 for distinct s
 5–10 for a large gather. The hard cap is 20.
 
 **Cost lever.** Inside a Workflow, reach for `effort` before dropping model tier. Start every stage at
-`medium`, which is the Opus 5.5 default. Use `effort: 'low'` on the inherited model for a gather stage,
-rather than a downgrade: Anthropic's Opus 5.5 guide measured `low` close to `medium` on several coding
-evaluations. Set `xhigh` only on a stage where a measured gain over `high` exists. The Agent tool
+the model's default effort. Use `effort: 'low'` on the inherited model for a gather stage, rather
+than a downgrade: on the current Opus, `low` measures close to `medium` on coding work. Set `xhigh` only on a stage where a measured gain over `high` exists. The Agent tool
 takes `effort`, but its description allows it only when the user or a skill explicitly names one,
 so for a plain Agent call tier is the lever: `model: 'sonnet'` for bulk context-reading with no
-judgment in it, top tier (Opus/Fable) reserved for your own synthesis. Bump a single subagent up only when
+judgment in it, the top tier reserved for your own synthesis. Bump a single subagent up only when
 its subtask genuinely needs the stronger reasoning.
 
 **Every subagent brief carries:** one core objective; background on how it fits the whole; which tools
@@ -66,7 +65,7 @@ Corollary for the dispatcher: **don't delegate the immediate blocker** if your o
 depends on its answer. You will wait on it either way, and you lose the ability to react to
 what it finds partway through. (Adapted from `efficient-frontier` on noriskillsets.dev.)
 
-**Give the brief a time budget, not just a tool-call budget.** Opus 5.5 pays close attention to
+**Give the brief a time budget, not just a tool-call budget.** The model pays close attention to
 elapsed time and paces its work against a stated budget. In Anthropic's evaluations of small
 agent teams on research tasks, a budget made the team finish considerably sooner than a single
 agent while keeping answer quality comparable. A budget is not the same lever as lower effort:
