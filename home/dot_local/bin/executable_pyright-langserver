@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#
+# pyright-langserver — the language server the pyright-lsp Claude Code plugin starts.
+#
+# Usage: pyright-langserver [args...]      (the plugin passes --stdio)
+#
+# In a git checkout whose main working tree holds a .venv with pyright-langserver, it runs
+# that copy, with the venv first on PATH so pyright resolves the venv's interpreter and
+# packages. The session then sees the diagnostics the repository's own pyright gate reports,
+# at the version its lockfile pins. A worktree resolves to its main tree's venv, because
+# worktrees under .claude/worktrees/ carry none of their own. Anywhere else it runs the
+# current release through uvx.
+
+set -euo pipefail
+
+if common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+  venv="$(dirname "$common")/.venv"
+  if [ -x "$venv/bin/pyright-langserver" ]; then
+    PATH="$venv/bin:$PATH" VIRTUAL_ENV="$venv" exec "$venv/bin/pyright-langserver" "$@"
+  fi
+fi
+exec uvx --from 'pyright[nodejs]' pyright-langserver "$@"

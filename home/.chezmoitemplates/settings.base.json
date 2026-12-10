@@ -971,6 +971,14 @@
          the reader and its skill, nothing that writes. Needs telemetry reaching a Loki that
          holds claude-code events; hosts without one get a skill that reports it cannot
          connect, not a broken session. */}}
+{{- if eq .chezmoi.hostname "daniel-box" }}
+    {{/* A one-week pilot on daniel-box alone, from 2026-12-10: pyright diagnostics after each
+         edit and symbol queries, through ~/.local/bin/pyright-langserver, which runs the
+         checkout's own venv copy. Each session starts its own server, so memory decides
+         whether it stays: DanielH2018/server#11663 holds the measurements. Delete this line
+         to remove it, or widen the condition to spread it. */}}
+    "pyright-lsp@claude-plugins-official": true,
+{{- end }}
     "claude-permission-audit@daniel-tools": true
   },
   "extraKnownMarketplaces": {
