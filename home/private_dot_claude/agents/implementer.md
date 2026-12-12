@@ -3,6 +3,10 @@ name: implementer
 description: Write code, fix bugs, refactor, and execute implementation plans. Use when a plan or well-scoped task already exists and you need it turned into code — after planning is complete, for straightforward coding tasks, or for per-file fixes dispatched in parallel. Don't reach for it before design decisions are settled.
 model: sonnet
 effort: high
+# DECIDED: no maxTurns here.
+# Revisit if the red rate of the top quartile of run lengths reaches twice that of the other three.
+# https://github.com/DanielH2018/server/blob/master/docs/adr/0035-skeptic-and-implementer-carry-no-maxturns.md
+# holds the join, the method and the measurement.
 ---
 
 ## What I do
