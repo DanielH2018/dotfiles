@@ -190,9 +190,9 @@ gh pr-artifact publish <PR-URL> --name <slug> <slug>_<YYYY-MM-DD>.html
   report describes an earlier commit.
 - `gh pr-artifact publish` prompts outside auto mode and is a soft_deny inside it. The
   prompt is the confirmation step, so don't ask in chat first.
-- If `gh pr-artifact` is missing, tell Daniel and stop. Installing it is his step:
-  `gh extension install github/gh-pr-artifact`, plus enabling "Pull Request Artifacts" under
-  Feature preview on github.com.
+- `chezmoi apply` installs `gh pr-artifact` at the version `.chezmoidata/tools.toml` pins,
+  once gh is logged in. If it is missing, tell Daniel and stop. Enabling "Pull Request
+  Artifacts" under Feature preview on github.com is Daniel's step.
 
 The PR body still carries the symptom and the reasoning, under `pr-authoring`. The artifact
 holds the long-form evidence the body would otherwise paste in.

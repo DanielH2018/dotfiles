@@ -442,3 +442,75 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     assert.ok(!log.includes('sudo'), `nothing should be installed when the library is there:\n${log}`);
   });
 }
+
+// 2f. os-unix/run_onchange_after_install-gh-extensions.sh.tmpl ---------------------------------
+// gh is stubbed, so nothing reaches GitHub. `extension list` answers TEST_GH_EXT_LIST, printed
+// tab-separated the way gh prints it to a pipe.
+{
+  const GHX_SRC = path.join(SCRIPTS_DIR, 'os-unix', 'run_onchange_after_install-gh-extensions.sh.tmpl');
+
+  const GH_STUB = [
+    '#!/bin/sh',
+    'echo "gh $*" >> "$STUB_LOG"',
+    'if [ "$1 $2" = "auth status" ]; then exit "${GH_AUTH_EXIT:-0}"; fi',
+    'if [ "$1 $2" = "extension list" ]; then printf "%b" "${TEST_GH_EXT_LIST:-}"; exit 0; fi',
+    'if [ "$1 $2" = "extension install" ]; then exit "${GH_INSTALL_EXIT:-0}"; fi',
+    'exit 0',
+  ].join('\n');
+
+  const pinnedTag = () => /^PR_ARTIFACT_WANT='([^']+)'$/m.exec(renderFile(GHX_SRC))[1];
+  const listed = (tag) => `gh pr-artifact\\tgithub/gh-pr-artifact\\t${tag}\\n`;
+
+  function ghxSandbox(env = {}) {
+    const dir = tmpdir('gh-extensions-');
+    const logFile = path.join(dir, 'log.txt');
+    fs.writeFileSync(logFile, '');
+    fs.writeFileSync(path.join(dir, 'gh'), GH_STUB, { mode: 0o755 });
+    for (const b of ['awk', 'sh']) fs.symlinkSync(realBin(b), path.join(dir, b));
+    const scriptFile = path.join(dir, 'rendered.sh');
+    fs.writeFileSync(scriptFile, renderFile(GHX_SRC));
+    return { scriptFile, logFile, env: { PATH: dir, HOME: dir, STUB_LOG: logFile, ...env } };
+  }
+
+  test('install-gh-extensions.sh.tmpl: gh logged out -> names gh auth login, installs nothing, exit 1', { skip }, () => {
+    const { scriptFile, env, logFile } = ghxSandbox({ GH_AUTH_EXIT: '1' });
+    const { status, stderr } = runSh(scriptFile, env);
+    assert.strictEqual(status, 1);
+    assert.match(stderr, /gh auth login/);
+    assert.ok(!readLog(logFile).includes('extension install'));
+  });
+
+  test('install-gh-extensions.sh.tmpl: extension absent -> installs it at the pinned tag', { skip }, () => {
+    const { scriptFile, env, logFile } = ghxSandbox();
+    const { status } = runSh(scriptFile, env);
+    assert.strictEqual(status, 0);
+    assert.ok(readLog(logFile).includes(`gh extension install github/gh-pr-artifact --pin ${pinnedTag()}`), readLog(logFile));
+  });
+
+  test('install-gh-extensions.sh.tmpl: extension at the pin -> neither removed nor reinstalled', { skip }, () => {
+    const { scriptFile, env, logFile } = ghxSandbox({ TEST_GH_EXT_LIST: listed(pinnedTag()) });
+    const { status } = runSh(scriptFile, env);
+    assert.strictEqual(status, 0);
+    assert.doesNotMatch(readLog(logFile), /extension (install|remove)/);
+  });
+
+  test('install-gh-extensions.sh.tmpl: extension off the pin -> removed, then installed at the pin', { skip }, () => {
+    const { scriptFile, env, logFile } = ghxSandbox({ TEST_GH_EXT_LIST: listed('v0.0.1') });
+    const { status } = runSh(scriptFile, env);
+    assert.strictEqual(status, 0);
+    const log = readLog(logFile);
+    const removed = log.indexOf('gh extension remove pr-artifact');
+    assert.ok(removed >= 0 && removed < log.indexOf(`--pin ${pinnedTag()}`), log);
+  });
+
+  test('install-gh-extensions.sh.tmpl: install fails -> exit 1 so the next apply retries', { skip }, () => {
+    const { scriptFile, env } = ghxSandbox({ GH_INSTALL_EXIT: '1' });
+    assert.strictEqual(runSh(scriptFile, env).status, 1);
+  });
+
+  test('install-gh-extensions.sh.tmpl: gh not on PATH -> exit 1 so the next apply retries', { skip }, () => {
+    const { scriptFile, env } = ghxSandbox();
+    fs.rmSync(path.join(env.PATH, 'gh'));
+    assert.strictEqual(runSh(scriptFile, env).status, 1);
+  });
+}

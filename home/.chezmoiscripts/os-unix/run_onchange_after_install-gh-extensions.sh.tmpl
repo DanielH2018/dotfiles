@@ -1,0 +1,40 @@
+{{ $agent := includeTemplate "is-agent" . -}}
+{{ if and (ne .chezmoi.os "windows") (ne .profile "minimal") (not $agent) -}}
+#!/bin/sh
+# Installs the gh extensions the Claude config depends on, at the versions
+# .chezmoidata/tools.toml pins:
+#
+#   github/gh-pr-artifact — the artifact-design skill publishes reports to a pull request's
+#                           Artifacts tab with `gh pr-artifact publish`.
+#
+# gh itself comes from the Brewfile on macOS and from install-cli-tools on Linux. A Claude
+# agent user is skipped: publishing a PR artifact is an operator action.
+#
+# `gh extension install` downloads through the GitHub API, which needs a logged-in gh. That
+# login is interactive, so the script cannot do it: with gh logged out it names the command
+# and exits 1, and chezmoi retries on the next apply. A failed install exits 1 for the same
+# reason. chezmoi records a script that exits 0 as done.
+#
+# `gh extension install --pin` refuses an extension that is already installed, so a version
+# off the pin is removed first and then installed at the pin.
+set -u
+
+if ! command -v gh >/dev/null 2>&1; then
+  echo "install-gh-extensions: gh not on PATH; install it, then re-run 'chezmoi apply'." >&2
+  exit 1
+fi
+if ! gh auth status >/dev/null 2>&1; then
+  echo "install-gh-extensions: gh is not logged in; run 'gh auth login', then 'chezmoi apply'." >&2
+  exit 1
+fi
+
+PR_ARTIFACT_WANT='v{{ .toolchain.gh_pr_artifact }}'
+have="$(gh extension list 2>/dev/null | awk -F'\t' '$2 == "github/gh-pr-artifact" { print $3 }')"
+[ "$have" = "$PR_ARTIFACT_WANT" ] && exit 0
+
+if [ -n "$have" ]; then
+  gh extension remove pr-artifact || { echo "install-gh-extensions: removing gh-pr-artifact $have failed" >&2; exit 1; }
+fi
+gh extension install github/gh-pr-artifact --pin "$PR_ARTIFACT_WANT" \
+  || { echo "install-gh-extensions: installing gh-pr-artifact $PR_ARTIFACT_WANT failed" >&2; exit 1; }
+{{ end -}}

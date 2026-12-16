@@ -225,6 +225,10 @@ ruff = "0.17.6"
 uv = "0.13.9"
 # renovate: datasource=github-releases depName=twpayne/chezmoi
 chezmoi = "2.74.2"
+# The gh extension the artifact-design skill publishes PR artifacts with. Rendered into
+# install-gh-extensions as the release tag `v<this>`.
+# renovate: datasource=github-releases depName=github/gh-pr-artifact
+gh_pr_artifact = "0.5.1"
 # renovate: datasource=npm depName=oxlint
 oxlint = "1.94.0"
 # The two language runtimes .github/workflows/ci.yml sets up, three-part: a two-part request
