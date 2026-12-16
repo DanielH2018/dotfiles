@@ -845,6 +845,12 @@
     "ask": [
       {{/* -t is the short form of --show-token; either one prints the GitHub token into the transcript. `*-t*` matches both, because `--show-token` contains `-t`. */}}
       "Bash(gh auth status *-t*)",
+      {{/* gh pr-artifact publish uploads a report and its attachments to a pull request's
+           Artifacts tab (public preview, 2026-12-15). GitHub documents no retention, no
+           private-repo or fork visibility and no HTML sandboxing, and the PAN-redaction hook
+           filters command output, never an uploaded file. So every publish prompts. The
+           auto-mode counterpart is the soft_deny entry in settings.base.json. */}}
+      "Bash(gh pr-artifact publish:*)",
       "Bash(node -e:*)",
       "Bash(npx -y:*)",
       "Bash(npx --yes:*)",

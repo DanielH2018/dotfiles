@@ -650,6 +650,9 @@
          on explicit user intent and "delete that pod" is exactly the phrasing that clears it. */}}
     "soft_deny": [
       "$defaults",
+      {{/* classifyAllShell suspends the Bash() rules in auto mode, so the ask rule on
+           `gh pr-artifact publish` in settings.permissions.json does not reach it there. */}}
+      "Publishing a pull request artifact, by `gh pr-artifact publish`, by a PUT to `/repos/{owner}/{repo}/pulls/{n}/artifacts/{name}` through `gh api` or curl, or by the GitHub MCP server's artifact write tool. GitHub documents no retention, private-repo or fork visibility, or HTML sandboxing for these, and no hook scans the uploaded file for card numbers or customer data. Never clears for a repository outside the DanielH2018 account, such as a Lithic or privacy-com repository. For a DanielH2018 repository it clears only when the user asked in this session to publish that report to that pull request",
       "`kubectl drain` or `kubectl taint` against the k3s cluster (daniel-box / daniel-server), from any working directory — node-lifecycle disruption on a two-node cluster where one node holds the control plane. The built-in Node Lifecycle rule covers cordon/drain/uncordon but not taint. Clears only when the user names the node and the operation",
       {{/* kubectl is not the only way to destroy Longhorn state, and the other routes are not
            shell commands a deny rule could match. longhorn-k8s.local.daniel-hunter.com is a

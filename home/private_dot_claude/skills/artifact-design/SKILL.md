@@ -159,6 +159,44 @@ Two things worth knowing when you serve one:
   tree directly; daniel-server's copy is rsynced across by a cron there. The file is written
   and the local link works immediately either way.
 
+## Publishing to a pull request
+
+GitHub's pull request artifacts (public preview, 2026-12-15) put a Markdown or HTML report
+in a PR's Artifacts tab, next to the diff. A plan or findings artifact about a PR can go
+there too, so reviewers read it without the artifact browser. The local file stays the
+copy you edit; the PR artifact is a published snapshot of it.
+
+Publish only when all of these hold:
+
+- Daniel asked, in this session, to publish this report to this PR. Writing the artifact is
+  not that request.
+- The PR is in a repository under the DanielH2018 account. Never publish to a Lithic or
+  privacy-com repository. GitHub documents no retention, no visibility rule for private
+  repos or forks, and no HTML sandboxing, and no hook scans an uploaded file for card
+  numbers or customer data.
+- You have read the file and it holds nothing that does not belong in that repository. The
+  PR's audience is the repository's audience, and `DanielH2018/server` is public, so LAN
+  hostnames, IPs and anything from a secret do not go in.
+
+To publish, run:
+
+```sh
+gh pr-artifact publish <PR-URL> --name <slug> <slug>_<YYYY-MM-DD>.html
+```
+
+- `--name` is the filename slug without the date. Publishing again under the same name
+  replaces the artifact, so a slice-status update re-publishes under the same `--name`.
+- The artifact attaches to the PR's head commit. Pass `--commit <full-sha>` only when the
+  report describes an earlier commit.
+- `gh pr-artifact publish` prompts outside auto mode and is a soft_deny inside it. The
+  prompt is the confirmation step, so don't ask in chat first.
+- If `gh pr-artifact` is missing, tell Daniel and stop. Installing it is his step:
+  `gh extension install github/gh-pr-artifact`, plus enabling "Pull Request Artifacts" under
+  Feature preview on github.com.
+
+The PR body still carries the symptom and the reasoning, under `pr-authoring`. The artifact
+holds the long-form evidence the body would otherwise paste in.
+
 ## Palette
 
 Use **Catppuccin Mocha** — the terminal's own theme, so an artifact and the terminal it was
