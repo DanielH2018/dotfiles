@@ -256,7 +256,7 @@ oxlint = "1.98.0"
 # renovate: datasource=node-version depName=node
 node = "26.15.0"
 # renovate: datasource=python-version depName=python
-python = "3.15.2"
+python = "3.15.3"
 
 # The hosts whose Claude agent user gets uv, Python and prek from install-python-tools: the
 # hosts that set `claude_code_agent_user_enabled` for the server repo's claude-code host
