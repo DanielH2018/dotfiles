@@ -452,7 +452,7 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
   const GH_STUB = [
     '#!/bin/sh',
     'echo "gh $*" >> "$STUB_LOG"',
-    'if [ "$1 $2" = "auth status" ]; then exit "${GH_AUTH_EXIT:-0}"; fi',
+    'if [ "$1 $2" = "auth token" ]; then exit "${GH_AUTH_EXIT:-0}"; fi',
     'if [ "$1 $2" = "extension list" ]; then printf "%b" "${TEST_GH_EXT_LIST:-}"; exit 0; fi',
     'if [ "$1 $2" = "extension install" ]; then exit "${GH_INSTALL_EXIT:-0}"; fi',
     'exit 0',
@@ -472,10 +472,11 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     return { scriptFile, logFile, env: { PATH: dir, HOME: dir, STUB_LOG: logFile, ...env } };
   }
 
-  test('install-gh-extensions.sh.tmpl: gh logged out -> names gh auth login, installs nothing, exit 1', { skip }, () => {
+  // A fresh host has no gh login, and CI's bootstrap jobs apply onto exactly that.
+  test('install-gh-extensions.sh.tmpl: gh logged out -> names gh auth login, installs nothing, exit 0', { skip }, () => {
     const { scriptFile, env, logFile } = ghxSandbox({ GH_AUTH_EXIT: '1' });
     const { status, stderr } = runSh(scriptFile, env);
-    assert.strictEqual(status, 1);
+    assert.strictEqual(status, 0);
     assert.match(stderr, /gh auth login/);
     assert.ok(!readLog(logFile).includes('extension install'));
   });
@@ -508,9 +509,22 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     assert.strictEqual(runSh(scriptFile, env).status, 1);
   });
 
-  test('install-gh-extensions.sh.tmpl: gh not on PATH -> exit 1 so the next apply retries', { skip }, () => {
+  test('install-gh-extensions.sh.tmpl: gh not on PATH -> installs nothing, exit 0', { skip }, () => {
     const { scriptFile, env } = ghxSandbox();
     fs.rmSync(path.join(env.PATH, 'gh'));
-    assert.strictEqual(runSh(scriptFile, env).status, 1);
+    assert.strictEqual(runSh(scriptFile, env).status, 0);
+  });
+
+  // The deferrals exit 0, so chezmoi records the script done. Only a change in its rendered
+  // text makes run_onchange run it again once gh is installed and logged in.
+  test('install-gh-extensions.sh.tmpl: the render differs for absent, logged-out and logged-in gh', { skip }, () => {
+    const renderWith = (gh) => {
+      const dir = tmpdir('gh-extensions-render-');
+      for (const b of ['chezmoi', 'sh']) fs.symlinkSync(realBin(b), path.join(dir, b));
+      if (gh) fs.writeFileSync(path.join(dir, 'gh'), GH_STUB, { mode: 0o755 });
+      const env = { ...process.env, PATH: dir, STUB_LOG: path.join(dir, 'log.txt'), GH_AUTH_EXIT: gh === 'logged-in' ? '0' : '1' };
+      return /^# gh at render: (.*)$/m.exec(renderFile(GHX_SRC, { env }))[1];
+    };
+    assert.deepStrictEqual([renderWith(null), renderWith('logged-out'), renderWith('logged-in')], ['absent', 'logged-out', 'logged-in']);
   });
 }
