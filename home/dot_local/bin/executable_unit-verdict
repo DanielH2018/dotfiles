@@ -4,13 +4,17 @@
 #
 # Writes a user unit's last result as a homelab check verdict. Run it as the unit's
 # `ExecStopPost=-%h/.local/bin/unit-verdict %N <deadline>`: systemd sets SERVICE_RESULT
-# there, and %N makes the check name the unit's name. The verdict goes to the node-exporter
-# textfile directory, which is the only channel the server repo's alert rules page from. A
-# syslog line or a desktop notification reaches nobody on a headless host.
+# there, and %N passes the unit's name. The check is named `<unit>@<user>`, with the user from
+# `id -un`. The operator and the agent user both run some of these units on one host, and a
+# check named after the unit alone would let one user's success overwrite the other's failure.
+# The verdict goes to the node-exporter textfile directory, which is the only channel the
+# server repo's alert rules page from. A syslog line or a desktop notification reaches nobody
+# on a headless host.
 #
 # success writes homelab_check_success 1, anything else writes 0. Each run rewrites the
 # timestamp, so the server's HostCheckOverdue rule pages when the timer stops firing. That is
-# also why a script that disables the timer runs --clear, which deletes the unit's verdict.
+# also why a script that disables the timer runs --clear, which deletes the calling user's
+# verdict for the unit.
 #
 # Exits 0 without writing on a host without the server repo's check library, since no
 # collector reads the directory there. Exits 2 outside systemd, where SERVICE_RESULT is unset.
@@ -19,7 +23,7 @@ set -u
 usage='usage: unit-verdict <unit> <deadline-seconds> | --clear <unit>'
 dir=${TEXTFILE_DIR:-/var/lib/node-exporter-textfile}
 if [ "${1:-}" = --clear ]; then
-  rm -f "$dir/${2:?$usage}.prom"
+  rm -f "$dir/${2:?$usage}@$(id -un).prom"
   exit
 fi
 unit=${1:?$usage}
@@ -34,6 +38,8 @@ if [ -z "${SERVICE_RESULT:-}" ]; then
   exit 2
 fi
 
+check=$unit@$(id -un)
+
 lib=${HOMELAB_CHECK_LIB:-/usr/lib/homelab/homelab-check-lib.sh}
 [ -r "$lib" ] || exit 0
 # shellcheck source=/dev/null
@@ -41,10 +47,10 @@ lib=${HOMELAB_CHECK_LIB:-/usr/lib/homelab/homelab-check-lib.sh}
 
 if [ "$SERVICE_RESULT" = success ]; then
   success=1
-  echo "status=up $unit" >&2
+  echo "status=up $check" >&2
 else
   success=0
-  echo "status=down $unit result=$SERVICE_RESULT exit=${EXIT_CODE:-?}/${EXIT_STATUS:-?}" >&2
+  echo "status=down $check result=$SERVICE_RESULT exit=${EXIT_CODE:-?}/${EXIT_STATUS:-?}" >&2
 fi
 
 # The library's default duration is this script's own run time, which is always about zero.
@@ -54,7 +60,7 @@ if [[ $start =~ ^[0-9]+$ && $end =~ ^[0-9]+$ ]] && ((end >= start)); then
   export CHECK_DURATION_S=$(((end - start) / 1000000))
 fi
 
-if ! write_check_textfile "$unit" "$success" "$(date +%s)" "$deadline"; then
-  echo "unit-verdict: could not write $unit.prom to $dir" >&2
+if ! write_check_textfile "$check" "$success" "$(date +%s)" "$deadline"; then
+  echo "unit-verdict: could not write $check.prom to $dir" >&2
   exit 1
 fi

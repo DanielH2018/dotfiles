@@ -15,13 +15,11 @@ Type=oneshot
 # tool reads as a clean store, which is the failure this refusal exists to prevent.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/claude-transcript-scan --since 25
-{{- if not (includeTemplate "is-agent" .) }}
 # Writes the run's result as a homelab check verdict, the form the server's alert rules read.
 # HostCheckOverdue pages on its timestamp; 30h covers a daily timer's randomized delay. `-`
-# keeps a refused write from failing the run. The agent gets none: the check is named after
-# the unit, so its verdict would overwrite the operator's.
+# keeps a refused write from failing the run, such as the agent user's until it can write the
+# textfile directory.
 ExecStopPost=-%h/.local/bin/unit-verdict %N 108000
-{{- end }}
 # Findings are the point, so exit 1 is a real verdict and must show as a failed unit.
 # Exit 3 (no gitleaks, no jq) is could-not-evaluate and must also show — a detector that
 # reports clean when it did not run is worse than no detector.

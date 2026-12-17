@@ -14,9 +14,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
   systemctl --user enable --now otel-sweep-watch.timer || true
 {{ else -}}
   systemctl --user disable --now otel-sweep-watch.timer 2>/dev/null || true
-{{   if not (includeTemplate "is-agent" .) -}}
   # A verdict no timer refreshes pages HostCheckOverdue until someone deletes it.
   "$HOME/.local/bin/unit-verdict" --clear otel-sweep-watch || true
-{{   end -}}
 {{ end -}}
 fi

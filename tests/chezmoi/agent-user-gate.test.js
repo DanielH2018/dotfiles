@@ -178,7 +178,7 @@ test("the operator's retention-sweep timer enables on daniel-box and daniel-serv
   }
 });
 
-test("disabling an operator's timer clears its verdict, and the agent's apply leaves the operator's alone", { skip }, () => {
+test("disabling a timer clears its verdict, and the host that runs it keeps it", { skip }, () => {
   for (const [name, unit] of [
     ['changelog-watch', 'claude-changelog-watch'],
     ['otel-sweep', 'otel-sweep-watch'],
@@ -189,7 +189,6 @@ test("disabling an operator's timer clears its verdict, and the agent's apply le
     const clear = `unit-verdict" --clear ${unit} `;
     assert.ok(onHost(file, false, 'daniel-pi').includes(clear), `${name} leaves a stale verdict when it disables`);
     assert.ok(!onHost(file, false, 'daniel-box').includes(clear), `${name} clears the verdict it is about to write`);
-    assert.ok(!onHost(file, true, 'daniel-box').includes(clear), `${name} clears the operator's verdict under the agent`);
   }
 });
 

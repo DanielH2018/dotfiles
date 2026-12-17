@@ -17,9 +17,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
   systemctl --user enable --now retention-sweep.timer || true
 {{ else -}}
   systemctl --user disable --now retention-sweep.timer 2>/dev/null || true
-{{   if not (includeTemplate "is-agent" .) -}}
   # A verdict no timer refreshes pages HostCheckOverdue until someone deletes it.
   "$HOME/.local/bin/unit-verdict" --clear retention-sweep || true
-{{   end -}}
 {{ end -}}
 fi

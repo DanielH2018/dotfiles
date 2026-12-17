@@ -5,7 +5,7 @@
 #
 # Without this the timer deploys and never starts, which is the worst of both: the file is
 # on disk, `chezmoi diff` is clean, and nothing ever sweeps.
-#   service: {{ include "dot_config/systemd/user/claude-transcript-scan.service.tmpl" | sha256sum }}
+#   service: {{ include "dot_config/systemd/user/claude-transcript-scan.service" | sha256sum }}
 #   timer:   {{ include "dot_config/systemd/user/claude-transcript-scan.timer" | sha256sum }}
 set -eu
 if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
