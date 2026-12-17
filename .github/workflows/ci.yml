@@ -55,7 +55,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "suite, render legs, bootstrap, bootstrap-windows, bootstrap-macos: $RESULTS"
+          echo "suite, render, bootstrap, bootstrap-windows, bootstrap-macos: $RESULTS"
           for r in $RESULTS; do
             [ "$r" = success ] || { echo "::error::a job the gate requires ended $r"; exit 1; }
           done
@@ -238,35 +238,17 @@ jobs:
           bin/check-push-signatures --range "$base" "$head"
 
   # The suite runs on Linux, and a template branch for darwin or windows that fails to render
-  # would otherwise surface on the next `chezmoi apply` on that machine. This job renders the
-  # whole source tree on the other two systems, under each answer to the `work` prompt, since
-  # the work laptop is a Mac. It does not run the suite there, and `gate` waits on it.
+  # would otherwise surface on the next `chezmoi apply` on that machine. bin/ci-render-templates
+  # renders the whole source tree under each answer to the `work` prompt, since the work laptop
+  # is a Mac. This job runs it on Windows; `bootstrap-macos` runs it on macOS, so that a run
+  # needs one macOS runner (see the DECIDED note there). Neither runs the suite, and `gate`
+  # waits on both.
   #
-  # One job per OS renders both `work` answers in turn, each into its own scratch directory.
-  # `work` is not a matrix axis because each macOS leg needs a hosted macOS runner, and a free
-  # plan has too few of them for several open PRs: GitHub cancels a job it cannot place.
-  #
-  # Named release images rather than the rolling `-latest` aliases, for the same reason the suite
-  # names ubuntu-24.04: an alias moves with no commit here.
-  #
-  # `chezmoi init` writes the config from home/.chezmoi.toml.tmpl, which is itself one of the
-  # templates with a Windows branch (the Git Bash interpreter path). A hand-written config
-  # would skip it, and would carry no [interpreters.sh] for the modify_ script to run under.
-  # chezmoi keys --promptBool by the PROMPT TEXT, not the data key, so the data check after
-  # init fails the job if a reworded prompt fell back to its default.
-  #
-  # `apply --dry-run` renders every target, the run_ scripts included, and writes and executes
-  # nothing except the modify_ scripts, which chezmoi runs to compute their targets. The
-  # destination, cache and state are scratch paths, so the runner's own HOME stays untouched.
-  # Externals are excluded because they are downloads, not templates; chezmoi still renders
-  # .chezmoiexternal when it reads the source state.
+  # A named release image rather than the rolling `-latest` alias, for the same reason the suite
+  # names its Ubuntu image: an alias moves with no commit here.
   render:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-2025]
-    name: render (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: render (windows-2025)
+    runs-on: windows-2025
     timeout-minutes: 15
     defaults:
       run:
@@ -282,26 +264,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Render every template
-        run: |
-          set -euo pipefail
-          cm() {
-            chezmoi --config "$scratch/chezmoi.toml" --source "$GITHUB_WORKSPACE" \
-              --cache "$scratch/cache" --persistent-state "$scratch/state.boltdb" "$@"
-          }
-          for work in false true; do
-            echo "::group::render work=$work"
-            scratch="$RUNNER_TEMP/render-work-$work"
-            mkdir -p "$scratch/home"
-            cm init --no-tty --promptDefaults --promptBool "Is this a work machine=$work"
-            data="$(cm execute-template '{{ .chezmoi.os }} work={{ .work }} profile={{ .profile }}')"
-            echo "$data"
-            case "$data" in
-              *"work=$work profile=workstation") ;;
-              *) echo "::error::init wrote the wrong answers: $data"; exit 1 ;;
-            esac
-            cm --destination "$scratch/home" apply --dry-run --exclude=externals --no-tty
-            echo "::endgroup::"
-          done
+        run: bin/ci-render-templates
 
   # Bootstraps a machine from nothing, the path docs/RESTORE.md exists for. The suite writes
   # its chezmoi config by hand, so neither the prompts in home/.chezmoi.toml.tmpl nor the
@@ -427,7 +390,9 @@ jobs:
           if ($missing) { throw "bootstrap left these missing: $($missing -join ', ')" }
 
   # The macOS half of `bootstrap`, so the os-darwin and os-unix run_ scripts execute rather than
-  # only render. `render` covers macOS with `apply --dry-run`, which runs no run_ script. `server`
+  # only render. Before the apply, it also runs bin/ci-render-templates, as `render` does on
+  # Windows: the apply covers the run_ scripts under profile=server, and the render covers every
+  # template under profile=workstation with both `work` answers. `server`
   # keeps the job within a hosted runner's reach, as it does for bootstrap-windows: Brewfile.tmpl
   # gates its casks, `mas` and `vscode` rows on workstation except 1Password, which commit signing
   # needs, so brew bundle installs the CLI toolchain and nothing that needs an App Store sign-in.
@@ -439,10 +404,18 @@ jobs:
   # util-linux one the Ubuntu job uses, for the same reason: set-default-shell defers without a
   # terminal. script(1) does not reliably pass the child's exit status through, so the script
   # writes its own status to a file and the step reads that.
+  #
+  # DECIDED: 2026-12-17, operator ruling on #1536: macOS rendering runs inside this job, so
+  # a CI run queues one macOS job, not two. GitHub cancelled 39 of this repo's macOS jobs on
+  # 2026-12-16 and 2026-12-17 as "not acquired by Runner of type hosted". The cause was a
+  # shortage in GitHub's arm64 macOS pool: macos-15 and macos-26 failed alike, and at most 4
+  # of this repo's macOS jobs were in flight at once. Pinning another image would not fix it.
+  # bin/land re-runs a gate once when runner capacity cancels a job (#1534); that re-run
+  # is the recovery, and this job keeps its image.
   bootstrap-macos:
     name: bootstrap (macos-26, profile=server)
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 70
     defaults:
       run:
         shell: bash
@@ -458,6 +431,9 @@ jobs:
         run: |
           bin/ci-install-chezmoi
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Render every template
+        run: bin/ci-render-templates
 
       - name: chezmoi init --apply
         run: |

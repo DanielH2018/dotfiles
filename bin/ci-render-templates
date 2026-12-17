@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+#
+# ci-render-templates — render every template in the source tree on this runner's OS, once
+# under each answer to the `work` prompt.
+#
+# Usage: ci-render-templates      (needs chezmoi on PATH; ci-install-chezmoi puts it there)
+#
+# The suite runs on Linux, so a darwin or windows template branch that fails to render would
+# otherwise surface on the next `chezmoi apply` on that machine. ci.yml runs this in `render`
+# on Windows and in `bootstrap-macos` on macOS.
+#
+# `chezmoi init` writes the config from home/.chezmoi.toml.tmpl, which is itself one of the
+# templates with a Windows branch (the Git Bash interpreter path). A hand-written config would
+# skip it, and would carry no [interpreters.sh] for the modify_ script to run under. chezmoi
+# keys --promptBool by the PROMPT TEXT, not the data key, so the data check after init fails
+# the run if a reworded prompt fell back to its default.
+#
+# `apply --dry-run` renders every target, the run_ scripts included, and writes and executes
+# nothing except the modify_ scripts, which chezmoi runs to compute their targets. The config,
+# destination, cache and state are scratch paths, so the runner's own HOME stays untouched and
+# a later `chezmoi init --apply` in the same job starts from nothing. Externals are excluded
+# because they are downloads, not templates; chezmoi still renders .chezmoiexternal when it
+# reads the source state. Kept bash-3.2 clean for the macOS runner.
+
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+tmp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+
+cm() {
+  chezmoi --config "$scratch/chezmoi.toml" --source "$repo" \
+    --cache "$scratch/cache" --persistent-state "$scratch/state.boltdb" "$@"
+}
+
+for work in false true; do
+  echo "::group::render work=$work"
+  scratch="$tmp/render-work-$work"
+  mkdir -p "$scratch/home"
+  cm init --no-tty --promptDefaults --promptBool "Is this a work machine=$work"
+  data="$(cm execute-template '{{ .chezmoi.os }} work={{ .work }} profile={{ .profile }}')"
+  echo "$data"
+  case "$data" in
+    *"work=$work profile=workstation") ;;
+    *) echo "::error::init wrote the wrong answers: $data"; exit 1 ;;
+  esac
+  cm --destination "$scratch/home" apply --dry-run --exclude=externals --no-tty
+  echo "::endgroup::"
+done

@@ -7,8 +7,8 @@
 #
 # The pinned release rather than the vendor's get.chezmoi.io script: that script installs
 # whatever chezmoi is current on the day the run happens, and chezmoi renders every template
-# the CI jobs then judge. Every CI job that needs chezmoi calls this, so the gate, the render
-# legs on macOS and Windows, and the bootstrap job cannot drift onto different builds.
+# the CI jobs then judge. Every CI job that needs chezmoi calls this, so the gate, the template
+# renders on macOS and Windows, and the bootstrap jobs cannot drift onto different builds.
 #
 # Picks the release asset from `uname`: linux and darwin ship a .tar.gz, Windows (Git Bash,
 # where uname -s reads MINGW64_NT-…) ships a .zip. Kept bash-3.2 clean for the macOS runner.

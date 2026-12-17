@@ -31,21 +31,24 @@ test('README and RESTORE give the same bootstrap command', () => {
   assert.strictEqual(bootstrapCommand('docs/RESTORE.md'), bootstrapCommand('README.md'));
 });
 
-test('CI renders every template on macOS and on Windows', () => {
-  const body = job('render');
-  assert.match(body, /os: \[[^\]]*macos-[^\]]*\]/);
-  assert.match(body, /os: \[[^\]]*windows-[^\]]*\]/);
-  assert.match(body, /apply --dry-run/);
+const renderScript = fs.readFileSync(repoPath('bin', 'ci-render-templates'), 'utf8');
+
+test('CI renders every template on macOS and on Windows, under both work answers', () => {
+  assert.match(job('render'), /^    runs-on: windows-/m);
+  assert.match(job('render'), /run: bin\/ci-render-templates$/m);
+  assert.match(job('bootstrap-macos'), /run: bin\/ci-render-templates$/m);
+  assert.match(renderScript, /for work in false true; do/);
+  assert.match(renderScript, /--promptBool "Is this a work machine=\$work"/);
+  assert.match(renderScript, /apply --dry-run/);
 });
 
-// A free plan has few macOS runners, and GitHub cancels a job it cannot place, which fails `gate`.
-test('CI renders both work answers in one job per OS, so a run takes one macOS runner to render', () => {
-  const body = job('render');
-  const matrix = /^      matrix:\n((?:^        .*\n)+)/m.exec(body);
-  assert.ok(matrix, 'render has no matrix');
-  assert.deepStrictEqual(matrix[1].match(/^        [\w-]+(?=:)/gm).map((k) => k.trim()), ['os']);
-  assert.match(body, /for work in false true; do/);
-  assert.match(body, /--promptBool "Is this a work machine=\$work"/);
+// GitHub's arm64 macOS pool runs short, and GitHub cancels a job it cannot place, which fails
+// `gate`. Each macOS job a run queues is one more chance of that.
+test('a CI run queues one macOS job', () => {
+  const jobs = ci.split(/^(?=  [a-z][\w-]*:\n)/m).slice(1);
+  const macos = jobs.filter((body) => /^\s+(runs-on|os):.*macos-/m.test(body))
+    .map((body) => body.split(':')[0].trim());
+  assert.deepStrictEqual(macos, ['bootstrap-macos']);
 });
 
 test('CI runs chezmoi init --apply from zero in a clean container', () => {
