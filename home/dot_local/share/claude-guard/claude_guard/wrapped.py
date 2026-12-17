@@ -137,14 +137,17 @@ def verdict(
     return None
 
 
-def settings_verdict(command: str, env: Mapping[str, str]) -> tuple[str, str, str] | None:
-    """`verdict` against the deployed rules: claude-guard's deny module and the settings lists."""
+def settings_verdict(
+    command: str, cwd: str | None, env: Mapping[str, str]
+) -> tuple[str, str, str] | None:
+    """`verdict` against the deployed rules: claude-guard's deny module, run in the session
+    `cwd`, and the settings lists."""
     if not any(tool in command for tool in TOOLS):
         return None
     rules = load_rules(env=env)
 
     def deny_rules(inner: str) -> tuple[str, str, str] | None:
-        v = deny(inner, "", env)
+        v = deny(inner, cwd, env)
         return (v.kind, v.rule, v.reason) if v.kind in ("deny", "ask") else None
 
     return verdict(command, rules.denies, rules.asks, deny_rules)

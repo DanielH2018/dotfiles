@@ -259,10 +259,10 @@ def homelab_deploy_verdict(event: PreToolUseEvent) -> Verdict | None:
     return Verdict(v[0], homelab_deploy.RULE, v[1]) if v else None
 
 
-def wrapped_verdict(command: str, env: Mapping[str, str]) -> Verdict | None:
+def wrapped_verdict(command: str, cwd: str | None, env: Mapping[str, str]) -> Verdict | None:
     """claude_guard.wrapped's deny or ask for a wrapped command, or None. It is a deny rule, so
     it runs inside pre_tool_use's fail-closed try."""
-    v = wrapped.settings_verdict(command, env)
+    v = wrapped.settings_verdict(command, cwd, env)
     return Verdict(*v) if v else None
 
 
@@ -336,7 +336,7 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
         rules = merge(rules, read_only_agent_verdict(event, env))
         rules = merge(rules, homelab_deploy_verdict(event))
         rules = merge(rules, waits.hand_wait(command, event.bash.run_in_background))
-        rules = merge(rules, wrapped_verdict(command, env))
+        rules = merge(rules, wrapped_verdict(command, cwd, env))
     except Exception:
         return ASK_JSON
     verdict = combine_conventions(rules, conventions(command, cwd))

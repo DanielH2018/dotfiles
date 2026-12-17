@@ -63,14 +63,17 @@ def test_the_judge_grants_a_wrapper_exactly_when_it_grants_the_inner_command(hom
         assert not _judge(command, home, cwd).allow, command
 
 
-def _pre(command: str, home: Path) -> str | None:
+def _pre(command: str, home: Path, cwd: str | None = None) -> str | None:
     env = {
         **os.environ,
         "HOME": str(home),
         "CLAUDE_GUARD_SETTINGS_HOME": str(home),
         "CLAUDE_PROJECT_DIR": "",
     }
-    out = pre_tool_use(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}), env)
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    if cwd is not None:
+        payload["cwd"] = cwd
+    out = pre_tool_use(json.dumps(payload), env)
     return json.loads(out)["hookSpecificOutput"].get("permissionDecision") if out else None
 
 
@@ -86,6 +89,15 @@ def test_pre_tool_use_applies_the_deny_and_ask_lists_to_the_inner_command(home, 
 @pytest.mark.parametrize("command", ["redproof --help 2>&1 | head -15", "runlog k ls"])
 def test_pre_tool_use_leaves_a_wrapper_call_with_no_double_dash_to_the_usual_rules(home, command):
     assert _pre(command, home) is None
+
+
+@pytest.mark.parametrize("wrapper", WRAPPERS)
+def test_pre_tool_use_lists_the_session_cwd_for_the_inner_command(home, wrapper, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    assert _pre(f"{wrapper} grep -n Kind.SECRET f.py", home, str(work)) is None
+    (work / "kind.secret").write_text("")
+    assert _pre(f"{wrapper} grep -n Kind.SECRET f.py", home, str(work)) == "deny"
 
 
 def test_pre_tool_use_reads_a_quoted_double_dash_as_one(home):

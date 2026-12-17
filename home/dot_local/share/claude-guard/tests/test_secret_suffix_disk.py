@@ -54,15 +54,39 @@ def test_a_name_the_shell_joins_from_quotes_is_checked_on_disk(command: str, ref
 @pytest.mark.parametrize(
     "command",
     [
-        "env -C /x cat Foo.SECRET",
-        "env -C/x cat Foo.SECRET",
-        "env --chdir=/x cat Foo.SECRET",
-        "tar --directory /x -cf - Foo.SECRET",
-        "tar -cC /x -f - Foo.SECRET",
-        "env -iC/x cat Foo.SECRET",
+        "env -C {x} cat Kind.SECRET",
+        "env -C{x} cat Kind.SECRET",
+        "env --chdir={x} cat Kind.SECRET",
+        "env -iC{x} cat Kind.SECRET",
+        "tar --directory {x} -cf - Kind.SECRET",
+        "tar -cC {x} -f - Kind.SECRET",
+        "git -C {x} show HEAD:Kind.SECRET",
+        "make -C {x} Kind.SECRET",
+        "git -C x show HEAD:Kind.SECRET",
+        "chroot {x} cat Kind.SECRET",
     ],
 )
-def test_an_option_that_changes_directory_asks(command: str, tmp_path: Path):
+def test_a_directory_the_command_names_is_listed(command: str, tmp_path: Path):
+    cwd, x = tmp_path / "cwd", tmp_path / "cwd" / "x"
+    x.mkdir(parents=True)
+    command = command.format(x=x)
+    assert d.deny(command, str(cwd), {"HOME": HOME}).kind == "none"
+    (x / "kind.secret").write_text("")
+    assert d.deny(command, str(cwd), {"HOME": HOME}).rule == "secret-read"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'env -C "$d" cat Foo.SECRET',
+        "env --chdir=$d cat Foo.SECRET",
+        "git -C ~other show HEAD:Foo.SECRET",
+        "find . -iname Foo.SECRET -print0 | xargs -0 cat",
+        "find /x -iname Foo.SECRET | xargs cat",
+        "fd -i Foo.SECRET -x cat",
+    ],
+)
+def test_a_directory_the_guard_cannot_list_asks(command: str, tmp_path: Path):
     assert d.deny(command, str(tmp_path), {"HOME": HOME}).rule == "secret-name-unchecked"
 
 
@@ -78,6 +102,11 @@ def test_a_bare_name_with_no_session_cwd_asks():
 def test_the_ask_does_not_hide_a_later_deny(tmp_path: Path):
     verdict = d.deny('cd "$dir" && echo Kind.SECRET; gh auth token', str(tmp_path), {"HOME": HOME})
     assert verdict.rule == "credential-print"
+
+
+def test_an_earlier_rule_s_ask_does_not_hide_the_disk_deny(refuse_dir: str):
+    command = "gh api repos/o/r/contents/x --input x; cat Foo.SECRET"
+    assert d.deny(command, refuse_dir, {"HOME": HOME}).rule == "secret-read"
 
 
 @pytest.mark.parametrize(
@@ -157,6 +186,29 @@ def test_an_exempt_name_in_any_position_is_checked_on_disk():
 def test_a_cd_the_guard_cannot_follow_leaves_a_directory_unknown(target: str):
     for command in (f"cd {target} && cat Foo.SECRET", f"cat $(cd {target}; echo Foo.SECRET)"):
         assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+QUOTED_DATA = [
+    "git commit -m '{}'",
+    'git commit -m "{}"',
+    "echo '{}'",
+    "grep -n '{}' f.py",
+    "git log --grep '{}' --oneline",
+]
+RUN_PAYLOADS = ["sh -c '{}'", 'bash -c "{}"', "bash -ec '{}'", "eval '{}'", "bash <<'EOF'\n{}\nEOF"]
+PROSE = ["fix", "the", "for", "when", "&&", ";", "x", "/tmp", "-"]
+
+
+def test_a_cd_only_a_runner_can_reach_leaves_the_directory_unknown():
+    rng = random.Random(1559)
+    for _ in range(500):
+        cd = rng.choice(("cd", "pushd"))
+        prose = [*rng.choices(PROSE, k=rng.randrange(3)), cd, *rng.choices(PROSE, k=3)]
+        data = rng.choice(QUOTED_DATA).format(" ".join([*prose, "Kind.SECRET"]))
+        assert not d.secret_name_scope(data, "/w", HOME).unresolved, data
+        target, sep = rng.choice(("x", "/tmp", "sub")), rng.choice(("\n", " && ", "; "))
+        run = rng.choice(RUN_PAYLOADS).format(f"{cd} {target}{sep}cat Kind.SECRET")
+        assert d.secret_name_scope(run, "/w", HOME).unresolved, run
 
 
 def test_each_followed_cd_adds_its_directory():

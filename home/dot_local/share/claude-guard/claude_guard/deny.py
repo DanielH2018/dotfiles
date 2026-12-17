@@ -4993,6 +4993,9 @@ def deny(command: str, cwd: str | None = None, env: Mapping[str, str] | None = N
     sc = _without_stored_heredocs(build_scan(command))
     target = rm_target(home)
     skipped = _TEXT_RULES if runs_none_of_its_words(command) else ()
+    # Outside RULES, because it alone reads the cwd.
+    on_disk = secret_name_on_disk(command, cwd, home)
+    disk_deny = on_disk if on_disk is not None and on_disk.kind == "deny" else None
     for rule in RULES:
         if rule in skipped:
             continue
@@ -5004,16 +5007,20 @@ def deny(command: str, cwd: str | None = None, env: Mapping[str, str] | None = N
         ):
             continue
         if verdict is not None:
-            # An ask from an earlier rule must not hide a sudo further along the command.
+            # An ask from an earlier rule must not hide a sudo, or a secret file another
+            # segment opens, further along the command.
             if verdict.kind != "deny":
+                if disk_deny and _names_outside_rule(
+                    rule, command, secret_name_scope(command, cwd, home).names, target
+                ):
+                    verdict = disk_deny
                 return sudo_boundary(sc, target) or verdict
             if _GUARD_PROBE.search(command):
                 return Verdict(verdict.kind, verdict.rule, verdict.reason + GUARD_PROBE_HINT)
             return verdict
-    # Last, and outside RULES, because these alone read `env` beyond HOME, or the cwd.
-    on_disk = secret_name_on_disk(command, cwd, home)
-    if on_disk is not None and on_disk.kind == "deny":
-        return on_disk
+    if disk_deny:
+        return disk_deny
+    # Last, and outside RULES, because these alone read `env` beyond HOME.
     return (
         wrapper_route(command, env)
         or loader_env(command, env)
@@ -5096,9 +5103,11 @@ _CD_WORD = re.compile(r"(?<![A-Za-z0-9_./~-])(cd|pushd)(?![A-Za-z0-9_./~-])")
 # `env -C`, `tar -cC`, `git -C`, `tar --directory=`: an option that moves the command
 # elsewhere, alone or last in a short-option cluster. A count after it is grep's context option.
 _CHDIR_OPTION = re.compile(
-    r"(?<!\S)(--chdir|--directory)(=|\s)|(?<!\S)-[A-Za-z]*C\s*(?!\d+(\s|$))\S"
+    r"(?<!\S)(?:--chdir|--directory)(?:=|\s+)(\S+)|(?<!\S)-[A-Za-z]*C\s*(?!\d+(?:\s|$))(\S+)"
 )
 _SECRET_NAME = re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Za-z0-9_]+\.secret(?![A-Za-z0-9_])")
+# Commands that match a name in every subdirectory, which one listing cannot rule out.
+_FILE_SEARCHES = frozenset({"find", "fd", "fdfind"})
 
 
 class SecretNameScope(NamedTuple):
@@ -5107,11 +5116,14 @@ class SecretNameScope(NamedTuple):
     Attributes:
         names: the `Identifier.SECRET` words SECRET_PATHS exempts as enum members, read
             with quotes and backslashes removed, as the shell joins them.
-        dirs: the session cwd and every `cd` or `pushd` target the guard could resolve.
+        dirs: the session cwd, every `cd` or `pushd` target and `-C`, `--chdir` or
+            `--directory` value the guard could resolve, and every word that names an
+            existing directory, such as `chroot /x` or `find /x`.
         unresolved: whether some directory the command may run in is unknown: no session
-            cwd, a `cd` to `-`, `~user`, a variable or a glob, a `cd` word the segment
-            parse does not reach, such as one inside `bash -c '…'` or a heredoc body, or a
-            `-C`, `--chdir` or `--directory` option.
+            cwd, a `cd` or directory option to `-`, `~user`, a variable or a glob, a
+            `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
+            or a heredoc body, or a `find` or `fd` that searches subdirectories. A
+            command `runs_none_of_its_words` proves inert has no unreached `cd` or search.
     """
 
     names: list[str]
@@ -5148,8 +5160,12 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
     dirs = [cwd] if cwd else []
     cds = list(_cd_operands(command))
     text = normalize(command)
+    words = re.split(r"[\s;&|()<>`]+", text)
+    runs = not runs_none_of_its_words(command)
     unresolved = (
-        not cwd or len(cds) < len(_CD_WORD.findall(text)) or bool(_CHDIR_OPTION.search(text))
+        not cwd
+        or (runs and len(cds) < len(_CD_WORD.findall(text)))
+        or (runs and any(posixpath.basename(w) in _FILE_SEARCHES for w in words))
     )
     base = cwd or None
     for operands in cds:
@@ -5163,7 +5179,30 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
             unresolved = True
         else:
             dirs.append(base)
+    bases = list(dict.fromkeys(dirs))
+    for m in _CHDIR_OPTION.finditer(text):
+        found = [_resolve(m.group(1) or m.group(2), b, home) for b in bases or [None]]
+        unresolved = unresolved or None in found
+        dirs += [f for f in found if f is not None]
+    for word in words:
+        value = word.partition("=")[2] if word.startswith("-") else word
+        if value and not value.startswith("-"):
+            found = (_resolve(value, b, home) for b in bases or [None])
+            dirs += [f for f in found if f is not None and os.path.isdir(f)]
     return SecretNameScope(names, list(dict.fromkeys(dirs)), unresolved)
+
+
+def _names_outside_rule(rule: Rule, command: str, names: list[str], target: str) -> bool:
+    """Whether a segment or substitution of `command` that holds one of `names` is one
+    `rule` says nothing about, judged alone."""
+    p = parse(command)
+    if not p.ok:
+        return False
+    for text in [*(s.text for s in p.segments), *p.substitutions]:
+        held = _SECRET_NAME.findall(re.sub(r"[\"'\\]", "", text))
+        if not set(held).isdisjoint(names) and rule(build_scan(text), target) is None:
+            return True
+    return False
 
 
 def _holds_name(directory: str, names: set[str]) -> bool | None:

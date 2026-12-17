@@ -170,8 +170,9 @@ with no cwd (`None`), which every cwd-dependent check refuses.
 rule for rule with the bash line ranges cited in each function and the messages verbatim (the
 bash is deleted; the line ranges read against `git show 8bbe82d:home/private_dot_claude/hooks/executable_block-dangerous-bash.sh`,
 the last commit that carried it). It
-returns a `Verdict` whose `kind` is `deny` or `none`; `deny()` never returns `ask` or
-`allow` itself. One rule is not the bash's: the bash rewrote a `--force`/`-f` push to a
+returns a `Verdict` whose `kind` is `deny`, `ask` or `none`; `deny()` never returns
+`allow` itself. An ask comes from a rule that cannot tell, such as `gh api --input` or the
+secret-name disk check below. One rule is not the bash's: the bash rewrote a `--force`/`-f` push to a
 feature branch into `--force-with-lease` and allowed it, and `force_push_flag` denies it
 with the lease spelling in its reason, matching the settings deny rules (dotfiles #701).
 It also denies an `f` in a short-option cluster (`-uf`) and a `+<refspec>` push to any
@@ -430,6 +431,23 @@ must be a bare `cat`, `head`, `tail` or another reader that can write no file, a
 must be a plain path that ends in `.pub`, with no expansion, glob, brace or `..`. The secret
 table is unchanged, so the interpreter rules, the write rules and the Read tool still
 match every path under `.ssh/`, and a write to a `.pub` file stays refused.
+
+`SECRET_PATHS` exempts a bare word shaped like an enum member, such as `Kind.SECRET`, so
+`grep -n Kind.SECRET f.py` passes. A case-insensitive filesystem opens the same word as
+`kind.secret`, so `secret_name_on_disk` checks the disk instead of the text (dotfiles
+#1528, #1540). It lists the session cwd, each `cd` or `pushd` target, each `-C`,
+`--chdir` or `--directory` value, and each word that names an existing directory, such as
+`chroot /x`. When one of them holds a file of that name in any case, the check denies
+with `secret-read`, wherever the word sits in the command. When none does but some
+directory is unknown, it asks with `secret-name-unchecked`. A directory is unknown when
+the call carries no session cwd, when a `cd` or directory option names a variable, `-`,
+`~user` or a glob, when a runner such as `bash -c '…'`, `eval` or a heredoc fed to a shell
+holds a `cd` the segment parse does not follow, or when `find` or `fd` searches
+subdirectories. A `cd` or `find` inside quoted data, such as a commit message, changes no
+directory, so a command `runs_none_of_its_words` proves inert does not ask for it. The
+disk check runs before the other rules' asks are returned, so an ask about one segment
+does not hide a secret file another segment opens. The runlog and redproof wrapper check
+passes the session cwd through too (dotfiles #1559).
 
 The push rules (`force_push`, `push_main`, `force_push_flag`, `push_config`,
 `push_no_verify`, `config_write`) and `machine_config_write` match `git push` and
