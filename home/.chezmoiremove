@@ -385,3 +385,6 @@ Scripts/wslhost-interop-reaper
 # shortcut opened the homelab launch configuration; that configuration stays, and the Command
 # Palette ("Launch Configuration") still opens it on demand.
 AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url
+
+# pyright-lsp pilot on daniel-box ended 2026-12-17 with a remove decision (issue #1535).
+.local/bin/pyright-langserver
