@@ -25,7 +25,8 @@ MAX_SOURCE_BYTES = 200_000  # ast.parse is recursive; do not hand it a novel
 # rewritten as \s for Python's re. A literal copy rather than a read of the table: the
 # package directory has no Edit protection, and a jsonq that cannot find the table must
 # not stop refusing. documents.py searches it with re.IGNORECASE, since APFS is
-# case-insensitive; `(?-i:…)` keeps the env-template and enum-member exemptions exact-case.
+# case-insensitive; `(?-i:…)` keeps the env-template and enum-member exemptions
+# exact-case.
 SECRET_PATHS = (
     r"((?<!process)(?<!\.\.)\.env(?!iron(?:ments?|b)?\b)(?!(?-i:\.(?:example|sample|template))(?![A-Za-z0-9_./-]))(?!(?<=[A-Za-z0-9_-]\.env)\.j2(?![A-Za-z0-9_./-]))|\.ssh/|id_rsa|id_ed25519|id_ecdsa|\.aws/credentials|\.aws/config"
     r"|\.gnupg/|\.netrc|\.pypirc|\.npmrc"
