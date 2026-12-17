@@ -277,14 +277,18 @@ def test_a_conflicting_merge_from_a_linked_worktree_keeps_exit_1_and_writes_noth
 # --- the forge layer ------------------------------------------------------------------
 
 
-def _contained(merged_heads: str, compare: str, by_tip: str = "") -> bool:
+def _contained(
+    merged_heads: str, compare: str, by_tip: str = "", branch: str = "worktree-fanout-b"
+) -> bool:
     """`contained_in_merged_pr` with a gh whose `pr list` prints `merged_heads`.
 
     Its `commits/<tip>/pulls` call prints `by_tip`, and its compare prints `compare`.
+    A `pr list` asked with an empty `--head` fails the test.
     """
 
     def fake_gh(*args, **_kwargs):
         if args[0] != "api":
+            assert branch, "a detached tip was looked up by branch name"
             out = merged_heads
         elif args[1].endswith("/pulls"):
             out = by_tip
@@ -292,7 +296,7 @@ def _contained(merged_heads: str, compare: str, by_tip: str = "") -> bool:
             out = compare
         return SimpleNamespace(returncode=0, stdout=out)
 
-    return contained_in_merged_pr("/repo", TIP, "worktree-fanout-b", fake_gh)
+    return contained_in_merged_pr("/repo", TIP, branch, fake_gh)
 
 
 def test_a_tip_inside_the_merged_pr_head_has_landed():
@@ -312,6 +316,10 @@ def test_a_branch_pushed_to_another_prs_head_has_landed_by_its_tip():
     # No merged PR carries the local name; the PR that merged its tip under another
     # head branch is found by the commit.
     assert _contained("", "ahead\n", by_tip=MERGED_HEAD + "\n")
+
+
+def test_a_detached_tip_is_found_by_the_commit_alone():
+    assert _contained("", "identical\n", by_tip=MERGED_HEAD + "\n", branch="")
 
 
 def test_a_tip_found_in_a_merged_pr_that_lacks_its_commits_has_not_landed():

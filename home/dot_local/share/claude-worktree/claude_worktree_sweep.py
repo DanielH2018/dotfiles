@@ -13,7 +13,8 @@ A worktree is removed only when all of these hold. `claude_worktree` owns each c
   Ancestry and the forge are proof and always act. A patch-id or content match acts
   only where the repo's policy lists it; elsewhere it is reported for review. A
   detached tree has no branch, so its commit has to be an ancestor of the default
-  branch, and nothing else counts (`claude_worktree.detached_verdict`).
+  branch, or sit inside a PR the forge says merged into it, as a squash merge leaves
+  it (`claude_worktree.detached_verdict`).
 - Its branch has moved since it was created, or is older than a week. A detached tree
   has to be older than a week.
 - It has no uncommitted or untracked file, and it is not the calling session's own.
@@ -272,6 +273,16 @@ class Sweep:
             return cw.FORGE
         return local
 
+    def merged_by_pr(self, head: str) -> bool:
+        """Whether the forge places a detached tree's `head` inside a merged PR.
+
+        It is asked only when `ask_unflagged` is set: no local layer flags a squashed
+        detached commit, so the SessionStart sweep leaves it to the full sweep.
+        """
+        return self.ask_unflagged and cw.forge_confirms(
+            self.repo, head, "", self.base, self.forge
+        )
+
     def label(self, name: str, tree: str) -> str:
         """`name`, followed by ` [<label>]` when the tree carries the policy's label."""
         if not self.policy.label_file:
@@ -445,7 +456,9 @@ def survey(sweep: Sweep) -> list[tuple[str, Worktree, str]]:
             lock_live=sweep.lock_live,
         )
         if held == cw.DETACHED:
-            verdict, reason = cw.detached_verdict(sweep.repo, tree, sweep.base)
+            verdict, reason = cw.detached_verdict(
+                sweep.repo, tree, sweep.base, sweep.merged_by_pr
+            )
             out.append((verdict, tree, reason))
             continue
         if held is not None:

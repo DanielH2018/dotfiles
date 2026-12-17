@@ -751,6 +751,92 @@ def test_a_detached_tree_younger_than_a_week_is_kept(
     assert tree.is_dir()
 
 
+def _squash_merged_tree(repo: Path, tmp_path: Path, monkeypatch) -> Path:
+    """A week-old detached tree at a commit the base holds only as a squash.
+
+    The forge stub lists one PR merged into the default branch whose head is that
+    commit, and its compare contains the commit. It logs each call to `gh.log`.
+    """
+    work = _work_tree(repo, "side")
+    head = git_out(work, "rev-parse", "HEAD")
+    tree = _detached_tree(repo, "squashed", start=head)
+    git(repo, "worktree", "remove", str(work))
+    git(repo, "branch", "-D", "worktree-side")
+    commit(repo, "squash of side", **{"side.txt": "x\n"})
+    land(repo, "master")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        f'#!/bin/sh\necho "$*" >> {tmp_path / "gh.log"}\ncase "$*" in\n'
+        f"  *commits/{head}/pulls*) echo {head} ;;\n"
+        "  *compare/*) echo identical ;;\nesac\n"
+    )
+    gh.chmod(0o755)
+    monkeypatch.setenv("GH_BIN", str(gh))
+    return tree
+
+
+def test_a_detached_tree_inside_a_squash_merged_pr_is_removed(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    tree = _squash_merged_tree(repo, tmp_path, monkeypatch)
+
+    listed = _main(repo, monkeypatch, capsys, "--all")
+    done = _main(repo, monkeypatch, capsys, "--prune")
+
+    assert f"[{REMOVABLE:9}] {tree}" in listed.stdout
+    assert "inside a pull request merged into the default branch" in listed.stdout
+    assert done.returncode == 0, done.stderr
+    assert not tree.exists()
+
+
+def test_a_detached_tree_the_forge_cannot_place_is_kept(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    tree = _squash_merged_tree(repo, tmp_path, monkeypatch)
+    monkeypatch.setenv("GH_BIN", "false")
+
+    done = _main(repo, monkeypatch, capsys, "--prune")
+
+    assert done.returncode == 0, done.stderr
+    assert tree.is_dir()
+
+
+def test_a_detached_tree_on_the_base_is_settled_without_asking_the_forge(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    _squash_merged_tree(repo, tmp_path, monkeypatch)
+    (tmp_path / "gh.log").unlink(missing_ok=True)
+    on_base = _detached_tree(repo, "on-base", start="master")
+
+    verdicts = {
+        Path(tree.path).name: verdict
+        for verdict, tree, _ in claude_worktree_sweep.survey(_sweep(repo))
+    }
+
+    assert verdicts["on-base"] == REMOVABLE
+    log = (tmp_path / "gh.log").read_text()
+    assert git_out(on_base, "rev-parse", "HEAD") not in log
+
+
+def test_the_session_start_sweep_does_not_ask_the_forge_about_a_detached_tree(
+    tmp_path, monkeypatch
+):
+    repo = _repo(tmp_path)
+    _squash_merged_tree(repo, tmp_path, monkeypatch)
+
+    [(verdict, _, reason)] = claude_worktree_sweep.survey(
+        _sweep(repo, ask_unflagged=False)
+    )
+
+    assert verdict == KEEP
+    assert reason.endswith("a commit not on the default branch")
+    assert not (tmp_path / "gh.log").exists()
+
+
+@pytest.mark.parametrize("landed", ["ancestry", "squash"])
 @pytest.mark.parametrize(
     ("hold", "expected"),
     [
@@ -759,11 +845,14 @@ def test_a_detached_tree_younger_than_a_week_is_kept(
         ("current", "this session's own worktree"),
     ],
 )
-def test_a_held_detached_tree_on_the_base_is_kept_by_its_hold(
-    tmp_path, monkeypatch, hold, expected
+def test_a_held_detached_tree_that_landed_is_kept_by_its_hold(
+    tmp_path, monkeypatch, landed, hold, expected
 ):
     repo = _repo(tmp_path)
-    tree = _detached_tree(repo, "held")
+    if landed == "squash":
+        tree = _squash_merged_tree(repo, tmp_path, monkeypatch)
+    else:
+        tree = _detached_tree(repo, "held")
     current: tuple[Path, ...] = ()
     if hold == "dirty":
         (tree / "scratch.txt").write_text("unsaved\n")
