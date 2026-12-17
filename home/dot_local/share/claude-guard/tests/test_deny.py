@@ -861,8 +861,7 @@ SECRET_ALLOW = [
     "SOPS_PATHS='(secrets?\\.(ya?ml|json|env|ini))'",
     'python3 -c "print(d.keys())"',
     # an upper-case enum member names no *.secret file; the suffix match is exact-case
-    "grep -n Kind.SECRET scripts/renderer/builders/secret_uses.py",
-    "python3 - <<'EOF'\nkind = Kind.SECRET\nEOF",
+    "echo '{\"command\": \"grep -n Kind.SECRET f.py\"}' > /tmp/cg.jsonl",
 ]
 
 
