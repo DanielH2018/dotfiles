@@ -1334,6 +1334,19 @@ def _blank_git_grep_pattern(args: list[str]) -> list[str]:
     return out
 
 
+def _as_operand_path(word: str) -> str:
+    """`word` as the command's operand: `./word` when only that form names a secret.
+
+    SECRET_PATHS exempts a bare word that reads as an identifier, such as the enum member
+    `Kind.SECRET` in free text. A whole shell word in argument position is a file name in the
+    working directory, and APFS opens `Foo.SECRET` as `Foo.secret`.
+    """
+    if word.startswith("-") or bdb_re(word, SECRET_PATHS):
+        return word
+    path = "./" + word
+    return path if bdb_re(path, SECRET_PATHS) else word
+
+
 def _read_head(text: str) -> str:
     """The words of the segment `text` as `_piece_read` should see them, rejoined. `normalize`
     splits a quoted grep pattern such as `'a\\|\\*\\*/.env'` into several words and keeps
@@ -1342,7 +1355,8 @@ def _read_head(text: str) -> str:
     names no file. A write redirect's target is dropped, since `cat > x` reads nothing.
     A public key that a `_PRINTERS` command names as a plain path is blanked too
     (dotfiles #1250); the command word must be the bare name, so `sudo cat` and `/x/cat`
-    keep it.
+    keep it. An argument that names a secret only as a path is read as one
+    (`_as_operand_path`).
     Every other word is kept, with `;&|` turned to spaces so a quoted name cannot become a
     separator. Text the word splitter refuses, or that holds a substitution (shlex splits `$(`
     and `<(` into tokens of their own, which hides the command word), is returned
@@ -1373,6 +1387,7 @@ def _read_head(text: str) -> str:
             args = [*args[: k + 1], *_blank_git_grep_pattern(args[k + 1 :])]
         elif cmd[0] in _PRINTERS:
             args = ["_" if _PUBLIC_KEY.fullmatch(w) else w for w in args]
+        args = [_as_operand_path(w) for w in args]
         kept = [*kept[: len(kept) - len(cmd)], cmd[0], *args]
     return " ".join(re.sub(r"[;&|]", " ", w) for w in kept)
 
@@ -1383,7 +1398,8 @@ def _member_read(text: str, depth: int = 0) -> str | None:
     same way as SCAN. A segment's own words are read through `_read_head`. A segment carries
     its heredoc bodies, as it does in SCAN, so `cat > x.py <<'EOF'` stays a read of whatever
     the body names: the body is written for a later run, and the command may run it. A body
-    is also parsed in turn, so `bash <<'EOF'` is judged on the commands it runs. Text the
+    is also parsed in turn, so `bash <<'EOF'` is judged on the commands it runs, and so is a
+    substitution body, whose segments are read through `_read_head` too. Text the
     parser refuses is matched whole, as SCAN is."""
     p = parse(text)
     if not p.ok or depth > 4:
@@ -1392,6 +1408,9 @@ def _member_read(text: str, depth: int = 0) -> str | None:
     for member in [*segments, *p.substitutions]:
         if hit := _first_read(member):
             return hit
+    subs = (hit for sub in p.substitutions if (hit := _member_read(sub, depth + 1)))
+    if hit := next(subs, None):
+        return hit
     bodies = (body for s in p.segments for body in s.heredocs)
     return next((hit for body in bodies if (hit := _member_read(body, depth + 1))), None)
 

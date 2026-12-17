@@ -863,6 +863,7 @@ SECRET_ALLOW = [
     # an upper-case enum member such as Kind.SECRET names no file
     "echo '{\"command\": \"grep -n Kind.SECRET f.py\"}' > /tmp/cg.jsonl",
     "echo 'assert use.kind is Kind.SECRET' > /tmp/edit.txt",
+    "grep -n Kind.SECRET scripts/renderer/builders/secret_uses.py",
 ]
 
 
@@ -1010,6 +1011,14 @@ READS_A_CASE_VARIANT = [
     "cat Db.SECRET.bak",
     "scp host:Db.SECRET .",
     "dd if=Db.SECRET",
+    # a whole argument word is a file in the working directory, however it is capitalised
+    "cat Foo.SECRET",
+    "head -n 3 Foo.SECRET",
+    "cp Foo.SECRET /tmp/",
+    "grep x Foo.SECRET",
+    "xargs cat Foo.SECRET",
+    "cat < Foo.SECRET",
+    "echo $(cat Foo.SECRET)",
 ]
 
 
