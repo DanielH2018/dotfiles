@@ -1306,25 +1306,52 @@ _SED_SUBST = re.compile(
 # reads only sed's own operands, so a path inside the address is pattern text.
 _SED_ADDR = r"(\d+|\$|/(\\.|[^/\\\n])*/)"
 _SED_PRINT = re.compile(rf"{_SED_ADDR}(,{_SED_ADDR})?!?p")
-# git grep options that take the next word as a value. `-f` reads its patterns from a file, so
-# its value stays a path rather than being blanked as a pattern.
+# Options that take the next word as a value, per search tool. Each set lists only that
+# tool's own options: a value-less flag listed here would skip the pattern and blank the file
+# after it. `-f` reads its patterns from a file, so its value stays a path.
 _GIT_GREP_VALUE_OPTS = frozenset({"-A", "-B", "-C", "-m", "--max-count", "--max-depth", "-O"})
+_GREP_VALUE_OPTS = frozenset(
+    {
+        *("-A", "-B", "-C", "-m", "-d", "-D", "--after-context", "--before-context"),
+        *("--context", "--max-count", "--directories", "--devices", "--binary-files"),
+        *("--include", "--exclude", "--exclude-dir", "--label"),
+    }
+)
+_SEARCH_VALUE_OPTS = {
+    "grep": _GREP_VALUE_OPTS,
+    "egrep": _GREP_VALUE_OPTS,
+    "fgrep": _GREP_VALUE_OPTS,
+    "rg": frozenset(
+        {
+            *("-A", "-B", "-C", "-m", "-d", "-E", "-g", "-j", "-M", "-r", "-t", "-T"),
+            *("--after-context", "--before-context", "--context", "--max-count"),
+            *("--max-depth", "--encoding", "--glob", "--iglob", "--type", "--type-not"),
+            *("--type-add", "--replace", "--threads", "--max-columns", "--max-filesize"),
+            *("--sort", "--sortr", "--color", "--colors", "--engine", "--ignore-file"),
+            *("--pre", "--pre-glob", "--path-separator", "--context-separator"),
+        }
+    ),
+}
+_PATTERN_OPTS = frozenset({"-e", "--regexp"})
+_PATTERN_FILE_OPTS = frozenset({"-f", "--file"})
 
 
-def _blank_git_grep_pattern(args: list[str]) -> list[str]:
-    """`args` after a `git grep` with its pattern words blanked to `_`: every `-e` value, or the
-    first operand when no `-e` is given. Words after `--` are paths and stay."""
+def _blank_search_pattern(args: list[str], value_opts: frozenset[str]) -> list[str]:
+    """`args` after a search command with its pattern words blanked to `_`: every `-e` value,
+    or the first operand when no `-e` is given. `value_opts` are the options whose value is
+    the next word. Words after `--` stay."""
     out = list(args)
-    has_e = "-e" in out[: out.index("--")] if "--" in out else "-e" in out
+    before_dashes = out[: out.index("--")] if "--" in out else out
+    has_e = any(w in _PATTERN_OPTS or w.startswith("--regexp=") for w in before_dashes)
     i = 0
     while i < len(out):
         w = out[i]
         if w == "--":
             break
-        if w == "-e" and i + 1 < len(out):
+        if w in _PATTERN_OPTS and i + 1 < len(out):
             out[i + 1] = "_"
             i += 2
-        elif w in _GIT_GREP_VALUE_OPTS or w == "-f":
+        elif w in value_opts or w in _PATTERN_FILE_OPTS:
             i += 2
         elif not w.startswith("-") and not has_e:
             out[i] = "_"
@@ -1347,6 +1374,9 @@ def _as_operand_path(word: str) -> str:
     return path if bdb_re(path, SECRET_PATHS) else word
 
 
+_SUBSTITUTION_OPENERS = ("$(", "<(", ">(", "`")
+
+
 def _read_head(text: str) -> str:
     """The words of the segment `text` as `_piece_read` should see them, rejoined. `normalize`
     splits a quoted grep pattern such as `'a\\|\\*\\*/.env'` into several words and keeps
@@ -1358,10 +1388,16 @@ def _read_head(text: str) -> str:
     keep it. An argument that names a secret only as a path is read as one
     (`_as_operand_path`).
     Every other word is kept, with `;&|` turned to spaces so a quoted name cannot become a
-    separator. Text the word splitter refuses, or that holds a substitution (shlex splits `$(`
-    and `<(` into tokens of their own, which hides the command word), is returned
-    unchanged."""
-    words = None if any(m in text for m in ("$(", "<(", ">(", "`")) else _words(text)
+    separator. Text the word splitter refuses is returned unchanged. Text that holds a
+    substitution (shlex splits `$(` and `<(` into tokens of their own, which hides the command
+    word) is returned unchanged too, followed by these words read with each substitution
+    masked."""
+    if any(m in text for m in _SUBSTITUTION_OPENERS):
+        masked = mask_substitutions(text, "_")
+        if masked is None or any(m in masked for m in _SUBSTITUTION_OPENERS):
+            return text
+        return f"{text} {_read_head(masked)}"
+    words = _words(text)
     if words is None:
         return text
     kept: list[str] = []
@@ -1376,7 +1412,9 @@ def _read_head(text: str) -> str:
     if cmd:
         head = cmd[0].rsplit("/", 1)[-1]
         args = cmd[1:]
-        if head in _FILTERS:
+        if head in _SEARCH_VALUE_OPTS:
+            args = _blank_search_pattern(args, _SEARCH_VALUE_OPTS[head])
+        elif head in _FILTERS:
             j = next((k for k, w in enumerate(args) if not w.startswith("-")), None)
             if j is not None:
                 args[j] = "_"
@@ -1384,7 +1422,7 @@ def _read_head(text: str) -> str:
             args = ["_" if _SED_SUBST.fullmatch(w) or _SED_PRINT.fullmatch(w) else w for w in args]
         elif head == "git" and "grep" in args:
             k = args.index("grep")
-            args = [*args[: k + 1], *_blank_git_grep_pattern(args[k + 1 :])]
+            args = [*args[: k + 1], *_blank_search_pattern(args[k + 1 :], _GIT_GREP_VALUE_OPTS)]
         elif cmd[0] in _PRINTERS:
             args = ["_" if _PUBLIC_KEY.fullmatch(w) else w for w in args]
         args = [_as_operand_path(w) for w in args]

@@ -864,6 +864,12 @@ SECRET_ALLOW = [
     "echo '{\"command\": \"grep -n Kind.SECRET f.py\"}' > /tmp/cg.jsonl",
     "echo 'assert use.kind is Kind.SECRET' > /tmp/edit.txt",
     "grep -n Kind.SECRET scripts/renderer/builders/secret_uses.py",
+    # a search pattern after an option that takes a value
+    "grep -n -A 3 Kind.SECRET f.py",
+    "grep -m 1 Kind.SECRET f.py",
+    "grep -e foo -e Kind.SECRET f.py",
+    "grep --include '*.py' -rn Kind.SECRET .",
+    "rg -t py Kind.SECRET",
 ]
 
 
@@ -1019,6 +1025,9 @@ READS_A_CASE_VARIANT = [
     "xargs cat Foo.SECRET",
     "cat < Foo.SECRET",
     "echo $(cat Foo.SECRET)",
+    "cat $(true) Foo.SECRET",
+    "cat Foo.SECRET <(true)",
+    "grep -A 3 x Foo.SECRET",
 ]
 
 
