@@ -16,8 +16,9 @@
 # also why a script that disables the timer runs --clear, which deletes the calling user's
 # verdict for the unit.
 #
-# Exits 0 without writing on a host without the server repo's check library, since no
-# collector reads the directory there. Exits 2 outside systemd, where SERVICE_RESULT is unset.
+# Exits 0 without writing on a host without the textfile directory, since no collector reads
+# verdicts there. Exits 1 when the directory exists but the server repo's check library does
+# not. Exits 2 outside systemd, where SERVICE_RESULT is unset.
 set -u
 
 usage='usage: unit-verdict <unit> <deadline-seconds> | --clear <unit>'
@@ -41,7 +42,11 @@ fi
 check=$unit@$(id -un)
 
 lib=${HOMELAB_CHECK_LIB:-/usr/lib/homelab/homelab-check-lib.sh}
-[ -r "$lib" ] || exit 0
+[ -d "$dir" ] || exit 0
+if [ ! -r "$lib" ]; then
+  echo "unit-verdict: $dir exists but $lib is missing; $check gets no verdict" >&2
+  exit 1
+fi
 # shellcheck source=/dev/null
 . "$lib" || exit 1
 

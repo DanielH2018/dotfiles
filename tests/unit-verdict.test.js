@@ -83,10 +83,19 @@ test("one user's successful run leaves another user's failed verdict for the sam
   assert.match(h.written('claude-transcript-scan@ubuntu'), /^claude-transcript-scan@ubuntu 1 /);
 });
 
-test('a host without the check library gets no verdict and no failure', (t) => {
+test('a host without the textfile directory gets no verdict and no failure', (t) => {
   const h = host(t, { lib: false });
+  fs.rmdirSync(h.textfiles);
   const r = h.run(['retention-sweep', '10800'], { env: { SERVICE_RESULT: 'exit-code' } });
   assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(!fs.existsSync(h.textfiles));
+});
+
+test('a host with the textfile directory but no check library fails and says so', (t) => {
+  const h = host(t, { lib: false });
+  const r = h.run(['retention-sweep', '10800'], { env: { SERVICE_RESULT: 'success' } });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /homelab-check-lib\.sh is missing; retention-sweep@ubuntu gets no verdict/);
   assert.deepStrictEqual(fs.readdirSync(h.textfiles), []);
 });
 
