@@ -5093,6 +5093,9 @@ def guard_file_write(command: str, cwd: str | None, home: str) -> Verdict | None
 
 
 _CD_WORD = re.compile(r"(?<![A-Za-z0-9_./~-])(cd|pushd)(?![A-Za-z0-9_./~-])")
+# `env -C`, `git -C`, `tar --directory=`: an option that moves the command elsewhere. A count
+# after `-C` is grep's context option.
+_CHDIR_OPTION = re.compile(r"(?<!\S)(--chdir|--directory)(=|\s)|(?<!\S)-C\s*(?!\d+(\s|$))\S")
 _SECRET_NAME = re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Za-z0-9_]+\.secret(?![A-Za-z0-9_])")
 
 
@@ -5100,11 +5103,13 @@ class SecretNameScope(NamedTuple):
     """Where to look for the files a command's bare secret-suffix names may open.
 
     Attributes:
-        names: the `Identifier.SECRET` words SECRET_PATHS exempts as enum members.
+        names: the `Identifier.SECRET` words SECRET_PATHS exempts as enum members, read
+            with quotes and backslashes removed, as the shell joins them.
         dirs: the session cwd and every `cd` or `pushd` target the guard could resolve.
         unresolved: whether some directory the command may run in is unknown: no session
-            cwd, a `cd` to `-`, `~user`, a variable or a glob, or a `cd` word the segment
-            parse does not reach, such as one inside `bash -c '…'` or a heredoc body.
+            cwd, a `cd` to `-`, `~user`, a variable or a glob, a `cd` word the segment
+            parse does not reach, such as one inside `bash -c '…'` or a heredoc body, or a
+            `-C`, `--chdir` or `--directory` option.
     """
 
     names: list[str]
@@ -5133,13 +5138,17 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
     from claude_guard.readonly import _resolve
 
     secret = _pattern(SECRET_PATHS, False)
-    words = (m.group() for m in _SECRET_NAME.finditer(command))
+    unquoted = re.sub(r"[\"'\\]", "", command)
+    words = (m.group() for m in _SECRET_NAME.finditer(unquoted))
     names = list(dict.fromkeys(w for w in words if not secret.search(w)))
     if not names:
         return SecretNameScope([], [], False)
     dirs = [cwd] if cwd else []
     cds = list(_cd_operands(command))
-    unresolved = not cwd or len(cds) < len(_CD_WORD.findall(normalize(command)))
+    text = normalize(command)
+    unresolved = (
+        not cwd or len(cds) < len(_CD_WORD.findall(text)) or bool(_CHDIR_OPTION.search(text))
+    )
     base = cwd or None
     for operands in cds:
         if not operands:

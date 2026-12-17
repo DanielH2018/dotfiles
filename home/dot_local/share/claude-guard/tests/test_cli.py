@@ -294,6 +294,13 @@ def test_replay_deny_prints_the_git_conventions_ask_and_its_reason(tmp_path):
     assert "`git rebase origin/master`" in reason
 
 
+def test_replay_deny_runs_a_record_with_no_cwd_in_this_process_cwd(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    corpus = tmp_path / "corpus.jsonl"
+    corpus.write_text(json.dumps({"command": "grep -n Kind.SECRET f.py"}) + "\n")
+    assert run_cli(["replay", str(corpus), "--deny"]) == (0, "")
+
+
 def test_replay_refuses_deny_with_judge(tmp_path):
     corpus = write_corpus(tmp_path, ["ls"])
     rc, _ = run_cli(["replay", corpus, "--deny", "--judge"])

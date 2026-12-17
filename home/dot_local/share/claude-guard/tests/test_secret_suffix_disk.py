@@ -37,6 +37,33 @@ def test_case_table(case: dict, refuse_dir: str, tmp_path_factory: pytest.TempPa
     assert d.deny(case["command"], cwd, {"HOME": HOME}).kind == case["expect"]
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        'cat "Foo".SECRET',
+        'cat Foo".SECRET"',
+        'cat Foo.SEC""RET',
+        "cat Foo.SE''CRET",
+        r"cat Foo\.SECRET",
+    ],
+)
+def test_a_name_the_shell_joins_from_quotes_is_checked_on_disk(command: str, refuse_dir: str):
+    assert d.deny(command, refuse_dir, {"HOME": HOME}).rule == "secret-read"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "env -C /x cat Foo.SECRET",
+        "env -C/x cat Foo.SECRET",
+        "env --chdir=/x cat Foo.SECRET",
+        "tar --directory /x -cf - Foo.SECRET",
+    ],
+)
+def test_an_option_that_changes_directory_asks(command: str, tmp_path: Path):
+    assert d.deny(command, str(tmp_path), {"HOME": HOME}).rule == "secret-name-unchecked"
+
+
 def test_a_bare_name_with_no_session_cwd_asks():
     assert d.deny("cat Foo.SECRET", None, {"HOME": HOME}).rule == "secret-name-unchecked"
 
@@ -94,14 +121,21 @@ CONTEXTS = [
 ]
 
 
+def _spliced(rng: random.Random, name: str) -> str:
+    """`name` with an empty quote pair at a random place, which the shell joins away."""
+    i = rng.randrange(len(name) + 1)
+    return name[:i] + rng.choice(('""', "''")) + name[i:]
+
+
 def test_every_secret_suffixed_word_is_matched_or_checked_on_disk():
     rng = random.Random(1528)
     secret = d._pattern(d.SECRET_PATHS, False)
     for _ in range(2000):
         name = _any_secret_name(rng)
-        command = rng.choice(CONTEXTS).format(name)
+        typed = _spliced(rng, name) if rng.random() < 0.5 else name
+        command = rng.choice(CONTEXTS).format(typed)
         scope = d.secret_name_scope(command, "/w", HOME)
-        assert secret.search(command) or name in scope.names, command
+        assert secret.search(d.normalize(command)) or name in scope.names, command
 
 
 def test_an_exempt_name_in_any_position_is_checked_on_disk():

@@ -142,9 +142,10 @@ def _replay_deny(records: list[dict]) -> int:
     hook, so the agreement half is gone and the vector file (`tests/test_deny.py`) is the
     rules' oracle. The git conventions are merged in the way the PreToolUse hook merges them,
     so a merge or an amend shows the ask that hook would print. Each verdict line is followed
-    by its reason, indented, because the reason is what names the form to run instead."""
+    by its reason, indented, because the reason is what names the form to run instead. A
+    record with no `cwd` runs in this process's cwd, as `explain` does."""
     for rec in records:
-        cwd = rec.get("cwd", "")
+        cwd = rec.get("cwd", os.getcwd())
         if "file_path" in rec:
             path = rec["file_path"]
             if protects_file(path, cwd, os.environ.get("HOME", "")):
