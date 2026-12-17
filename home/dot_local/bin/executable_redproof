@@ -89,6 +89,13 @@ def setup(top: Path, copy: Path, ref: str, paths: list[str], sub: Path) -> None:
                 target.unlink()
 
 
+def scratch_root() -> Path:
+    try:
+        return Path(tempfile.mkdtemp(prefix="redproof-", dir="/var/tmp"))
+    except OSError:
+        return Path(tempfile.mkdtemp(prefix="redproof-"))
+
+
 def main() -> int:
     parsed = parse(sys.argv[1:])
     if parsed is None:
@@ -105,7 +112,7 @@ def main() -> int:
         )
         return 3
     sub = Path(os.path.relpath(os.path.realpath(here), os.path.realpath(top)))
-    copy = Path(tempfile.mkdtemp(prefix="redproof-", dir="/var/tmp")) / "tree"
+    copy = scratch_root() / "tree"
     try:
         try:
             setup(top, copy, ref, paths, top / sub)

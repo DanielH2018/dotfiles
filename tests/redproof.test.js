@@ -82,6 +82,28 @@ test('the copy and its venv live under /var/tmp, on disk rather than the /tmp tm
   assert.strictEqual(path.dirname(path.dirname(venv)), '/var/tmp');
 });
 
+test('an unwritable /var/tmp falls back to the default temp root instead of crashing', { skip }, (t) => {
+  const { dir, base } = repo(t);
+  const shim = path.join(scratch(os.tmpdir(), 'redproof-shim-', t), 'shim.py');
+  fs.writeFileSync(shim, [
+    'import runpy, sys, tempfile',
+    'real = tempfile.mkdtemp',
+    'def deny(*a, **kw):',
+    '    if kw.get("dir") == "/var/tmp":',
+    '        raise PermissionError(13, "denied")',
+    '    return real(*a, **kw)',
+    'tempfile.mkdtemp = deny',
+    'sys.argv = [sys.argv[1]] + sys.argv[2:]',
+    'runpy.run_path(sys.argv[0], run_name="__main__")',
+    '',
+  ].join('\n'));
+  const probe = 'import os, sys; print("UVENV=" + os.environ["UV_PROJECT_ENVIRONMENT"]); sys.exit(1)';
+  const r = spawnSync('python3', ['-I', shim, TOOL, base, 'README', '--', 'python3', '-c', probe], { cwd: dir, encoding: 'utf8' });
+  assert.match(r.stdout, /redproof: RED: /, r.stdout + r.stderr);
+  const venv = /^UVENV=(.+)$/m.exec(r.stdout)[1];
+  assert.notStrictEqual(path.dirname(path.dirname(venv)), '/var/tmp');
+});
+
 test('a usage error or a ref that is no commit runs nothing', { skip }, (t) => {
   const { dir, base } = repo(t);
   for (const args of [[base, 'mod.py', 'python3'], [base, '--', 'true'], [base, 'mod.py', '--'],
