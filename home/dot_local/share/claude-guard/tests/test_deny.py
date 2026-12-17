@@ -766,6 +766,7 @@ SECRET_DENY = [
     "cat certs/server.key",
     "cat ~/tls/wildcard.pem",
     "grep -r BEGIN /etc/ssl/private/site.pem",
+    "cat creds/db.secret",
     "true | cat .env",
     "echo hi | grep x | cat .env",
     "cat ~/.git-credentials",
@@ -859,6 +860,9 @@ SECRET_ALLOW = [
     "RX='(ya?ml|json|env|ini)'",
     "SOPS_PATHS='(secrets?\\.(ya?ml|json|env|ini))'",
     'python3 -c "print(d.keys())"',
+    # an upper-case enum member names no *.secret file; the suffix match is exact-case
+    "grep -n Kind.SECRET scripts/renderer/builders/secret_uses.py",
+    "python3 - <<'EOF'\nkind = Kind.SECRET\nEOF",
 ]
 
 
