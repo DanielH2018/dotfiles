@@ -31,9 +31,8 @@ test('README and RESTORE give the same bootstrap command', () => {
   assert.strictEqual(bootstrapCommand('docs/RESTORE.md'), bootstrapCommand('README.md'));
 });
 
-const renderScript = fs.readFileSync(repoPath('bin', 'ci-render-templates'), 'utf8');
-
 test('CI renders every template on macOS and on Windows, under both work answers', () => {
+  const renderScript = fs.readFileSync(repoPath('bin', 'ci-render-templates'), 'utf8');
   assert.match(job('render'), /^    runs-on: windows-/m);
   assert.match(job('render'), /run: bin\/ci-render-templates$/m);
   assert.match(job('bootstrap-macos'), /run: bin\/ci-render-templates$/m);
