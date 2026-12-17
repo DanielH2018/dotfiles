@@ -189,6 +189,20 @@ function injectFilesPatterns(cfgText, patterns) {
   return lines.join('\n');
 }
 
+// The `files:` text every generated line is masked to before a three-way merge.
+const MASK = 'GENERATED';
+
+// cfgText with the line under every marker replaced by `files: GENERATED`. Two branches
+// that each add a script rewrite the same generated line, so git conflicts on it; masked
+// in base, ours and theirs alike, that line is equal on all three sides and only the
+// hand-written rest of the file is left to merge. The generator then fills the masks.
+function maskGenerated(cfgText) {
+  return injectFilesPatterns(
+    cfgText,
+    Object.fromEntries(Object.keys(EXTENSION_BRANCH).map((hook) => [hook, MASK])),
+  );
+}
+
 module.exports = {
   SHEBANG,
   BACKLOG,
@@ -199,4 +213,5 @@ module.exports = {
   renderPatterns,
   renderRuffToml,
   injectFilesPatterns,
+  maskGenerated,
 };

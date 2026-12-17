@@ -628,3 +628,74 @@ test('--help still reaches the usage block', { skip }, () => {
   assert.match(r.stdout, /land --dry-run/, 'the slice must still include the usage lines');
   assert.match(r.stdout, /land runs bin\/land-sync/, 'and the local-main note it was widened for');
 });
+
+// Two PRs that each add a script both rewrite the generated lint lists, so the second to
+// land stopped on a conflict every time (#1546). The fixture gives main and the branch one
+// new python script each on top of a shared generated config.
+const LINT_HOOKS = ['ruff-check', 'oxlint', 'bsd-portability'];
+
+function addScript(dir, name) {
+  fs.writeFileSync(path.join(dir, 'bin', name), '#!/usr/bin/env python3\nprint(1)\n');
+  git(dir, 'add', '-A');
+  git(dir, 'update-index', '--chmod=+x', `bin/${name}`);
+  execFileSync('node', [path.join(dir, 'bin', 'gen-lint-files')], { cwd: dir, env: CLEAN_ENV });
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', `add ${name}`);
+}
+
+function makeLintRace({ mainLine = null, branchLine = null } = {}) {
+  const fixture = makeRepoWithOrigin();
+  const { dir } = fixture;
+  git(dir, 'checkout', '-q', 'main');
+  for (const f of ['gen-lint-files', 'gen-lint-files-lib.js', 'gen-lib.js']) {
+    fs.copyFileSync(repoPath('bin', f), path.join(dir, 'bin', f));
+  }
+  const cfg = ['repos:', '  - repo: local', '    hooks:',
+    ...LINT_HOOKS.flatMap((id) => [`      - id: ${id}`, `        # gen-lint-files: ${id}`, '        files: x'])];
+  fs.writeFileSync(path.join(dir, '.pre-commit-config.yaml'), `${cfg.join('\n')}\n`);
+  execFileSync('node', [path.join(dir, 'bin', 'gen-lint-files')], { cwd: dir, env: CLEAN_ENV });
+  git(dir, 'add', '-A');
+  git(dir, 'update-index', '--chmod=+x', 'bin/gen-lint-files');
+  git(dir, 'commit', '-qm', 'lint lists');
+  git(dir, 'push', '-q', 'origin', 'main');
+
+  const editRepoLine = (line) => {
+    const p = path.join(dir, '.pre-commit-config.yaml');
+    fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('  - repo: local', line));
+  };
+  git(dir, 'checkout', '-q', 'feature');
+  git(dir, 'rebase', '-q', 'main');
+  if (branchLine) editRepoLine(branchLine);
+  addScript(dir, 'bravo');
+  git(dir, 'push', '-q', '--force-with-lease', 'origin', 'feature');
+
+  git(dir, 'checkout', '-q', 'main');
+  if (mainLine) editRepoLine(mainLine);
+  addScript(dir, 'alpha');
+  git(dir, 'push', '-q', 'origin', 'main');
+  git(dir, 'checkout', '-q', 'feature');
+  return fixture;
+}
+
+const nodeSkip = skip || skipUnless('node');
+
+test('lands a branch whose only conflict is in the generated lint lists', { skip: nodeSkip }, () => {
+  const { dir, origin } = makeLintRace();
+  const r = land(dir);
+  assert.strictEqual(r.code, 0, r.stderr);
+  const ruff = execFileSync('git', ['--git-dir', origin, 'show', 'main:ruff.toml'], { encoding: 'utf8', env: CLEAN_ENV });
+  assert.match(ruff, /"bin\/alpha"/);
+  assert.match(ruff, /"bin\/bravo"/);
+  const check = run('node', [path.join(dir, 'bin', 'gen-lint-files'), '--check'], { cwd: dir, env: CLEAN_ENV });
+  assert.strictEqual(check.code, 0, check.stderr);
+});
+
+test('still refuses a conflict in a hand-written line of the lint config', { skip: nodeSkip }, () => {
+  const { dir } = makeLintRace({ mainLine: '  - repo: main-side', branchLine: '  - repo: branch-side' });
+  const before = git(dir, 'rev-parse', 'HEAD');
+  const r = land(dir);
+  assert.strictEqual(r.code, 1);
+  assert.match(r.stderr, /does not rebase cleanly onto origin\/main — resolve by hand/);
+  assert.strictEqual(git(dir, 'rev-parse', 'HEAD'), before, 'the aborted rebase moved the branch');
+  assert.strictEqual(git(dir, 'status', '--porcelain'), '', 'the abort left the tree dirty');
+});

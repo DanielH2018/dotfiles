@@ -78,9 +78,8 @@ esac
 
 # A rebase or merge already in flight would make everything below ambiguous.
 GITDIR=$(git rev-parse --git-dir)
-if [ -d "$GITDIR/rebase-merge" ] || [ -d "$GITDIR/rebase-apply" ]; then
-  die "a rebase is in progress — finish or abort it first"
-fi
+rebasing() { [ -d "$GITDIR/rebase-merge" ] || [ -d "$GITDIR/rebase-apply" ]; }
+rebasing && die "a rebase is in progress — finish or abort it first"
 if [ -f "$GITDIR/MERGE_HEAD" ]; then
   die "a merge is in progress — finish or abort it first"
 fi
@@ -99,7 +98,7 @@ if [ "$DRY" -eq 1 ]; then
   printf 'land --dry-run: %s (PR #%s)\n' "$BRANCH" "$PR"
   say "lock    $LOCK"
   say "fetch   origin"
-  say "rebase  $BRANCH onto origin/main"
+  say "rebase  $BRANCH onto origin/main (bin/gen-lint-files resolves a conflict in its generated lists)"
   say "push    --force-with-lease (runs the pre-push signature + lint hook)"
   say "ready   gh pr ready $PR (only if it is still a draft)"
   say "wait    CI check ${LAND_REQUIRED_CHECK:-gate} to pass on the pushed head (main's ruleset requires it)"
@@ -138,10 +137,20 @@ land() {
   git fetch origin || return 1
 
   # Rebase before the gate, so what gets tested is what gets merged.
+  # Two PRs that each add a script both rewrite the generated lint lists, so the second
+  # one's rebase stops on them every time (#1546). gen-lint-files resolves a stop whose
+  # conflicts all lie in its own generated lines, and refuses any other; the pre-push hook
+  # and the gate both rerun its --check on the result.
   if ! git rebase origin/main; then
-    git rebase --abort 2>/dev/null
-    printf 'land: %s does not rebase cleanly onto origin/main — resolve by hand\n' "$BRANCH" >&2
-    return 1
+    rebased=0
+    while rebasing && "$ROOT/bin/gen-lint-files" --resolve-rebase; do
+      if GIT_EDITOR=true git rebase --continue; then rebased=1; break; fi
+    done
+    if [ "$rebased" -eq 0 ]; then
+      git rebase --abort 2>/dev/null
+      printf 'land: %s does not rebase cleanly onto origin/main — resolve by hand\n' "$BRANCH" >&2
+      return 1
+    fi
   fi
 
   # --force-with-lease, never plain --force: if someone else moved the remote

@@ -112,6 +112,21 @@ test('injectFilesPatterns throws when a hook has no marker', () => {
     /no '# gen-lint-files: <id>' marker for hook\(s\) ruff-check/);
 });
 
+// --- lib.maskGenerated ---------------------------------------------------------------------
+
+test('maskGenerated masks the line under each marker and keeps every other line', () => {
+  const cfg = fs.readFileSync(repoPath('.pre-commit-config.yaml'), 'utf8');
+  const masked = lib.maskGenerated(cfg).split('\n');
+  const lines = cfg.split('\n');
+  assert.strictEqual(masked.length, lines.length);
+  const changed = lines.map((l, i) => i).filter((i) => masked[i] !== lines[i]);
+  assert.strictEqual(changed.length, 3, 'one line per generated hook');
+  for (const i of changed) {
+    assert.match(lines[i - 1], /# gen-lint-files: /);
+    assert.match(masked[i], /^\s*files: GENERATED$/);
+  }
+});
+
 // --- End-to-end: the real tree, then a staged tree one script ahead of its lists ---------
 
 test('gen-lint-files --check passes against the committed tree right now', () => {
