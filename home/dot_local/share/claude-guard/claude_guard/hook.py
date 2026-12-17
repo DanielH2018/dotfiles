@@ -60,18 +60,23 @@ def decide(
     command: str, cwd: str | None, env: Mapping[str, str], agent_id: str | None = None
 ) -> Decision:
     """The judge's decision for `command`, never an allow where the deny rules or the git
-    conventions deny it.
+    conventions deny it or ask about it.
 
     `cwd` is None when the payload names no session directory; the judge then refuses
     every check that needs one. `agent_id` is None for the main session.
 
-    The PreToolUse hook denies such a command before any prompt, so this gate decides only
-    when that hook could not run. The settings carry no deny rule for a command those
-    checks deny, so without the gate an allow rule such as `git push:*` would approve a
-    forced push here."""
+    The PreToolUse hook denies a denied command before any prompt, so for a deny this gate
+    decides only when that hook could not run. The settings carry no deny rule for a
+    command those checks deny, so without the gate an allow rule such as `git push:*`
+    would approve a forced push here.
+
+    An ask is refused too, because the PreToolUse ask raises the prompt this decision
+    answers: the headless prompt tool is consulted for a hook's ask
+    (claude_guard.prompt_tool), and the PermissionRequest hook answers the interactive
+    dialog. An allow here would answer the ask before anyone saw it."""
     refused = combine_conventions(deny(command, cwd, env), conventions(command, cwd))
-    if refused.kind == "deny":
-        return Decision(False, f"deny-rule:{refused.rule}", ())
+    if refused.kind in ("deny", "ask"):
+        return Decision(False, f"{refused.kind}-rule:{refused.rule}", ())
     rules = load_rules(env=env)
     roots = scratch_roots(env.get("HOME", ""), env.get("TMPDIR"))
     return judge(

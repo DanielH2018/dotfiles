@@ -139,6 +139,49 @@ def test_permission_request_reads_the_job_dir_from_its_environment(tmp_path):
     assert permission_request(stdin, env_for(home)) is None
 
 
+# --- an ask from the PreToolUse side ----------------------------------------------------------
+
+ASK_COVERED_PERMS = {
+    "allow": [
+        "Bash(cd:*)",
+        "Bash(cat:*)",
+        "Bash(gh api:*)",
+        "Bash(claude mcp:*)",
+        "Bash(git commit:*)",
+    ],
+    "deny": [],
+    "ask": [],
+}
+
+# One command per kind of ask that deny() or the git conventions return, each one an allow
+# rule above would approve.
+PRE_TOOL_USE_ASKS = [
+    ('cd "$dir" && cat Foo.SECRET', "secret-name-unchecked"),
+    ("gh api -X POST repos/a/b/issues/1/comments -f body=x", "gh-api-method"),
+    ("claude mcp add foo -- npx foo", "claude-settings-write"),
+    ("git commit --amend -m x", "git-conventions"),
+]
+
+
+@pytest.mark.parametrize(("command", "rule"), PRE_TOOL_USE_ASKS)
+def test_the_judge_never_allows_a_command_the_pre_tool_use_side_asks_about(tmp_path, command, rule):
+    cwd = tmp_path / "work"
+    cwd.mkdir()
+    env = env_for(home_with(tmp_path, ASK_COVERED_PERMS))
+    asked = hook.combine_conventions(
+        hook.deny(command, str(cwd), env), hook.conventions(command, str(cwd))
+    )
+    assert (asked.kind, asked.rule) == ("ask", rule)
+    decision = hook.decide(command, str(cwd), env)
+    assert not decision.allow
+    assert decision.rule == f"ask-rule:{rule}"
+
+
+def test_the_same_allow_rules_approve_a_command_nothing_asks_about(tmp_path):
+    env = env_for(home_with(tmp_path, ASK_COVERED_PERMS))
+    assert hook.decide("claude mcp list", str(tmp_path), env).allow
+
+
 # --- the shim, driven as the harness drives it ---------------------------------------------
 
 SHIM = HOOKS / "executable_guard-permission-request.sh"

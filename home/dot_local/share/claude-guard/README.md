@@ -96,8 +96,9 @@ this way.
 `hook.decide` is the judge's entry point for the PermissionRequest hook, the prompt
 tool, `explain` and `replay --judge`, so the two diagnostics print the verdict a session
 gets. Before it reads a rule, it refuses a command that `deny()` or the git conventions
-deny. The PreToolUse hook denies such a command before any prompt, so this gate decides
-only when that hook could not run. The settings carry no deny rule for `find -exec`, an
+deny or ask about. The PreToolUse hook denies a denied command before any prompt, so for
+a deny this gate decides only when that hook could not run. A PreToolUse ask raises the
+prompt this gate answers, so an allow there would answer the ask before the user saw it. The settings carry no deny rule for `find -exec`, an
 awk `system()` or the terraform verbs that change state, because a check denies each.
 They keep the force-push and `--no-verify` rules, because Claude Code's own matcher reads
 them when the hook is killed at its timeout and `git push:*` is an allow rule.
