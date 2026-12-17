@@ -25,9 +25,17 @@ test('one auto-mode entry clears the findings.py write verbs and excludes the bu
     assert.ok(hits[0].includes(`\`${verb}\``), verb);
   }
   const excluded = hits[0].slice(hits[0].indexOf('does NOT cover'));
-  for (const verb of ['reap', 'manual', 'sync-board', 'sync-labels']) {
+  for (const verb of ['reap', 'reserve', 'sync-board', 'sync-labels']) {
     assert.ok(excluded.includes(`\`${verb}\``), verb);
   }
+});
+
+test('the findings.py entry admits lifting operator-assist and never operator-only', { skip }, () => {
+  const entry = allow().find((e) => e.startsWith('`uv run python scripts/dev/findings.py'));
+  const [cleared, excluded] = entry.split('does NOT cover');
+  assert.ok(cleared.includes('`assist <n> --done'), cleared);
+  assert.ok(!cleared.includes('`reserve'), cleared);
+  assert.ok(excluded.includes('`reserve`'), excluded);
 });
 
 test('the named-tool caveat covers findings.py', { skip }, () => {
