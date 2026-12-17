@@ -25,6 +25,16 @@ export function aggregateCase(caseDef, runs) {
   return { id: caseDef.id, k, healthy, passes, passRate, allPass, thresholdMet, status, costUsd };
 }
 
+// The report entry for a case --skip kept from running. thresholdMet is null, not false, so a
+// trend reader counts it as no signal rather than a miss or a pass; costUsd is 0 so a sweep
+// total summed over entries stays a number.
+export function skippedCase(caseDef) {
+  return {
+    id: caseDef.id, k: 0, healthy: 0, passes: 0, passRate: 0, allPass: false,
+    thresholdMet: null, status: 'SKIPPED', costUsd: 0, _runs: [],
+  };
+}
+
 // The sweep's total. The --json report stays a bare array of case reports, so a consumer
 // recomputes this same sum from each entry's costUsd.
 export function sweepCostUsd(caseReports) {
@@ -32,11 +42,11 @@ export function sweepCostUsd(caseReports) {
 }
 
 export function overallExitCode(caseReports) {
-  return caseReports.every(r => r.status === 'PASS') ? 0 : 1;
+  return caseReports.every(r => r.status === 'PASS' || r.status === 'SKIPPED') ? 0 : 1;
 }
 
 export function formatReport(caseReports) {
-  const line = r =>
+  const line = r => r.status === 'SKIPPED' ? `${r.status.padEnd(12)} ${r.id}  (not run)` :
     `${r.status.padEnd(12)} ${r.id}  (${r.passes}/${r.healthy} healthy pass, rate ${(r.passRate * 100).toFixed(0)}%, $${r.costUsd.toFixed(4)})`;
   return caseReports.map(line).join('\n');
 }

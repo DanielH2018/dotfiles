@@ -22,3 +22,10 @@ test('effectiveK precedence: smoke > --k > case k', () => {
   assert.strictEqual(effectiveK({ k: 5 }, { smoke: false }), 5);
   assert.strictEqual(effectiveK({}, { smoke: false }), 1);
 });
+
+test('parseArgs collects repeated --skip ids and reads --skip-file', () => {
+  const o = parseArgs(['--skip', 'a/001', '--skip', 'b/002', '--skip-file', 'stable.txt']);
+  assert.deepStrictEqual(o.skip, ['a/001', 'b/002']);
+  assert.strictEqual(o.skipFile, 'stable.txt');
+  assert.deepStrictEqual(parseArgs([]).skip, []);
+});

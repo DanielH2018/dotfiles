@@ -28,9 +28,30 @@ export function readCaseFiles(caseDirs) {
   return cases;
 }
 
+// The ids --skip and --skip-file name. Throws on a name no case file carries, checked against
+// every case rather than the --agent/--case selection, since one skip list serves a per-agent
+// loop. A skip list naming a renamed case would otherwise skip nothing, forever, silently.
+function skipIds(opts, allCases) {
+  const ids = [...(opts.skip ?? [])];
+  if (opts.skipFile) {
+    let text;
+    try { text = readFileSync(opts.skipFile, 'utf8'); }
+    catch (e) { throw new Error(`cannot read --skip-file ${opts.skipFile}: ${e.message}`); }
+    ids.push(...text.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')));
+  }
+  const known = new Set(allCases.map(c => c.id));
+  const unknown = ids.filter(id => !known.has(id));
+  if (unknown.length) throw new Error(`skip list names no known case: ${unknown.join(', ')}`);
+  return new Set(ids);
+}
+
+// Selects the hermetic cases the CLI filters name. A selected case on the skip list stays in
+// the result with `skipped: true`, so the runner reports it as SKIPPED instead of dropping it.
 export function loadCases(opts, caseDirs) {
+  const all = readCaseFiles(caseDirs);
+  const skip = skipIds(opts, all);
   const cases = [];
-  for (const c of readCaseFiles(caseDirs)) {
+  for (const c of all) {
     if (c.skill && !c.agent) c.agent = `skill-${c.skill}`;   // synthetic agent name; keeps filters/cache/reports uniform
     if (c.rules && !c.agent) c.agent = `rules-${c.rules}`;   // same trick for writing-rules cases
     if (opts.agent && c.agent !== opts.agent) continue;
@@ -39,6 +60,7 @@ export function loadCases(opts, caseDirs) {
     // --control re-runs a rules case against the no-rules arm. Applied AFTER the filters
     // so --agent/--case still name the treatment arm in both directions.
     if (c.rules && opts.control) { c.rules = 'control'; c.agent = 'rules-control'; }
+    if (skip.has(c.id)) c.skipped = true;
     cases.push(c);
   }
   return cases;

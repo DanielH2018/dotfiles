@@ -19,12 +19,23 @@ node evals/run-evals.mjs --case migration-reviewer/001-drop-column-still-read
 node evals/run-evals.mjs --k 3                 # override k for every case
 node evals/run-evals.mjs --json report.json    # also write a machine-readable report
 node evals/run-evals.mjs --max-total-usd 5     # stop the sweep once it has spent $5
+node evals/run-evals.mjs --skip implementer/001-follows-plan   # run every case but this one (repeatable)
+node evals/run-evals.mjs --skip-file stable.txt                # skip the case ids listed in a file
 node evals/run-evals.mjs --agent rules-sentence-clarity --control   # the no-rules arm (see Rules cases)
 ```
 
 **`k` precedence:** `--smoke` (forces k=1) > `--k <n>` > the case's own `k` field.
 
 Exit code is non-zero if any case is `FAIL` or `INCONCLUSIVE`, so this is CI-ready.
+
+**Skipping cases.** `--skip <id>` and `--skip-file <path>` name cases not to run; the file
+holds one case id per line, and blank lines and `#` lines are ignored. Both forms combine,
+and an empty file skips nothing. The runner checks every name against all case files before
+the `--agent` and `--case` filters, so one list can serve a loop that runs one agent at a time.
+A name that matches no case file exits 2 before any call, so a renamed or deleted case cannot
+stay on the list unnoticed. A skipped case that the filters select still gets a report entry,
+with `status: "SKIPPED"`, `thresholdMet: null`, `healthy: 0` and `costUsd: 0`, and it does not
+change the exit code. A trend reader therefore counts a skip as no signal, never as a pass.
 
 The deterministic library pieces have unit tests (no API calls):
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { parseThreshold, aggregateCase, overallExitCode, sweepCostUsd } from '../../evals/lib/report.mjs';
+import { parseThreshold, aggregateCase, skippedCase, overallExitCode, sweepCostUsd, formatReport } from '../../evals/lib/report.mjs';
 
 const ok = (pass) => ({ status: 'ok', pass });
 const infra = () => ({ status: 'infra_error' });
@@ -52,4 +52,15 @@ test('case costUsd sums every run, infra errors included', () => {
 
 test('sweepCostUsd sums the case reports', () => {
   assert.strictEqual(sweepCostUsd([{ costUsd: 0.25 }, { costUsd: 0.5 }]), 0.75);
+});
+
+test('a skipped case reports SKIPPED with no pass signal, no cost and no effect on the exit code', () => {
+  const r = skippedCase({ id: 'x/001', k: 3, threshold: 'all' });
+  assert.strictEqual(r.status, 'SKIPPED');
+  assert.strictEqual(r.thresholdMet, null);
+  assert.strictEqual(r.passes, 0);
+  assert.strictEqual(r.costUsd, 0);
+  assert.strictEqual(overallExitCode([{ status: 'PASS' }, r]), 0);
+  assert.strictEqual(overallExitCode([{ status: 'FAIL' }, r]), 1);
+  assert.match(formatReport([r]), /^SKIPPED\s+x\/001\s+\(not run\)$/);
 });

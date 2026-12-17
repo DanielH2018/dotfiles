@@ -10,7 +10,7 @@ import { invokeAgent } from './lib/invoke-agent.mjs';
 import { checkAssertions } from './lib/assertions.mjs';
 import { judge } from './lib/judge.mjs';
 import { gradeFromParts } from './lib/grade.mjs';
-import { aggregateCase, overallExitCode, formatReport, sweepCostUsd } from './lib/report.mjs';
+import { aggregateCase, skippedCase, overallExitCode, formatReport, sweepCostUsd } from './lib/report.mjs';
 import { createSpendCap } from './lib/spend-cap.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -58,7 +58,9 @@ async function pool(items, n, fn) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const cases = loadCases(opts, [CASES_DIR, ...envCaseDirs()]);
+  let cases;
+  try { cases = loadCases(opts, [CASES_DIR, ...envCaseDirs()]); }
+  catch (e) { console.error(e.message); process.exit(2); }
   if (!cases.length) { console.error('no cases matched'); process.exit(2); }
   if (opts.maxTotalUsd !== undefined && !(opts.maxTotalUsd > 0)) {
     console.error('--max-total-usd needs a positive dollar amount'); process.exit(2);
@@ -69,9 +71,13 @@ async function main() {
   // CONCURRENCY instead of stopping at one run.
   const concurrency = cap.limited ? 1 : CONCURRENCY;
   const agentsFlagCache = {};
-  const reports = [];
-  for (const c of cases) {
+  const reports = cases.filter(c => c.skipped).map(skippedCase);
+  for (const r of reports) console.log(`${r.status.padEnd(12)} ${r.id}`);
+  const toRun = cases.filter(c => !c.skipped);
+  let started = 0;
+  for (const c of toRun) {
     if (!cap.allows()) break;
+    started++;
     const k = effectiveK(c, opts);
     const runs = (await pool(Array.from({ length: k }), concurrency, async () => {
       if (!cap.allows()) return null;
@@ -95,7 +101,7 @@ async function main() {
   if (opts.json) writeFileSync(opts.json, JSON.stringify(reports, null, 2));
   if (cap.stopped) {
     console.log(`stopped: spent $${cap.spent.toFixed(4)}, reaching the --max-total-usd cap of $${opts.maxTotalUsd}; ` +
-      `${cases.length - reports.length} case(s) not started`);
+      `${toRun.length - started} case(s) not started`);
     process.exit(EXIT_SPEND_CAP);
   }
   process.exit(overallExitCode(reports));
