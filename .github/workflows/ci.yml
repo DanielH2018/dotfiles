@@ -242,6 +242,10 @@ jobs:
   # whole source tree on the other two systems, under each answer to the `work` prompt, since
   # the work laptop is a Mac. It does not run the suite there, and `gate` waits on it.
   #
+  # One job per OS renders both `work` answers in turn, each into its own scratch directory.
+  # `work` is not a matrix axis because each macOS leg needs a hosted macOS runner, and a free
+  # plan has too few of them for several open PRs: GitHub cancels a job it cannot place.
+  #
   # Named release images rather than the rolling `-latest` aliases, for the same reason the suite
   # names ubuntu-24.04: an alias moves with no commit here.
   #
@@ -261,8 +265,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-2025]
-        work: [false, true]
-    name: render (${{ matrix.os }}, work=${{ matrix.work }})
+    name: render (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -279,24 +282,26 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Render every template
-        env:
-          WORK: ${{ matrix.work }}
         run: |
           set -euo pipefail
-          scratch="$RUNNER_TEMP/render"
-          mkdir -p "$scratch/home"
           cm() {
             chezmoi --config "$scratch/chezmoi.toml" --source "$GITHUB_WORKSPACE" \
               --cache "$scratch/cache" --persistent-state "$scratch/state.boltdb" "$@"
           }
-          cm init --no-tty --promptDefaults --promptBool "Is this a work machine=$WORK"
-          data="$(cm execute-template '{{ .chezmoi.os }} work={{ .work }} profile={{ .profile }}')"
-          echo "$data"
-          case "$data" in
-            *"work=$WORK profile=workstation") ;;
-            *) echo "::error::init wrote the wrong answers: $data"; exit 1 ;;
-          esac
-          cm --destination "$scratch/home" apply --dry-run --exclude=externals --no-tty
+          for work in false true; do
+            echo "::group::render work=$work"
+            scratch="$RUNNER_TEMP/render-work-$work"
+            mkdir -p "$scratch/home"
+            cm init --no-tty --promptDefaults --promptBool "Is this a work machine=$work"
+            data="$(cm execute-template '{{ .chezmoi.os }} work={{ .work }} profile={{ .profile }}')"
+            echo "$data"
+            case "$data" in
+              *"work=$work profile=workstation") ;;
+              *) echo "::error::init wrote the wrong answers: $data"; exit 1 ;;
+            esac
+            cm --destination "$scratch/home" apply --dry-run --exclude=externals --no-tty
+            echo "::endgroup::"
+          done
 
   # Bootstraps a machine from nothing, the path docs/RESTORE.md exists for. The suite writes
   # its chezmoi config by hand, so neither the prompts in home/.chezmoi.toml.tmpl nor the

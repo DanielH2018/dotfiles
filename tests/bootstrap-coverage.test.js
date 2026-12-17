@@ -38,6 +38,16 @@ test('CI renders every template on macOS and on Windows', () => {
   assert.match(body, /apply --dry-run/);
 });
 
+// A free plan has few macOS runners, and GitHub cancels a job it cannot place, which fails `gate`.
+test('CI renders both work answers in one job per OS, so a run takes one macOS runner to render', () => {
+  const body = job('render');
+  const matrix = /^      matrix:\n((?:^        .*\n)+)/m.exec(body);
+  assert.ok(matrix, 'render has no matrix');
+  assert.deepStrictEqual(matrix[1].match(/^        [\w-]+(?=:)/gm).map((k) => k.trim()), ['os']);
+  assert.match(body, /for work in false true; do/);
+  assert.match(body, /--promptBool "Is this a work machine=\$work"/);
+});
+
 test('CI runs chezmoi init --apply from zero in a clean container', () => {
   const body = job('bootstrap');
   assert.match(body, /^    container: ubuntu:/m);
