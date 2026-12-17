@@ -168,6 +168,16 @@ const onHost = (file, agent, hostname, profile = 'server') => renderTemplate(
   `{{ $_ := set .chezmoi "hostname" "${hostname}" }}{{ $_ := set .chezmoi "os" "linux" }}${fs.readFileSync(file, 'utf8')}`,
   { data: { agent, profile, work: false } },
 );
+test("the operator's retention-sweep timer enables on daniel-box and daniel-server, and nowhere else", { skip }, () => {
+  const file = srcPath('.chezmoiscripts', 'os-linux', 'run_onchange_after_enable-retention-sweep-timer.sh.tmpl');
+  for (const host of ['daniel-box', 'daniel-server']) {
+    assert.match(onHost(file, false, host), /enable --now retention-sweep\.timer/, `${host} leaves the timer disabled`);
+  }
+  for (const [host, profile] of [['daniel-pi', 'server'], ['daniel-desktop', 'workstation']]) {
+    assert.match(onHost(file, false, host, profile), /disable --now retention-sweep\.timer/, `${host} enables the timer`);
+  }
+});
+
 const PYTHON_TOOLS = srcPath('.chezmoiscripts', 'os-unix', 'run_onchange_after_install-python-tools.sh.tmpl');
 const pins = () => {
   const table = fs.readFileSync(srcPath('.chezmoidata', 'tools.toml'), 'utf8')
