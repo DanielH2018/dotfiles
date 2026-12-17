@@ -1,5 +1,5 @@
 // Property test for maskGenerated in bin/gen-lint-files-lib.js, the step that lets bin/land
-// merge two branches that each added a script (#1546). Every census drawn from a
+// merge two branches that each added a script. Every census drawn from a
 // pool of scripts of each dialect is rendered into the committed config, and the masked
 // results must agree: whatever scripts two sides added, the generated lines leave nothing
 // for a three-way merge to conflict on. The pool is small enough to enumerate, so nothing

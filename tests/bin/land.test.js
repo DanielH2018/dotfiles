@@ -630,7 +630,7 @@ test('--help still reaches the usage block', { skip }, () => {
 });
 
 // Two PRs that each add a script both rewrite the generated lint lists, so the second to
-// land stopped on a conflict every time (#1546). The fixture gives main and the branch one
+// land stopped on a conflict every time. The fixture gives main and the branch one
 // new python script each on top of a shared generated config.
 const LINT_HOOKS = ['ruff-check', 'oxlint', 'bsd-portability'];
 

@@ -25,7 +25,7 @@
 //                             generated files, and stage them; exit non-zero, touching
 //                             nothing, on any other conflict. bin/land runs this, because
 //                             two PRs that each add a script both rewrite the same
-//                             generated line and the second always conflicts (#1546).
+//                             generated line and the second always conflicts.
 
 const fs = require('node:fs');
 const path = require('node:path');

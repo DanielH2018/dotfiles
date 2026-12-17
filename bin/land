@@ -138,7 +138,7 @@ land() {
 
   # Rebase before the gate, so what gets tested is what gets merged.
   # Two PRs that each add a script both rewrite the generated lint lists, so the second
-  # one's rebase stops on them every time (#1546). gen-lint-files resolves a stop whose
+  # one's rebase stops on them every time. gen-lint-files resolves a stop whose
   # conflicts all lie in its own generated lines, and refuses any other; the pre-push hook
   # and the gate both rerun its --check on the result.
   if ! git rebase origin/main; then
