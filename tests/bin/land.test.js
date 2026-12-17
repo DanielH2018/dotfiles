@@ -56,9 +56,9 @@ if [ -n "\${STUB_LOCK:-}" ] && [ "$1" = "pr" ] && [ "$2" = "ready" ]; then
   sleep 30 >/dev/null 2>&1 </dev/null &
   printf '%s' "\$!" > "\$STUB_DAEMON_PID"
 fi
-# The required-check read runs land's own --jq filter over one gate check-run built from
-# STUB_CHECK, "<conclusion> [id]" or "pending". A '|'-separated STUB_CHECK is one check-run
-# per read, the last repeating. The run lookup answers STUB_RUN, and the jobs read runs land's
+# The required-check read runs land's own --jq filter over gate check-runs built from
+# STUB_CHECK: ','-separated "<conclusion> [id]" or "pending [id]", a pending one queued with no
+# started_at. A '|'-separated STUB_CHECK is one answer per read, the last repeating. The run lookup answers STUB_RUN, and the jobs read runs land's
 # filter over STUB_JOBS. STUB_RERUN_FAILS makes that many re-run requests fail first.
 if [ "$1" = "run" ] && [ "$2" = "rerun" ]; then
   echo "gh $*" >> "$STUB_GH_CALLS"
@@ -76,10 +76,11 @@ if [ "$1" = "api" ]; then
       printf '%s' \$((seen + 1)) > "$STUB_CHECK_SEEN"
       IFS='|' read -r -a answers <<<"\${STUB_CHECK:-success}"
       [ "\$seen" -lt "\${#answers[@]}" ] || seen=\$((\${#answers[@]} - 1))
-      read -r conclusion id <<<"\${answers[\$seen]}"
-      jq -nc --arg c "\$conclusion" --argjson id "\${id:-1}" '{check_runs: [{id: $id,
-        status: (if $c == "pending" then "in_progress" else "completed" end),
-        conclusion: (if $c == "pending" then null else $c end)}]}' | jq -r "$4"
+      jq -nc --arg a "\${answers[\$seen]}" '{check_runs: [$a | split(",")[] | split(" ")
+        | (.[0] == "pending") as $queued
+        | {id: ((.[1] // "1") | tonumber), status: (if $queued then "queued" else "completed" end),
+           conclusion: (if $queued then null else .[0] end),
+           started_at: (if $queued then null else "2026-12-02T21:53:33Z" end)}]}' | jq -r "$4"
       ;;
     */actions/jobs/*) printf '%s\\n' "\${STUB_RUN:-555 1}" ;;
     */attempts/*/jobs*) jq -r "$4" <<<"\${STUB_JOBS:-}" ;;
@@ -557,6 +558,30 @@ test('asks again when GitHub refuses the re-run while the run is still finishing
   });
   assert.strictEqual(r.code, 0, r.stderr);
   assert.strictEqual(reruns(r.calls).length, 2);
+});
+
+test('gives up with the failure when GitHub keeps refusing the re-run', { skip }, () => {
+  const { dir, origin } = makeRepoWithOrigin();
+  const before = mainOf(origin);
+  const r = land(dir, [], { check: 'failure 99', jobs: ABANDONED, checkDeadline: '10', rerunFails: '99' });
+  assert.strictEqual(r.code, 1, r.stdout);
+  assert.match(r.stderr, /CI check gate is failure .* refused to re-run CI run 555/);
+  assert.doesNotMatch(r.stderr, /no verdict/);
+  assert.strictEqual(mainOf(origin), before, 'main moved');
+});
+
+// The newest check-run is a queued re-run, with no started_at yet, listed beside the failure it
+// replaces; one the operator started by hand looks the same. A real failure in the jobs makes
+// reading the older check-run as the latest one refuse the landing.
+test('reads the newest check-run as the verdict, even while it is queued', { skip }, () => {
+  const { dir } = makeRepoWithOrigin();
+  const r = land(dir, [], {
+    check: 'failure 99,pending 100|failure 99,success 100',
+    jobs: [job(99, 'failure', 'g'), job(3, 'failure', 'GitHub Actions 3')],
+    checkDeadline: '10',
+  });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(reruns(r.calls), []);
 });
 
 test('re-runs once, and refuses when the re-run is abandoned too', { skip }, () => {

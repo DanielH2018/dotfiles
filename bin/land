@@ -176,6 +176,7 @@ land() {
   deadline=$((SECONDS + ${LAND_CHECK_DEADLINE:-1800}))
   waited=0
   retried=''
+  refused=0
   while :; do
     read -r verdict id <<<"$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs?check_name=$check" \
       --jq '.check_runs | sort_by(.id) | last
@@ -191,12 +192,19 @@ land() {
             "$check" "$verdict" "$(git rev-parse --short HEAD)" "$PR" >&2
           return 1
         fi
-        # GitHub refuses a re-run until the whole run has completed, which can trail gate by seconds.
+        # GitHub refuses a re-run until the whole run has completed, which can trail gate by
+        # seconds; four refusals in a row is a refusal that will not clear.
         if gh run rerun "$run" --failed; then
           say "CI check $check failed only on jobs no runner picked up — re-ran run $run's failed jobs, once"
           retried=$id
           deadline=$((SECONDS + ${LAND_CHECK_DEADLINE:-1800}))
           continue
+        fi
+        refused=$((refused + 1))
+        if [ "$refused" -ge 4 ]; then
+          printf 'land: CI check %s is failure on %s and GitHub refused to re-run CI run %s — leaving PR #%s open\n' \
+            "$check" "$(git rev-parse --short HEAD)" "$run" "$PR" >&2
+          return 1
         fi
         ;;
     esac
