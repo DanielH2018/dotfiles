@@ -31,6 +31,7 @@
 .claude/vault-tooling/vault-index/tests/test_query.py
 .local/share/claude-guard/tests
 .local/share/claude-guard/tests/conftest.py
+.local/share/claude-guard/tests/secret_suffix_cases.jsonl
 .local/share/claude-guard/tests/test_apply_guard.py
 .local/share/claude-guard/tests/test_awk.py
 .local/share/claude-guard/tests/test_cli.py
@@ -61,6 +62,7 @@
 .local/share/claude-guard/tests/test_sed.py
 .local/share/claude-guard/tests/test_segment.py
 .local/share/claude-guard/tests/test_secret_table.py
+.local/share/claude-guard/tests/test_secret_suffix_disk.py
 .local/share/claude-guard/tests/test_substitution.py
 .local/share/claude-guard/tests/test_tables_remote.py
 .local/share/claude-guard/tests/test_vectors.py
