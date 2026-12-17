@@ -148,7 +148,7 @@ test('the agent skips the scripts that need sudo, a tty or a toolchain its host 
 });
 
 test("daniel-box's once-per-host timers stay off under the agent", { skip }, () => {
-  for (const name of ['changelog-watch', 'otel-sweep', 'retention-sweep']) {
+  for (const name of ['changelog-watch', 'otel-sweep', 'otel-savings-rollup', 'retention-sweep']) {
     const file = srcPath('.chezmoiscripts', 'os-linux', `run_onchange_after_enable-${name}-timer.sh.tmpl`);
     assert.match(onBox(file, true), /disable --now/, `${name} enables under the agent`);
     assert.match(onBox(file, false), /enable --now/, `${name} no longer enables for the operator`);
@@ -175,6 +175,21 @@ test("the operator's retention-sweep timer enables on daniel-box and daniel-serv
   }
   for (const [host, profile] of [['daniel-pi', 'server'], ['daniel-desktop', 'workstation']]) {
     assert.match(onHost(file, false, host, profile), /disable --now retention-sweep\.timer/, `${host} enables the timer`);
+  }
+});
+
+test("disabling an operator's timer clears its verdict, and the agent's apply leaves the operator's alone", { skip }, () => {
+  for (const [name, unit] of [
+    ['changelog-watch', 'claude-changelog-watch'],
+    ['otel-sweep', 'otel-sweep-watch'],
+    ['otel-savings-rollup', 'otel-savings-rollup'],
+    ['retention-sweep', 'retention-sweep'],
+  ]) {
+    const file = srcPath('.chezmoiscripts', 'os-linux', `run_onchange_after_enable-${name}-timer.sh.tmpl`);
+    const clear = `unit-verdict" --clear ${unit} `;
+    assert.ok(onHost(file, false, 'daniel-pi').includes(clear), `${name} leaves a stale verdict when it disables`);
+    assert.ok(!onHost(file, false, 'daniel-box').includes(clear), `${name} clears the verdict it is about to write`);
+    assert.ok(!onHost(file, true, 'daniel-box').includes(clear), `${name} clears the operator's verdict under the agent`);
   }
 });
 

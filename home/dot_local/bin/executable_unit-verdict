@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Usage: unit-verdict <unit> <deadline-seconds>
+#        unit-verdict --clear <unit>
+#
+# Writes a user unit's last result as a homelab check verdict. Run it as the unit's
+# `ExecStopPost=-%h/.local/bin/unit-verdict %N <deadline>`: systemd sets SERVICE_RESULT
+# there, and %N makes the check name the unit's name. The verdict goes to the node-exporter
+# textfile directory, which is the only channel the server repo's alert rules page from. A
+# syslog line or a desktop notification reaches nobody on a headless host.
+#
+# success writes homelab_check_success 1, anything else writes 0. Each run rewrites the
+# timestamp, so the server's HostCheckOverdue rule pages when the timer stops firing. That is
+# also why a script that disables the timer runs --clear, which deletes the unit's verdict.
+#
+# Exits 0 without writing on a host without the server repo's check library, since no
+# collector reads the directory there. Exits 2 outside systemd, where SERVICE_RESULT is unset.
+set -u
+
+usage='usage: unit-verdict <unit> <deadline-seconds> | --clear <unit>'
+dir=${TEXTFILE_DIR:-/var/lib/node-exporter-textfile}
+if [ "${1:-}" = --clear ]; then
+  rm -f "$dir/${2:?$usage}.prom"
+  exit
+fi
+unit=${1:?$usage}
+deadline=${2:?$usage}
+case $deadline in '' | *[!0-9]*)
+  echo "unit-verdict: deadline must be whole seconds, got '$deadline'" >&2
+  exit 2
+  ;;
+esac
+if [ -z "${SERVICE_RESULT:-}" ]; then
+  echo "unit-verdict: SERVICE_RESULT is unset; run this as an ExecStopPost=" >&2
+  exit 2
+fi
+
+lib=${HOMELAB_CHECK_LIB:-/usr/lib/homelab/homelab-check-lib.sh}
+[ -r "$lib" ] || exit 0
+# shellcheck source=/dev/null
+. "$lib" || exit 1
+
+if [ "$SERVICE_RESULT" = success ]; then
+  success=1
+  echo "status=up $unit" >&2
+else
+  success=0
+  echo "status=down $unit result=$SERVICE_RESULT exit=${EXIT_CODE:-?}/${EXIT_STATUS:-?}" >&2
+fi
+
+# The library's default duration is this script's own run time, which is always about zero.
+start=$(systemctl --user show "$unit.service" -P ExecMainStartTimestampMonotonic 2>/dev/null)
+end=$(systemctl --user show "$unit.service" -P ExecMainExitTimestampMonotonic 2>/dev/null)
+if [[ $start =~ ^[0-9]+$ && $end =~ ^[0-9]+$ ]] && ((end >= start)); then
+  export CHECK_DURATION_S=$(((end - start) / 1000000))
+fi
+
+if ! write_check_textfile "$unit" "$success" "$(date +%s)" "$deadline"; then
+  echo "unit-verdict: could not write $unit.prom to $dir" >&2
+  exit 1
+fi

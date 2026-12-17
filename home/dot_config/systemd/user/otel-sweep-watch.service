@@ -13,6 +13,10 @@ Type=oneshot
 # from /usr/bin.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/otel-sweep-watch
+# The textfile verdict the server's alert rules page from: 0 on a failed run, and a timestamp
+# HostCheckOverdue reads. 30h covers a daily timer's randomized delay. `-` keeps a host
+# without the collector directory from failing the run.
+ExecStopPost=-%h/.local/bin/unit-verdict %N 108000
 # Exit 1 means "findings", and the unit is deliberately left to fail on it so it appears in
 # `systemctl --user --failed`. There was a `SuccessExitStatus=1` here, which did the exact
 # opposite of what its own comment claimed: it told systemd exit 1 was success, so a run with
