@@ -91,7 +91,12 @@ from claude_guard.inert_python import (
     names_data_file,
     read_only,
 )
-from claude_guard.inert_shell import printed, runs_none_of_its_words, segment_reads_or_prints
+from claude_guard.inert_shell import (
+    printed,
+    runs_none_of_its_words,
+    segment_reads_or_prints,
+    segment_runs_no_word,
+)
 from claude_guard.rules import load_rules
 from claude_guard.segment import Parsed, Segment, mask_substitutions, parse, substitution_spans
 
@@ -5122,8 +5127,8 @@ class SecretNameScope(NamedTuple):
         unresolved: whether some directory the command may run in is unknown: no session
             cwd, a `cd` or directory option to `-`, `~user`, a variable or a glob, a
             `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
-            or a heredoc body, or a `find` or `fd` that searches subdirectories. A
-            command `runs_none_of_its_words` proves inert has no unreached `cd`, option or search.
+            or a heredoc body, or a `find` or `fd` that searches subdirectories. Only
+            `_runnable_text` is read for these, so a commit message changes no directory.
     """
 
     names: list[str]
@@ -5141,6 +5146,17 @@ def _cd_operands(command: str) -> Iterator[list[str]]:
             words = _command_words(part.split())
             if words and words[0] in ("cd", "pushd"):
                 yield [w for w in words[1:] if w not in ("-L", "-P", "--")]
+
+
+def _runnable_text(command: str) -> str:
+    """The normalised text of `command` a shell may run: each segment except one
+    `segment_runs_no_word` proves inert and that pipes into nothing, and every heredoc body.
+    The whole command when the parse refuses it or it holds a substitution."""
+    p = parse(command)
+    if not p.ok or p.substitutions:
+        return normalize(command)
+    kept = [s.text for s in p.segments if s.sep == "|" or not segment_runs_no_word(s)]
+    return normalize("\n".join([*kept, *(b for s in p.segments for b in s.heredocs)]))
 
 
 def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameScope:
@@ -5161,11 +5177,11 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
     cds = list(_cd_operands(command))
     text = normalize(command)
     words = re.split(r"[\s;&|()<>`]+", text)
-    runs = not runs_none_of_its_words(command)
+    runnable = _runnable_text(command)
     unresolved = (
         not cwd
-        or (runs and len(cds) < len(_CD_WORD.findall(text)))
-        or (runs and any(posixpath.basename(w) in _FILE_SEARCHES for w in words))
+        or len(cds) < len(_CD_WORD.findall(runnable))
+        or any(posixpath.basename(w) in _FILE_SEARCHES for w in runnable.split())
     )
     base = cwd or None
     for operands in cds:
@@ -5180,9 +5196,9 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
         else:
             dirs.append(base)
     bases = list(dict.fromkeys(dirs))
-    for m in _CHDIR_OPTION.finditer(text):
+    for m in _CHDIR_OPTION.finditer(runnable):
         found = [_resolve(m.group(1) or m.group(2), b, home) for b in bases or [None]]
-        unresolved = unresolved or (runs and None in found)
+        unresolved = unresolved or None in found
         dirs += [f for f in found if f is not None]
     for word in words:
         value = word.partition("=")[2] if word.startswith("-") else word

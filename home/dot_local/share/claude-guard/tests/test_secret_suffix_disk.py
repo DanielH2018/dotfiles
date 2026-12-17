@@ -199,7 +199,15 @@ QUOTED_DATA = [
     "grep -n '{}' f.py",
     "git log --grep '{}' --oneline",
 ]
-RUN_PAYLOADS = ["sh -c '{}'", 'bash -c "{}"', "bash -ec '{}'", "eval '{}'", "bash <<'EOF'\n{}\nEOF"]
+NEIGHBOURS = ["{}", "git add f.py && {}", "{} && git push", "pytest -q; {}", "make\n{}"]
+RUN_PAYLOADS = [
+    "sh -c '{}'",
+    'bash -c "{}"',
+    "bash -ec '{}'",
+    "eval '{}'",
+    "bash <<'EOF'\n{}\nEOF",
+    "echo '{}' | bash",
+]
 PROSE = ["fix", "the", "for", "when", "&&", ";", "-C", "~other", "x", "/tmp", "-"]
 
 
@@ -207,8 +215,10 @@ def test_a_cd_only_a_runner_can_reach_leaves_the_directory_unknown():
     rng = random.Random(1559)
     for _ in range(500):
         cd = rng.choice(("cd", "pushd"))
-        prose = [*rng.choices(PROSE, k=rng.randrange(3)), cd, *rng.choices(PROSE, k=3)]
+        word = rng.choice((cd, "find"))
+        prose = [*rng.choices(PROSE, k=rng.randrange(3)), word, *rng.choices(PROSE, k=3)]
         data = rng.choice(QUOTED_DATA).format(" ".join([*prose, "Kind.SECRET"]))
+        data = rng.choice(NEIGHBOURS).format(data)
         assert not d.secret_name_scope(data, "/w", HOME).unresolved, data
         target, sep = rng.choice(("x", "/tmp", "sub")), rng.choice(("\n", " && ", "; "))
         run = rng.choice(RUN_PAYLOADS).format(f"{cd} {target}{sep}cat Kind.SECRET")

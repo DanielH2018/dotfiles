@@ -328,8 +328,12 @@ def runs_none_of_its_words(command: str) -> bool:
     p = parse(command)
     if not p.ok or p.substitutions:
         return False
-    return all(
-        segment_reads_or_prints(seg)
-        or (seg.sep in _SEPARATORS and not seg.heredocs and _git_runs_no_word(seg.text))
-        for seg in p.segments
+    return all(segment_runs_no_word(seg) for seg in p.segments)
+
+
+def segment_runs_no_word(seg: Segment) -> bool:
+    """Whether the parsed segment `seg` is one the module docstring lists. Its output may
+    still reach a later segment through a pipe."""
+    return segment_reads_or_prints(seg) or (
+        seg.sep in _SEPARATORS and not seg.heredocs and _git_runs_no_word(seg.text)
     )
