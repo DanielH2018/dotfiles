@@ -1,0 +1,94 @@
+"""The secret-suffix row's enum-member exemption, judged against the disk.
+
+`secret_suffix_cases.jsonl` is the case table the operator approved on dotfiles #1528. A row
+whose id starts with R runs in a directory holding `Foo.secret`, `Kind.secret`, `db.secret`
+and `dir/Foo.secret`; every other row runs in an empty directory.
+"""
+
+import json
+import random
+import string
+from pathlib import Path
+
+import pytest
+
+from claude_guard import deny as d
+
+CASES = [
+    json.loads(line)
+    for line in (Path(__file__).with_name("secret_suffix_cases.jsonl")).read_text().splitlines()
+]
+HOME = "/home/tester"
+
+
+@pytest.fixture
+def refuse_dir(tmp_path: Path) -> str:
+    for name in ("Foo.secret", "Kind.secret", "db.secret", "dir/Foo.secret"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("")
+    return str(tmp_path)
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
+def test_case_table(case: dict, refuse_dir: str, tmp_path_factory: pytest.TempPathFactory):
+    cwd = refuse_dir if case["id"].startswith("R") else str(tmp_path_factory.mktemp("empty"))
+    assert d.deny(case["command"], cwd, {"HOME": HOME}).kind == case["expect"]
+
+
+def test_a_bare_name_with_no_session_cwd_asks():
+    assert d.deny("cat Foo.SECRET", None, {"HOME": HOME}).rule == "secret-name-unchecked"
+
+
+def _exempt_name(rng: random.Random) -> str:
+    tail = "".join(rng.choices(string.ascii_letters + string.digits + "_", k=rng.randrange(8)))
+    return rng.choice(string.ascii_uppercase) + tail + ".SECRET"
+
+
+def _any_secret_name(rng: random.Random) -> str:
+    stem = "".join(rng.choices(string.ascii_letters + string.digits + "_", k=rng.randrange(1, 9)))
+    suffix = "".join(rng.choice((c, c.upper())) for c in "secret")
+    return f"{stem}.{suffix}"
+
+
+CONTEXTS = [
+    "cat {}",
+    "cat $(true) {}",
+    "cat {} `true`",
+    "echo $(cat {})",
+    "env -u grep cat -e {}",
+    "bash {}",
+    "source {}",
+    "python3 x.py {}",
+    "python3 -c 'print({})'",
+    "grep -n {} f.py",
+    'cat "{}"',
+]
+
+
+def test_every_secret_suffixed_word_is_matched_or_checked_on_disk():
+    rng = random.Random(1528)
+    secret = d._pattern(d.SECRET_PATHS, False)
+    for _ in range(2000):
+        name = _any_secret_name(rng)
+        command = rng.choice(CONTEXTS).format(name)
+        scope = d.secret_name_scope(command, "/w", HOME)
+        assert secret.search(command) or name in scope.names, command
+
+
+def test_an_exempt_name_in_any_position_is_checked_on_disk():
+    rng = random.Random(1540)
+    for _ in range(500):
+        name = _exempt_name(rng)
+        command = rng.choice(CONTEXTS).format(name)
+        assert d.secret_name_scope(command, "/w", HOME) == d.SecretNameScope([name], ["/w"], False)
+
+
+@pytest.mark.parametrize("target", ['"$dir"', "$dir", "-", "~other", "'*'", "a b"])
+def test_a_cd_the_guard_cannot_follow_leaves_a_directory_unknown(target: str):
+    for command in (f"cd {target} && cat Foo.SECRET", f"cat $(cd {target}; echo Foo.SECRET)"):
+        assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+def test_each_followed_cd_adds_its_directory():
+    scope = d.secret_name_scope("cd sub && cd /abs; pushd ~/x && cat Foo.SECRET", "/w", HOME)
+    assert scope == d.SecretNameScope(["Foo.SECRET"], ["/w", "/w/sub", "/abs", f"{HOME}/x"], False)
