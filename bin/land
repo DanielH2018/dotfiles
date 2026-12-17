@@ -186,19 +186,18 @@ land() {
       success) break ;;
       pending | cancelled | stale | skipped_by_concurrency | "") ;;
       *)
-        if [ "$verdict" = failure ] && [ -z "$retried" ] && run=$(abandoned_run "$id"); then
-          say "CI check $check failed only on jobs no runner picked up — re-running run $run's failed jobs, once"
-          if ! gh run rerun "$run" --failed; then
-            printf 'land: could not re-run CI run %s — leaving PR #%s open\n' "$run" "$PR" >&2
-            return 1
-          fi
+        if ! { [ "$verdict" = failure ] && [ -z "$retried" ] && run=$(abandoned_run "$id"); }; then
+          printf 'land: CI check %s is %s on %s — leaving PR #%s open\n' \
+            "$check" "$verdict" "$(git rev-parse --short HEAD)" "$PR" >&2
+          return 1
+        fi
+        # GitHub refuses a re-run until the whole run has completed, which can trail gate by seconds.
+        if gh run rerun "$run" --failed; then
+          say "CI check $check failed only on jobs no runner picked up — re-ran run $run's failed jobs, once"
           retried=$id
           deadline=$((SECONDS + ${LAND_CHECK_DEADLINE:-1800}))
           continue
         fi
-        printf 'land: CI check %s is %s on %s — leaving PR #%s open\n' \
-          "$check" "$verdict" "$(git rev-parse --short HEAD)" "$PR" >&2
-        return 1
         ;;
     esac
     if [ "$SECONDS" -ge "$deadline" ]; then
