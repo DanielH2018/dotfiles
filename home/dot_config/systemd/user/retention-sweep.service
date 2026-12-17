@@ -1,7 +1,7 @@
 [Unit]
 Description=Prune stale Claude config state per the retention manifest
-# The handler records a failed sweep for the statusline. The ExecStopPost verdict below is what
-# pages on a headless host.
+# The handler records a failed sweep for the statusline. The ExecStopPost verdict below is the
+# channel the server's alert rules read.
 OnFailure=retention-sweep-failed.service
 
 [Service]
@@ -10,9 +10,8 @@ Type=oneshot
 # (source-level row list, per-row glob prefix, grace floors) is what makes that safe;
 # this unit deliberately passes no other argument.
 ExecStart=%h/.local/bin/retention-sweep --apply
-# The textfile verdict the server's alert rules page from: 0 on a failed run, and a timestamp
-# HostCheckOverdue reads. 3h lets an hourly sweep miss two runs. `-` keeps a host without the
-# collector directory from failing the run.
+# Writes the run's result as a homelab check verdict. HostCheckOverdue pages on its timestamp;
+# 3h lets an hourly sweep miss two runs. `-` keeps a refused write from failing the run.
 ExecStopPost=-%h/.local/bin/unit-verdict %N 10800
 # The sweep itself deletes %S/retention-sweep/failed when an --apply run finishes with no
 # errors. An ExecStartPost here also ran after a run that skipped on the lock, which exits 0.
