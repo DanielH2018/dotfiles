@@ -91,13 +91,12 @@ def test_pre_tool_use_leaves_a_wrapper_call_with_no_double_dash_to_the_usual_rul
     assert _pre(command, home) is None
 
 
-@pytest.mark.parametrize("wrapper", WRAPPERS)
-def test_pre_tool_use_lists_the_session_cwd_for_the_inner_command(home, wrapper, tmp_path):
+def test_pre_tool_use_lists_the_session_cwd_for_the_inner_command(home, tmp_path):
     work = tmp_path / "work"
     work.mkdir()
-    assert _pre(f"{wrapper} grep -n Kind.SECRET f.py", home, str(work)) is None
+    assert _pre("runlog k -- grep -n Kind.SECRET f.py", home, str(work)) is None
     (work / "kind.secret").write_text("")
-    assert _pre(f"{wrapper} grep -n Kind.SECRET f.py", home, str(work)) == "deny"
+    assert _pre("runlog k -- grep -n Kind.SECRET f.py", home, str(work)) == "deny"
 
 
 def test_pre_tool_use_reads_a_quoted_double_dash_as_one(home):

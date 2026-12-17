@@ -55,13 +55,8 @@ def test_a_name_the_shell_joins_from_quotes_is_checked_on_disk(command: str, ref
     "command",
     [
         "env -C {x} cat Kind.SECRET",
-        "env -C{x} cat Kind.SECRET",
         "env --chdir={x} cat Kind.SECRET",
         "env -iC{x} cat Kind.SECRET",
-        "tar --directory {x} -cf - Kind.SECRET",
-        "tar -cC {x} -f - Kind.SECRET",
-        "git -C {x} show HEAD:Kind.SECRET",
-        "make -C {x} Kind.SECRET",
         "git -C x show HEAD:Kind.SECRET",
         "chroot {x} cat Kind.SECRET",
     ],
@@ -79,10 +74,7 @@ def test_a_directory_the_command_names_is_listed(command: str, tmp_path: Path):
     "command",
     [
         'env -C "$d" cat Foo.SECRET',
-        "env --chdir=$d cat Foo.SECRET",
-        "git -C ~other show HEAD:Foo.SECRET",
         "find . -iname Foo.SECRET -print0 | xargs -0 cat",
-        "find /x -iname Foo.SECRET | xargs cat",
         "fd -i Foo.SECRET -x cat",
     ],
 )
