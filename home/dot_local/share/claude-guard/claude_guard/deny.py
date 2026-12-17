@@ -5011,13 +5011,16 @@ def deny(command: str, cwd: str | None = None, env: Mapping[str, str] | None = N
                 return Verdict(verdict.kind, verdict.rule, verdict.reason + GUARD_PROBE_HINT)
             return verdict
     # Last, and outside RULES, because these alone read `env` beyond HOME, or the cwd.
+    on_disk = secret_name_on_disk(command, cwd, home)
+    if on_disk is not None and on_disk.kind == "deny":
+        return on_disk
     return (
-        secret_name_on_disk(command, cwd, home)
-        or wrapper_route(command, env)
+        wrapper_route(command, env)
         or loader_env(command, env)
         or guard_file_write(command, cwd, home)
         or unread_program(command)
         or cli_verb_verdict(command)
+        or on_disk
         or NONE
     )
 
@@ -5089,6 +5092,7 @@ def guard_file_write(command: str, cwd: str | None, home: str) -> Verdict | None
     return None
 
 
+_CD_WORD = re.compile(r"(?<![A-Za-z0-9_./~-])(cd|pushd)(?![A-Za-z0-9_./~-])")
 _SECRET_NAME = re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Za-z0-9_]+\.secret(?![A-Za-z0-9_])")
 
 
@@ -5099,7 +5103,8 @@ class SecretNameScope(NamedTuple):
         names: the `Identifier.SECRET` words SECRET_PATHS exempts as enum members.
         dirs: the session cwd and every `cd` or `pushd` target the guard could resolve.
         unresolved: whether some directory the command may run in is unknown: no session
-            cwd, or a `cd` to `-`, `~user`, a variable or a glob.
+            cwd, a `cd` to `-`, `~user`, a variable or a glob, or a `cd` word the segment
+            parse does not reach, such as one inside `bash -c '…'` or a heredoc body.
     """
 
     names: list[str]
@@ -5133,9 +5138,10 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
     if not names:
         return SecretNameScope([], [], False)
     dirs = [cwd] if cwd else []
-    unresolved = not cwd
+    cds = list(_cd_operands(command))
+    unresolved = not cwd or len(cds) < len(_CD_WORD.findall(normalize(command)))
     base = cwd or None
-    for operands in _cd_operands(command):
+    for operands in cds:
         if not operands:
             base = _resolve("~", base, home)
         elif len(operands) == 1:
@@ -5149,22 +5155,27 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
     return SecretNameScope(names, list(dict.fromkeys(dirs)), unresolved)
 
 
-def _holds_name(directory: str, names: set[str]) -> bool:
+def _holds_name(directory: str, names: set[str]) -> bool | None:
+    """Whether `directory` holds one of the casefolded `names`; None when it cannot be
+    listed. A directory that does not exist holds nothing."""
     try:
         return any(entry.casefold() in names for entry in os.listdir(directory))
-    except OSError:
+    except FileNotFoundError:
         return False
+    except OSError:
+        return None
 
 
 def secret_name_on_disk(command: str, cwd: str | None, home: str) -> Verdict | None:
     """A `secret-read` deny for a bare secret-suffix name that matches a file, ignoring
     case, in a directory the command may run in, wherever the word sits in the command. An
-    ask when no such file is found but some directory is unknown."""
+    ask when no such file is found but some directory is unknown or cannot be listed."""
     scope = secret_name_scope(command, cwd, home)
     if not scope.names:
         return None
     folded = {n.casefold() for n in scope.names}
-    if any(_holds_name(d, folded) for d in scope.dirs):
+    held = [_holds_name(d, folded) for d in scope.dirs]
+    if any(held):
         return Verdict(
             "deny",
             "secret-read",
@@ -5173,7 +5184,7 @@ def secret_name_on_disk(command: str, cwd: str | None, home: str) -> Verdict | N
             + " A file of that name, in another case, is a *.secret file, and a "
             "case-insensitive filesystem opens it.",
         )
-    if scope.unresolved:
+    if scope.unresolved or None in held:
         return Verdict(
             "ask",
             "secret-name-unchecked",
@@ -5181,8 +5192,8 @@ def secret_name_on_disk(command: str, cwd: str | None, home: str) -> Verdict | N
             + ", ".join(f"`{n}`" for n in scope.names)
             + ". A case-insensitive "
             "filesystem opens such a name as a *.secret file, and the guard cannot list a "
-            "directory this command runs in (no session cwd, or a `cd` it cannot follow) to "
-            "rule that file out.",
+            "directory this command runs in (no session cwd, a `cd` it cannot follow, or a "
+            "directory it cannot read) to rule that file out.",
         )
     return None
 

@@ -6,8 +6,10 @@ and `dir/Foo.secret`; every other row runs in an empty directory.
 """
 
 import json
+import os
 import random
 import string
+import sys
 from pathlib import Path
 
 import pytest
@@ -37,6 +39,33 @@ def test_case_table(case: dict, refuse_dir: str, tmp_path_factory: pytest.TempPa
 
 def test_a_bare_name_with_no_session_cwd_asks():
     assert d.deny("cat Foo.SECRET", None, {"HOME": HOME}).rule == "secret-name-unchecked"
+
+
+def test_the_ask_does_not_hide_a_later_deny(tmp_path: Path):
+    verdict = d.deny('cd "$dir" && echo Kind.SECRET; gh auth token', str(tmp_path), {"HOME": HOME})
+    assert verdict.rule == "credential-print"
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["bash -c 'cd /x && cat Foo.SECRET'", "bash <<'EOF'\ncd /x\ncat Foo.SECRET\nEOF"],
+)
+def test_a_cd_the_segment_parse_does_not_reach_asks(command: str, tmp_path: Path):
+    assert d.deny(command, str(tmp_path), {"HOME": HOME}).kind == "ask"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="root and Windows list a directory without its read bit",
+)
+def test_an_unreadable_directory_asks(tmp_path: Path):
+    locked = tmp_path / "locked"
+    locked.mkdir(mode=0o300)
+    try:
+        verdict = d.deny("cat Foo.SECRET", str(locked), {"HOME": HOME})
+    finally:
+        locked.chmod(0o700)
+    assert verdict.rule == "secret-name-unchecked"
 
 
 def _exempt_name(rng: random.Random) -> str:
