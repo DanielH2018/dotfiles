@@ -14,7 +14,9 @@
 # success writes homelab_check_success 1, anything else writes 0. Each run rewrites the
 # timestamp, so the server's HostCheckOverdue rule pages when the timer stops firing. That is
 # also why a script that disables the timer runs --clear, which deletes the calling user's
-# verdict for the unit.
+# verdict for the unit. The server repo pre-creates some verdict files for the agent user in a
+# directory that user cannot write, so it cannot delete them. --clear truncates such a file
+# instead, and an empty textfile carries no series to page on.
 #
 # Exits 0 without writing on a host without the textfile directory, since no collector reads
 # verdicts there. Exits 1 when the directory exists but the server repo's check library does
@@ -24,7 +26,8 @@ set -u
 usage='usage: unit-verdict <unit> <deadline-seconds> | --clear <unit>'
 dir=${TEXTFILE_DIR:-/var/lib/node-exporter-textfile}
 if [ "${1:-}" = --clear ]; then
-  rm -f "$dir/${2:?$usage}@$(id -un).prom"
+  verdict=$dir/${2:?$usage}@$(id -un).prom
+  rm -f "$verdict" 2>/dev/null || : >"$verdict"
   exit
 fi
 unit=${1:?$usage}

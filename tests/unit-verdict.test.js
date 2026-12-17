@@ -117,6 +117,16 @@ test("--clear deletes the calling user's verdict and leaves another user's", (t)
   assert.ok(fs.existsSync(h.prom('claude-changelog-watch@claude')));
 });
 
+test('--clear empties a verdict file the caller can write but not delete', (t) => {
+  const h = host(t);
+  h.run(['claude-transcript-scan', '108000'], { env: { SERVICE_RESULT: 'success' }, user: 'claude' });
+  fs.chmodSync(h.textfiles, 0o555);
+  t.after(() => fs.chmodSync(h.textfiles, 0o755));
+  const r = h.run(['--clear', 'claude-transcript-scan'], { user: 'claude' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(fs.readFileSync(h.prom('claude-transcript-scan@claude'), 'utf8'), '');
+});
+
 test('every Claude user timer reports its verdict after each run', () => {
   for (const [unit, deadline] of [
     ['claude-transcript-scan', 108000],
