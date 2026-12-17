@@ -57,6 +57,7 @@ def test_a_name_the_shell_joins_from_quotes_is_checked_on_disk(command: str, ref
         "env -C {x} cat Kind.SECRET",
         "env --chdir={x} cat Kind.SECRET",
         "env -iC{x} cat Kind.SECRET",
+        "tar --directory {x} -cf - Kind.SECRET",
         "git -C x show HEAD:Kind.SECRET",
         "chroot {x} cat Kind.SECRET",
     ],
@@ -96,9 +97,20 @@ def test_the_ask_does_not_hide_a_later_deny(tmp_path: Path):
     assert verdict.rule == "credential-print"
 
 
-def test_an_earlier_rule_s_ask_does_not_hide_the_disk_deny(refuse_dir: str):
-    command = "gh api repos/o/r/contents/x --input x; cat Foo.SECRET"
-    assert d.deny(command, refuse_dir, {"HOME": HOME}).rule == "secret-read"
+GH_INPUT = "gh api repos/o/r/contents/x --input"
+
+
+@pytest.mark.parametrize("sep", [";", " &&", " |"])
+def test_an_earlier_rule_s_ask_hides_the_disk_deny_only_in_its_own_segment(
+    sep: str, refuse_dir: str
+):
+    env = {"HOME": HOME}
+    for elsewhere in (
+        f"{GH_INPUT} x{sep} cat Foo.SECRET",
+        f"echo $(cat Foo.SECRET){sep} {GH_INPUT} x",
+    ):
+        assert d.deny(elsewhere, refuse_dir, env).rule == "secret-read", elsewhere
+    assert d.deny(f"{GH_INPUT} Foo.SECRET{sep} echo hi", refuse_dir, env).rule == "gh-api-input"
 
 
 @pytest.mark.parametrize(
@@ -188,7 +200,7 @@ QUOTED_DATA = [
     "git log --grep '{}' --oneline",
 ]
 RUN_PAYLOADS = ["sh -c '{}'", 'bash -c "{}"', "bash -ec '{}'", "eval '{}'", "bash <<'EOF'\n{}\nEOF"]
-PROSE = ["fix", "the", "for", "when", "&&", ";", "x", "/tmp", "-"]
+PROSE = ["fix", "the", "for", "when", "&&", ";", "-C", "~other", "x", "/tmp", "-"]
 
 
 def test_a_cd_only_a_runner_can_reach_leaves_the_directory_unknown():

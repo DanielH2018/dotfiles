@@ -4993,7 +4993,7 @@ def deny(command: str, cwd: str | None = None, env: Mapping[str, str] | None = N
     sc = _without_stored_heredocs(build_scan(command))
     target = rm_target(home)
     skipped = _TEXT_RULES if runs_none_of_its_words(command) else ()
-    # Outside RULES, because it alone reads the cwd.
+    # Outside RULES, because it lists directories on disk.
     on_disk = secret_name_on_disk(command, cwd, home)
     disk_deny = on_disk if on_disk is not None and on_disk.kind == "deny" else None
     for rule in RULES:
@@ -5020,7 +5020,7 @@ def deny(command: str, cwd: str | None = None, env: Mapping[str, str] | None = N
             return verdict
     if disk_deny:
         return disk_deny
-    # Last, and outside RULES, because these alone read `env` beyond HOME.
+    # Last, and outside RULES, because these read `env` beyond HOME, or the cwd.
     return (
         wrapper_route(command, env)
         or loader_env(command, env)
@@ -5123,7 +5123,7 @@ class SecretNameScope(NamedTuple):
             cwd, a `cd` or directory option to `-`, `~user`, a variable or a glob, a
             `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
             or a heredoc body, or a `find` or `fd` that searches subdirectories. A
-            command `runs_none_of_its_words` proves inert has no unreached `cd` or search.
+            command `runs_none_of_its_words` proves inert has no unreached `cd`, option or search.
     """
 
     names: list[str]
@@ -5182,7 +5182,7 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
     bases = list(dict.fromkeys(dirs))
     for m in _CHDIR_OPTION.finditer(text):
         found = [_resolve(m.group(1) or m.group(2), b, home) for b in bases or [None]]
-        unresolved = unresolved or None in found
+        unresolved = unresolved or (runs and None in found)
         dirs += [f for f in found if f is not None]
     for word in words:
         value = word.partition("=")[2] if word.startswith("-") else word
