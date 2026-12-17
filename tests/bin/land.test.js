@@ -173,12 +173,13 @@ const remoteHas = (dir, branch) => git(dir, 'ls-remote', '--heads', 'origin', br
 function land(cwd, args = [], {
   pr = '7', draft = 'false', state = 'MERGED', openFor = '0', lock = null,
   deadline = '0', stubs = null, check = 'success', jobs = null, checkDeadline = '0', rerunFails = '0',
-  script = path.join(cwd, 'bin', 'land'),
+  script = path.join(cwd, 'bin', 'land'), timeout,
 } = {}) {
   const calls = path.join(cwd, '.gh-calls');
   const probe = { held: path.join(cwd, '.lock-probe'), pid: path.join(cwd, '.daemon-pid') };
   const r = run('bash', [script, ...args], {
     cwd,
+    timeout,
     env: {
       ...CLEAN_ENV, PATH: `${stubs ? `${stubs}:` : ''}${BIN}:${CLEAN_ENV.PATH}`,
       STUB_PR: pr, STUB_DRAFT: draft, STUB_PR_STATE: state, STUB_GH_CALLS: calls,
@@ -643,7 +644,7 @@ function addScript(dir, name) {
   git(dir, 'commit', '-qm', `add ${name}`);
 }
 
-function makeLintRace({ mainLine = null, branchLine = null } = {}) {
+function makeLintRace({ mainEdit = null, branchEdit = null } = {}) {
   const fixture = makeRepoWithOrigin();
   const { dir } = fixture;
   git(dir, 'checkout', '-q', 'main');
@@ -659,18 +660,14 @@ function makeLintRace({ mainLine = null, branchLine = null } = {}) {
   git(dir, 'commit', '-qm', 'lint lists');
   git(dir, 'push', '-q', 'origin', 'main');
 
-  const editRepoLine = (line) => {
-    const p = path.join(dir, '.pre-commit-config.yaml');
-    fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('  - repo: local', line));
-  };
   git(dir, 'checkout', '-q', 'feature');
   git(dir, 'rebase', '-q', 'main');
-  if (branchLine) editRepoLine(branchLine);
+  if (branchEdit) branchEdit(dir);
   addScript(dir, 'bravo');
   git(dir, 'push', '-q', '--force-with-lease', 'origin', 'feature');
 
   git(dir, 'checkout', '-q', 'main');
-  if (mainLine) editRepoLine(mainLine);
+  if (mainEdit) mainEdit(dir);
   addScript(dir, 'alpha');
   git(dir, 'push', '-q', 'origin', 'main');
   git(dir, 'checkout', '-q', 'feature');
@@ -678,6 +675,23 @@ function makeLintRace({ mainLine = null, branchLine = null } = {}) {
 }
 
 const nodeSkip = skip || skipUnless('node');
+
+const editConfigRepoLine = (line) => (dir) => {
+  const p = path.join(dir, '.pre-commit-config.yaml');
+  fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('  - repo: local', line));
+};
+const writeReadme = (text) => (dir) => fs.writeFileSync(path.join(dir, 'README'), text);
+
+// Bounded, because a resolver that stages its files beside a foreign conflict sends land
+// round its resolve-and-continue loop forever.
+function assertRefused(dir) {
+  const before = git(dir, 'rev-parse', 'HEAD');
+  const r = land(dir, [], { timeout: 60000 });
+  assert.strictEqual(r.code, 1, r.stderr);
+  assert.match(r.stderr, /does not rebase cleanly onto origin\/main — resolve by hand/);
+  assert.strictEqual(git(dir, 'rev-parse', 'HEAD'), before, 'the aborted rebase moved the branch');
+  assert.strictEqual(git(dir, 'status', '--porcelain'), '', 'the abort left the tree dirty');
+}
 
 test('lands a branch whose only conflict is in the generated lint lists', { skip: nodeSkip }, () => {
   const { dir, origin } = makeLintRace();
@@ -691,11 +705,12 @@ test('lands a branch whose only conflict is in the generated lint lists', { skip
 });
 
 test('still refuses a conflict in a hand-written line of the lint config', { skip: nodeSkip }, () => {
-  const { dir } = makeLintRace({ mainLine: '  - repo: main-side', branchLine: '  - repo: branch-side' });
-  const before = git(dir, 'rev-parse', 'HEAD');
-  const r = land(dir);
-  assert.strictEqual(r.code, 1);
-  assert.match(r.stderr, /does not rebase cleanly onto origin\/main — resolve by hand/);
-  assert.strictEqual(git(dir, 'rev-parse', 'HEAD'), before, 'the aborted rebase moved the branch');
-  assert.strictEqual(git(dir, 'status', '--porcelain'), '', 'the abort left the tree dirty');
+  assertRefused(makeLintRace({
+    mainEdit: editConfigRepoLine('  - repo: main-side'),
+    branchEdit: editConfigRepoLine('  - repo: branch-side'),
+  }).dir);
+});
+
+test('still refuses when another file conflicts beside the generated lint lists', { skip: nodeSkip }, () => {
+  assertRefused(makeLintRace({ mainEdit: writeReadme('main\n'), branchEdit: writeReadme('branch\n') }).dir);
 });
