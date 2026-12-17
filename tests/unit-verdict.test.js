@@ -10,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { scratch } = require('./lib/tmp');
 const { srcPath } = require('./lib/paths');
+const { renderFile, chezmoiAvailable } = require('./lib/render');
 
 const SRC = srcPath('dot_local', 'bin', 'executable_unit-verdict');
 
@@ -90,7 +91,15 @@ test('--clear deletes the unit verdict', (t) => {
   assert.ok(!fs.existsSync(first.prom));
 });
 
-test('every Claude user timer reports its verdict after each run', () => {
+const SKIP_RENDER = chezmoiAvailable ? false : 'chezmoi unavailable';
+const unitFile = (unit, agent) => {
+  const plain = srcPath('dot_config', 'systemd', 'user', `${unit}.service`);
+  if (fs.existsSync(plain)) return fs.readFileSync(plain, 'utf8');
+  return renderFile(`${plain}.tmpl`, { data: { agent, profile: 'server', work: false } });
+};
+const reportsVerdict = (deadline) => new RegExp(`^ExecStopPost=-%h/\\.local/bin/unit-verdict %N ${deadline}$`, 'm');
+
+test("every Claude user timer reports the operator's verdict after each run", { skip: SKIP_RENDER }, () => {
   for (const [unit, deadline] of [
     ['claude-transcript-scan', 108000],
     ['claude-changelog-watch', 108000],
@@ -98,7 +107,12 @@ test('every Claude user timer reports its verdict after each run', () => {
     ['otel-savings-rollup', 108000],
     ['retention-sweep', 10800],
   ]) {
-    const body = fs.readFileSync(srcPath('dot_config', 'systemd', 'user', `${unit}.service`), 'utf8');
-    assert.match(body, new RegExp(`^ExecStopPost=-%h/\\.local/bin/unit-verdict %N ${deadline}$`, 'm'), unit);
+    assert.match(unitFile(unit, false), reportsVerdict(deadline), unit);
   }
+});
+
+test("the agent's transcript scan writes no verdict under the operator's check name", { skip: SKIP_RENDER }, () => {
+  const agent = unitFile('claude-transcript-scan', true);
+  assert.doesNotMatch(agent, /unit-verdict/);
+  assert.match(agent, /^ExecStart=%h\/\.local\/bin\/claude-transcript-scan --since 25$/m);
 });
