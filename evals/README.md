@@ -74,7 +74,7 @@ infra noise to judge — and exits non-zero so it gets investigated rather than 
 
 ## Invocation contract (why the flags are what they are)
 
-Each agent is invoked as (verified against `claude` v2.1.204):
+Each agent is invoked as (verified against `claude` v2.1.332):
 
 ```sh
 claude -p --agents <tmp>/agents.json --agent <name> \
