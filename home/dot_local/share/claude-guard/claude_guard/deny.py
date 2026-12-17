@@ -5093,9 +5093,11 @@ def guard_file_write(command: str, cwd: str | None, home: str) -> Verdict | None
 
 
 _CD_WORD = re.compile(r"(?<![A-Za-z0-9_./~-])(cd|pushd)(?![A-Za-z0-9_./~-])")
-# `env -C`, `git -C`, `tar --directory=`: an option that moves the command elsewhere. A count
-# after `-C` is grep's context option.
-_CHDIR_OPTION = re.compile(r"(?<!\S)(--chdir|--directory)(=|\s)|(?<!\S)-C\s*(?!\d+(\s|$))\S")
+# `env -C`, `tar -cC`, `git -C`, `tar --directory=`: an option that moves the command
+# elsewhere, alone or last in a short-option cluster. A count after it is grep's context option.
+_CHDIR_OPTION = re.compile(
+    r"(?<!\S)(--chdir|--directory)(=|\s)|(?<!\S)-[A-Za-z]*C\s*(?!\d+(\s|$))\S"
+)
 _SECRET_NAME = re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Za-z0-9_]+\.secret(?![A-Za-z0-9_])")
 
 

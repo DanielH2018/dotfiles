@@ -58,10 +58,17 @@ def test_a_name_the_shell_joins_from_quotes_is_checked_on_disk(command: str, ref
         "env -C/x cat Foo.SECRET",
         "env --chdir=/x cat Foo.SECRET",
         "tar --directory /x -cf - Foo.SECRET",
+        "tar -cC /x -f - Foo.SECRET",
+        "env -iC/x cat Foo.SECRET",
     ],
 )
 def test_an_option_that_changes_directory_asks(command: str, tmp_path: Path):
     assert d.deny(command, str(tmp_path), {"HOME": HOME}).rule == "secret-name-unchecked"
+
+
+@pytest.mark.parametrize("command", ["grep -nC 2 Kind.SECRET f.py", "grep -C2 Kind.SECRET f.py"])
+def test_a_grep_context_count_is_not_a_directory(command: str, tmp_path: Path):
+    assert d.deny(command, str(tmp_path), {"HOME": HOME}).kind == "none"
 
 
 def test_a_bare_name_with_no_session_cwd_asks():
