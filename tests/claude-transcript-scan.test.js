@@ -918,3 +918,34 @@ test('--accept-baseline keeps the could-not-scan rows', { skip }, () => {
   assert.strictEqual(fs.readFileSync(sb.pending, 'utf8').trim(), down,
     'nothing was accepted for an unscanned source, so its row stays');
 });
+
+// dotfiles #1505: an accept baselined every finding row in the marker, so approving the 4
+// findings of the newest alert also approved 20 older ones from rows the operator never read.
+function markTwoRuns(sb) {
+  const older = '2026-11-13T04:00:00Z\t1\t' + sb.log + '\tprivate-key:old.jsonl:aaaaaaaaaaaaaaaa';
+  const newest = '2026-12-03T04:00:00Z\t1\t' + sb.log + '\tgithub-pat:new.jsonl:bbbbbbbbbbbbbbbb';
+  fs.writeFileSync(sb.pending, older + '\n' + newest + '\n');
+  return { older, newest };
+}
+
+test('--accept-baseline accepts only the newest finding row and names each fingerprint', { skip: PYTHON ? false : skip }, () => {
+  const sb = sandbox();
+  const { older } = markTwoRuns(sb);
+  const r = run(['--accept-baseline'], sb);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(fs.readFileSync(sb.baseline, 'utf8'), 'github-pat:new.jsonl:bbbbbbbbbbbbbbbb\n');
+  assert.match(r.stdout, /github-pat:new\.jsonl:b{16} {2}found 2026-12-03T04:00:00Z/);
+  assert.match(r.stdout, /1 older finding row\(s\), 2026-11-13T04:00:00Z to 2026-11-13T04:00:00Z, were NOT accepted/);
+  assert.strictEqual(fs.readFileSync(sb.pending, 'utf8').trim(), older, 'the unread row stays armed');
+});
+
+test('--accept-baseline --all accepts every finding row', { skip: PYTHON ? false : skip }, () => {
+  const sb = sandbox();
+  markTwoRuns(sb);
+  const r = run(['--accept-baseline', '--all'], sb);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(fs.readFileSync(sb.baseline, 'utf8'),
+    'github-pat:new.jsonl:bbbbbbbbbbbbbbbb\nprivate-key:old.jsonl:aaaaaaaaaaaaaaaa\n');
+  assert.match(r.stdout, /private-key:old\.jsonl:a{16} {2}found 2026-11-13T04:00:00Z/);
+  assert.strictEqual(fs.existsSync(sb.pending), false, 'nothing is left to report');
+});
