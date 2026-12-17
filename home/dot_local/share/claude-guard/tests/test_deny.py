@@ -860,8 +860,9 @@ SECRET_ALLOW = [
     "RX='(ya?ml|json|env|ini)'",
     "SOPS_PATHS='(secrets?\\.(ya?ml|json|env|ini))'",
     'python3 -c "print(d.keys())"',
-    # an upper-case enum member names no *.secret file; the suffix match is exact-case
+    # a capitalised identifier chain ending in an upper-case enum member names no file
     "echo '{\"command\": \"grep -n Kind.SECRET f.py\"}' > /tmp/cg.jsonl",
+    "echo 'assert use.kind is secret_uses.Kind.SECRET' > /tmp/edit.txt",
 ]
 
 
@@ -1001,6 +1002,10 @@ READS_A_CASE_VARIANT = [
     "head ~/.SSH/ID_RSA",
     "cat ~/.Kube/Config",
     "grep token ~/.Claude.json",
+    "cat creds/db.SECRET",
+    "head db.Secret",
+    "cp db.SECRET /tmp/",
+    "cat ~/Kind.SECRET",
 ]
 
 
