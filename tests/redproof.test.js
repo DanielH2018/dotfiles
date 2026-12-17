@@ -74,6 +74,14 @@ test('the command runs with uv pointed at a scratch venv, away from the caller\'
   assert.ok(!fs.existsSync(venv));
 });
 
+test('the copy and its venv live under /var/tmp, on disk rather than the /tmp tmpfs', { skip }, (t) => {
+  const { dir, base } = repo(t);
+  const probe = 'import os, sys; print("UVENV=" + os.environ["UV_PROJECT_ENVIRONMENT"]); sys.exit(1)';
+  const r = run(dir, [base, 'README', '--', 'python3', '-c', probe]);
+  const venv = /^UVENV=(.+)$/m.exec(r.stdout)[1];
+  assert.strictEqual(path.dirname(path.dirname(venv)), '/var/tmp');
+});
+
 test('a usage error or a ref that is no commit runs nothing', { skip }, (t) => {
   const { dir, base } = repo(t);
   for (const args of [[base, 'mod.py', 'python3'], [base, '--', 'true'], [base, 'mod.py', '--'],

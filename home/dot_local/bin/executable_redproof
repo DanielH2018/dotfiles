@@ -105,7 +105,7 @@ def main() -> int:
         )
         return 3
     sub = Path(os.path.relpath(os.path.realpath(here), os.path.realpath(top)))
-    copy = Path(tempfile.mkdtemp(prefix="redproof-")) / "tree"
+    copy = Path(tempfile.mkdtemp(prefix="redproof-", dir="/var/tmp")) / "tree"
     try:
         try:
             setup(top, copy, ref, paths, top / sub)
