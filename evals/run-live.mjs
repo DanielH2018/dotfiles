@@ -25,7 +25,7 @@ async function main() {
   if (!cases.length) { console.error('no live cases found (set EVAL_CASE_DIRS)'); process.exit(2); }
   let failed = 0;
   for (const c of cases) {
-    const raw = await runClaudeJson(buildLiveArgs({ input: c.input }), { cwd: CWD, timeoutMs: 600000, maxBuffer: 64 * 1024 * 1024 });
+    const raw = await runClaudeJson(buildLiveArgs(), { input: c.input, cwd: CWD, timeoutMs: 600000, maxBuffer: 64 * 1024 * 1024 });
     const inv = classifyRun(raw);
     if (inv.status !== 'ok') { console.log(`INFRA  ${c.id}: ${inv.reason}`); failed++; continue; }
     const a = checkAssertions(inv.text, c.assert);

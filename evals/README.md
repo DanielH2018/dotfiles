@@ -76,11 +76,16 @@ infra noise to judge — and exits non-zero so it gets investigated rather than 
 
 Each agent is invoked as (verified against `claude` v2.1.204):
 
-```
-claude -p "<input>" --agents '{"<name>":{...,"model":"<m>"}}' --agent <name> \
+```sh
+claude -p --agents <tmp>/agents.json --agent <name> \
   --output-format json --tools "" --max-budget-usd <cap> \
-  --setting-sources project --strict-mcp-config
+  --setting-sources project --strict-mcp-config < input.txt
 ```
+
+- **The case input goes on stdin and the agent definitions go in a file.** Linux caps a
+  single argv entry at 128 KiB (`MAX_ARG_STRLEN`). A primed agent's definition passes that
+  cap, and `spawn` then fails with `E2BIG` before the CLI starts. `--agents` takes a file
+  path under `--print`, and `claude -p` reads its prompt from stdin when argv carries none.
 
 - **Model is pinned inside the `--agents` JSON**, never the top-level `--model` flag — that
   flag is unreliable in `-p` mode (lower-tier requests get silently upgraded).
