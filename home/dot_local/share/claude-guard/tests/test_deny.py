@@ -870,6 +870,11 @@ SECRET_ALLOW = [
     "grep -e foo -e Kind.SECRET f.py",
     "grep --include '*.py' -rn Kind.SECRET .",
     "rg -t py Kind.SECRET",
+    "rg --regex-size-limit 1M Kind.SECRET",
+    "ag -G py Kind.SECRET",
+    "git ls-files | xargs grep -n Kind.SECRET",
+    "env LC_ALL=C grep -n Kind.SECRET f.py",
+    "time grep -n Kind.SECRET f.py",
 ]
 
 
@@ -1028,6 +1033,12 @@ READS_A_CASE_VARIANT = [
     "cat $(true) Foo.SECRET",
     "cat Foo.SECRET <(true)",
     "grep -A 3 x Foo.SECRET",
+    "xargs grep x Foo.SECRET",
+    # the pattern comes from an option, so every operand is a file
+    "grep --regexp=x Foo.SECRET",
+    "grep -iex Foo.SECRET",
+    "rg -ex Foo.SECRET",
+    "grep -fpats Foo.SECRET",
 ]
 
 

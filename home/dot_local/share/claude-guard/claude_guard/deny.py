@@ -80,6 +80,7 @@ from claude_guard.gitargv import (
     invocations,
     remote_add_mirrors_push,
     subcommand_at,
+    unwrap,
 )
 from claude_guard.gitread import config_read
 from claude_guard.inert_python import (
@@ -1281,7 +1282,9 @@ def _piece_read(piece: str) -> str | None:
     head = words[0].rsplit("/", 1)[-1]
     words = [words[0], *_drop_excludes(words[1:])]
     piece = " ".join(words)
-    if head in _FILTERS:
+    if head in _SEARCH_VALUE_OPTS:
+        piece = " ".join([words[0], *_blank_search_pattern(words[1:], _SEARCH_VALUE_OPTS[head])])
+    elif head in _FILTERS:
         rest = words[1:]
         while rest:
             if not rest.pop(0).startswith("-"):
@@ -1314,7 +1317,8 @@ _GREP_VALUE_OPTS = frozenset(
     {
         *("-A", "-B", "-C", "-m", "-d", "-D", "--after-context", "--before-context"),
         *("--context", "--max-count", "--directories", "--devices", "--binary-files"),
-        *("--include", "--exclude", "--exclude-dir", "--label"),
+        *("--include", "--exclude", "--exclude-dir", "--exclude-from", "--label"),
+        "--group-separator",
     }
 )
 _SEARCH_VALUE_OPTS = {
@@ -1323,12 +1327,29 @@ _SEARCH_VALUE_OPTS = {
     "fgrep": _GREP_VALUE_OPTS,
     "rg": frozenset(
         {
-            *("-A", "-B", "-C", "-m", "-d", "-E", "-g", "-j", "-M", "-r", "-t", "-T"),
-            *("--after-context", "--before-context", "--context", "--max-count"),
-            *("--max-depth", "--encoding", "--glob", "--iglob", "--type", "--type-not"),
-            *("--type-add", "--replace", "--threads", "--max-columns", "--max-filesize"),
-            *("--sort", "--sortr", "--color", "--colors", "--engine", "--ignore-file"),
-            *("--pre", "--pre-glob", "--path-separator", "--context-separator"),
+            *("-A", "-B", "-C", "-E", "-G", "-M", "-T", "-d", "-g", "-j", "-m", "-r", "-t"),
+            *("--after-context", "--before-context", "--color", "--colors", "--context"),
+            *("--context-separator", "--dfa-size-limit", "--encoding", "--engine"),
+            *("--field-context-separator", "--field-match-separator", "--generate", "--glob"),
+            *("--glob-not", "--hostname-bin", "--hyperlink-format", "--iglob", "--ignore-file"),
+            *("--in", "--max-bytes", "--max-columns", "--max-count", "--max-depth"),
+            *("--max-filesize", "--path-separator", "--pre", "--pre-glob", "--regex-size-limit"),
+            *("--replace", "--sort", "--sortr", "--threads", "--type", "--type-add"),
+            *("--type-clear", "--type-not"),
+        }
+    ),
+    # ag's and ack's -C take an optional value, which must be glued, so neither lists it.
+    "ag": frozenset(
+        {
+            *("-A", "-B", "-G", "-m", "-p", "--after", "--before", "--file-search-regex"),
+            *("--max-count", "--depth", "--ignore", "--ignore-dir", "--path-to-ignore"),
+            *("--pager", "--workers"),
+        }
+    ),
+    "ack": frozenset(
+        {
+            *("-A", "-B", "-m", "--after-context", "--before-context", "--max-count"),
+            *("--ignore-dir", "--ignore-file", "--type-set", "--type-add", "--output"),
         }
     ),
 }
@@ -1336,28 +1357,50 @@ _PATTERN_OPTS = frozenset({"-e", "--regexp"})
 _PATTERN_FILE_OPTS = frozenset({"-f", "--file"})
 
 
+def _search_option(word: str, value_opts: frozenset[str]) -> tuple[str, bool]:
+    """(what the option gives, whether its value is the next word) for one option word of a
+    search command: `-e` for a pattern, `-f` for a pattern file, `value` for any other value,
+    or `""`. A short cluster such as `-iex` ends at its first option that takes a value, and
+    the rest of the word is that value."""
+    if word.startswith("--"):
+        name, eq, _ = word.partition("=")
+        names = [(name, not eq)]
+    else:
+        names = [(f"-{c}", k == len(word) - 1) for k, c in enumerate(word[1:], 1)]
+    for name, next_word in names:
+        if name in _PATTERN_OPTS:
+            return "-e", next_word
+        if name in _PATTERN_FILE_OPTS:
+            return "-f", next_word
+        if name in value_opts:
+            return "value", next_word
+    return "", False
+
+
 def _blank_search_pattern(args: list[str], value_opts: frozenset[str]) -> list[str]:
     """`args` after a search command with its pattern words blanked to `_`: every `-e` value,
-    or the first operand when no `-e` is given. `value_opts` are the options whose value is
-    the next word. Words after `--` stay."""
+    or the first operand when no `-e` or `-f` gives the patterns. `value_opts` are the options
+    that take a value. Words after `--` stay."""
     out = list(args)
-    before_dashes = out[: out.index("--")] if "--" in out else out
-    has_e = any(w in _PATTERN_OPTS or w.startswith("--regexp=") for w in before_dashes)
+    end = out.index("--") if "--" in out else len(out)
+    given = False
+    values: list[int] = []
+    operands: list[int] = []
     i = 0
-    while i < len(out):
+    while i < end:
         w = out[i]
-        if w == "--":
-            break
-        if w in _PATTERN_OPTS and i + 1 < len(out):
-            out[i + 1] = "_"
-            i += 2
-        elif w in value_opts or w in _PATTERN_FILE_OPTS:
-            i += 2
-        elif not w.startswith("-") and not has_e:
-            out[i] = "_"
-            break
+        if w.startswith("-") and w != "-":
+            kind, takes_next = _search_option(w, value_opts)
+            given = given or kind in ("-e", "-f")
+            if kind == "-e" and takes_next:
+                values.append(i + 1)
+            i += 1 + takes_next
         else:
+            operands.append(i)
             i += 1
+    for j in values if given else operands[:1]:
+        if j < len(out):
+            out[j] = "_"
     return out
 
 
@@ -1385,7 +1428,8 @@ def _read_head(text: str) -> str:
     names no file. A write redirect's target is dropped, since `cat > x` reads nothing.
     A public key that a `_PRINTERS` command names as a plain path is blanked too
     (dotfiles #1250); the command word must be the bare name, so `sudo cat` and `/x/cat`
-    keep it. An argument that names a secret only as a path is read as one
+    keep it. A search command run behind a wrapper such as `xargs` or `env` has its pattern
+    found the same way. An argument that names a secret only as a path is read as one
     (`_as_operand_path`).
     Every other word is kept, with `;&|` turned to spaces so a quoted name cannot become a
     separator. Text the word splitter refuses is returned unchanged. Text that holds a
@@ -1409,6 +1453,8 @@ def _read_head(text: str) -> str:
         kept.append(words[i])
         i += 1
     cmd = _command_words(kept)
+    wrapped = (run for tool in _SEARCH_VALUE_OPTS if (run := unwrap(cmd, tool)))
+    cmd = next((argv for argv, _env in wrapped), cmd)
     if cmd:
         head = cmd[0].rsplit("/", 1)[-1]
         args = cmd[1:]
