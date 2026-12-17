@@ -145,9 +145,10 @@ if [ -n "$PM" ] && pkg_installed podman-docker; then
   # CLI, which needs none of this) at a path nothing listens on — a worse failure than an unset
   # DOCKER_HOST, because it looks configured. Socket-activated and rootless: podman starts on
   # connect rather than running a daemon. Back out with `systemctl --user disable --now
-  # podman.socket`. The show-environment probe is the same one the reap-timer script uses to tell
-  # a real user session from a headless non-lingering one, where enabling would just error.
-  if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+  # podman.socket`. user_systemd skips this on a headless non-lingering box, where enabling
+  # would just error.
+  {{ includeTemplate "user-systemd" . }}
+  if user_systemd; then
     systemctl --user enable --now podman.socket || true
   fi
 fi

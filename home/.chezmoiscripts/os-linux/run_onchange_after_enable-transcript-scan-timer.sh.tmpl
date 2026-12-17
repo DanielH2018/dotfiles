@@ -8,7 +8,8 @@
 #   service: {{ include "dot_config/systemd/user/claude-transcript-scan.service" | sha256sum }}
 #   timer:   {{ include "dot_config/systemd/user/claude-transcript-scan.timer" | sha256sum }}
 set -eu
-if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+{{ includeTemplate "user-systemd" . }}
+if user_systemd; then
   systemctl --user daemon-reload || true
   systemctl --user enable --now claude-transcript-scan.timer || true
 fi

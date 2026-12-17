@@ -3,7 +3,8 @@
 # entries delete the unit files, or timers.target.wants keeps a dangling link. Idempotent; a no-op
 # where user systemd isn't running.
 set -eu
-if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+{{ includeTemplate "user-systemd" . }}
+if user_systemd; then
   systemctl --user disable --now reap-backgrounded-origins.timer 2>/dev/null || true
   systemctl --user stop reap-backgrounded-origins.service 2>/dev/null || true
 fi

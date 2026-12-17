@@ -313,3 +313,53 @@ const {
     assert.ok(!fs.existsSync(actionsFile), 'nothing should be written without sudo');
   });
 }
+
+// 2h. os-linux user-unit scripts, under an apply with no login session --------------------------
+{
+  // The agent user's apply runs from a system unit: no XDG_RUNTIME_DIR, but a lingering manager.
+  // The systemctl stub answers show-environment only when XDG_RUNTIME_DIR names that manager's
+  // runtime directory. install-cli-tools installs packages; install-cli-tools.test.js drives it.
+  const UID = '4242';
+  const SYSTEMCTL_STUB = [
+    '#!/bin/sh',
+    'echo "systemctl $*" >> "$STUB_LOG"',
+    `[ "$2" = show-environment ] && [ "\${XDG_RUNTIME_DIR:-}" != /run/user/${UID} ] && exit 1`,
+    'exit 0',
+    '',
+  ].join('\n');
+  const LINUX = path.join(SCRIPTS_DIR, 'os-linux');
+  const scripts = fs.readdirSync(LINUX, { withFileTypes: true })
+    .filter((e) => e.isFile() && !e.name.includes('install-cli-tools'))
+    .map((e) => e.name)
+    .filter((f) => fs.readFileSync(path.join(LINUX, f), 'utf8').includes('includeTemplate "user-systemd"'));
+
+  // Runs the script as the agent's apply renders it, with no XDG_RUNTIME_DIR in its environment.
+  function applyWithoutSession(name) {
+    const dir = tmpdir('user-systemd-');
+    const logFile = path.join(dir, 'log.txt');
+    fs.writeFileSync(path.join(dir, 'systemctl'), SYSTEMCTL_STUB, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'id'), `#!/bin/sh\necho ${UID}\n`, { mode: 0o755 });
+    const rendered = renderFile(path.join(LINUX, name), { data: { agent: true } });
+    const scriptFile = path.join(dir, 'rendered.sh');
+    fs.writeFileSync(scriptFile, rendered);
+    const r = runSh(scriptFile, { PATH: dir, HOME: dir, STUB_LOG: logFile });
+    return { ...r, rendered, log: readLog(logFile) };
+  }
+
+  test('every user-unit script reaches a lingering manager when the apply has no login session', { skip: skipLinux }, () => {
+    let ran = 0;
+    for (const name of scripts) {
+      const r = applyWithoutSession(name);
+      if (!r.rendered.includes('user_systemd')) continue; // gated off this host
+      assert.strictEqual(r.status, 0, `${name}: ${r.stderr}`);
+      assert.match(r.log, /^systemctl --user (?!show-environment)/m, `${name} never reached the manager`);
+      ran += 1;
+    }
+    assert.ok(ran > 0, `none of ${scripts.length} scripts rendered here`);
+  });
+
+  test("the agent's apply enables its transcript-scan timer", { skip: skipLinux }, () => {
+    const r = applyWithoutSession('run_onchange_after_enable-transcript-scan-timer.sh.tmpl');
+    assert.match(r.log, /^systemctl --user enable --now claude-transcript-scan\.timer$/m);
+  });
+}

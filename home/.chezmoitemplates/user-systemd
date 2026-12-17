@@ -1,0 +1,10 @@
+{{/* Emits user_systemd, which succeeds when this user's systemd manager answers. Callers
+write `if user_systemd; then systemctl --user …; fi`, so a host with no manager (macOS, a
+non-lingering headless box) skips the block. An apply run from a system unit has no login
+session, so XDG_RUNTIME_DIR defaults to the lingering manager's runtime directory, the only
+place systemctl --user looks for its bus. */ -}}
+user_systemd() {
+  command -v systemctl >/dev/null 2>&1 || return 1
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  systemctl --user show-environment >/dev/null 2>&1
+}

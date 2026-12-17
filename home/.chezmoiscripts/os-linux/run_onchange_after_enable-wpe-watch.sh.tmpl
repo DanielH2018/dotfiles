@@ -17,7 +17,8 @@
 #   unit:    {{ include "dot_config/systemd/user/wpe-watch.service" | sha256sum }}
 #   watcher: {{ include "dot_local/bin/executable_wpe-watch" | sha256sum }}
 set -eu
-if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+{{ includeTemplate "user-systemd" . }}
+if user_systemd; then
   systemctl --user daemon-reload || true
 {{ if includeTemplate "is-desktop-linux" . -}}
   systemctl --user enable --now wpe-watch.service || true

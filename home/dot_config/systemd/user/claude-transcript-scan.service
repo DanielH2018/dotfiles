@@ -17,8 +17,9 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/claude-transcript-scan --since 25
 # Writes the run's result as a homelab check verdict, the form the server's alert rules read.
 # HostCheckOverdue pages on its timestamp; 30h covers a daily timer's randomized delay. `-`
-# keeps a refused write from failing the run, such as the agent user's until it can write the
-# textfile directory.
+# keeps a refused write from failing the run. The agent user cannot create files in the textfile
+# directory, so its write succeeds only where the host package pre-creates its
+# claude-transcript-scan@claude.prom, which the check library then rewrites in place.
 ExecStopPost=-%h/.local/bin/unit-verdict %N 108000
 # Findings are the point, so exit 1 is a real verdict and must show as a failed unit.
 # Exit 3 (no gitleaks, no jq) is could-not-evaluate and must also show — a detector that

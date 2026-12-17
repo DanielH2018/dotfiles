@@ -11,7 +11,8 @@
 #   timer:   {{ include "dot_config/systemd/user/retention-sweep.timer" | sha256sum }}
 #   failed:  {{ include "dot_config/systemd/user/retention-sweep-failed.service" | sha256sum }}
 set -eu
-if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+{{ includeTemplate "user-systemd" . }}
+if user_systemd; then
   systemctl --user daemon-reload || true
 {{ if has .chezmoi.hostname (list "daniel-box" "daniel-server") -}}
   systemctl --user enable --now retention-sweep.timer || true
