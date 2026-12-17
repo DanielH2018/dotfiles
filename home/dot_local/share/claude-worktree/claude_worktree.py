@@ -690,6 +690,13 @@ def local_layer(repo: str, head: str, base: str) -> str | None:
 # commit.
 CONTAINED = frozenset({"ahead", "identical"})
 
+# Reads `GET /repos/{owner}/{repo}/commits/{sha}/pulls`: the head SHA of each listed PR
+# that was merged into its repository's default branch.
+MERGED_INTO_DEFAULT = (
+    ".[] | select(.merged_at != null and .base.ref == .base.repo.default_branch)"
+    " | .head.sha"
+)
+
 
 def _forge_gh(*args: str, cwd: str) -> subprocess.CompletedProcess:
     """`gh <args>` on `forge_says_merged`'s executable: `GH_BIN` when set."""
@@ -711,7 +718,12 @@ def contained_in_merged_pr(
     branch: str,
     run_gh: Callable[..., subprocess.CompletedProcess] = _forge_gh,
 ) -> bool:
-    """True when a merged PR for `branch` has a head that contains `head`.
+    """True when a merged PR has a head that contains `head`.
+
+    The PRs asked about are the merged ones whose head branch is `branch`, then, when
+    none of those contains `head`, the PRs GitHub lists as holding the commit `head`
+    that were merged into the default branch. The second set covers a local branch
+    pushed to another PR's head branch under a different name.
 
     `forge_says_merged` matches the forge's merged head to the local tip exactly. That
     misses a branch whose lander merged the base into it on the remote before the
@@ -721,29 +733,42 @@ def contained_in_merged_pr(
     never pushed, or has commits the merged head lacks, compares `diverged`, `behind`
     or 404, and a `gh` that fails reads as not contained.
 
-    Still keyed on the SHA relation and never on "a merged PR exists under this name",
-    so a reused branch name cannot delete work that never landed.
+    Both sets are keyed on the SHA relation, never on "a merged PR exists", so a
+    reused branch name or a PR that merely lists the commit cannot delete work that
+    never landed.
     """
     if not head or not branch:
         return False
-    try:
-        heads = run_gh(
-            "pr", "list", "--state", "merged", "--head", branch,
-            "--json", "headRefOid", "--jq", ".[].headRefOid",
-            cwd=repo,
-        )  # fmt: skip
-        if heads.returncode != 0:
-            return False
-        for merged_head in heads.stdout.split():
+
+    def contains(merged_heads: str) -> bool:
+        for merged_head in merged_heads.split():
             compared = run_gh(
                 "api", f"repos/{{owner}}/{{repo}}/compare/{head}...{merged_head}",
                 "--jq", ".status", cwd=repo,
             )  # fmt: skip
             if compared.returncode == 0 and compared.stdout.strip() in CONTAINED:
                 return True
+        return False
+
+    try:
+        by_name = run_gh(
+            "pr", "list", "--state", "merged", "--head", branch,
+            "--json", "headRefOid", "--jq", ".[].headRefOid",
+            cwd=repo,
+        )  # fmt: skip
+        if by_name.returncode == 0 and contains(by_name.stdout):
+            return True
+        # A local branch pushed to another PR's head branch has a name no PR carries.
+        # GitHub still lists the PRs that hold its tip; only one merged into the
+        # default branch counts, so a PR merged into a stacked branch nobody landed
+        # does not.
+        by_tip = run_gh(
+            "api", f"repos/{{owner}}/{{repo}}/commits/{head}/pulls",
+            "--jq", MERGED_INTO_DEFAULT, cwd=repo,
+        )  # fmt: skip
+        return by_tip.returncode == 0 and contains(by_tip.stdout)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return False
 
 
 def forge_says_landed(repo: str, branch: str, head: str) -> bool:
@@ -1253,6 +1278,10 @@ REVIEW = "review"
 # The layers that are proof on their own; see the ladder's header comment.
 PROOF_LAYERS = frozenset({"ancestry", FORGE})
 
+# `kept_reason`'s hold for a tree with no branch. The sweep reads it as "judge the
+# commit alone" (`detached_verdict`); every other caller keeps the tree.
+DETACHED = "detached HEAD — no branch to check"
+
 
 def kept_reason(
     tree: Worktree,
@@ -1280,8 +1309,40 @@ def kept_reason(
     if dirty:
         return "uncommitted changes"
     if tree.branch is None:
-        return "detached HEAD — no branch to check"
+        return DETACHED
     return None
+
+
+def detached_verdict(
+    repo: str, tree: Worktree, base: str, now: float | None = None
+) -> tuple[str, str]:
+    """(verdict, reason) for a detached tree `kept_reason` held only as DETACHED.
+
+    The caller has already cleared the current-tree, lock and dirty holds. With no
+    branch, the forge has no name to look a PR up by, and a patch-id or content match
+    cannot say whose work the commit holds, so ancestry is the only proof: a commit on
+    `base` loses nothing when its tree goes. A tree younger than FRESH_GRACE_S is
+    kept whatever its commit, because one cut at the base's tip is an ancestor from
+    the moment it exists. A creation time git cannot read keeps the tree too.
+
+    Only the sweep asks this. `classify` still keeps every detached tree, because its
+    callers outside this repo pass "ancestry" for a head any layer found landed.
+
+    Args:
+        repo: the primary checkout.
+        tree: a clean, unlocked or dead-locked, detached worktree.
+        base: the remote's default branch ref, or "" when there is none.
+        now: the current time, for tests.
+    """
+    at = f"detached at {tree.head[:10]}"
+    if not base or not _is_ancestor(repo, tree.head, base):
+        return KEEP, f"{at}, a commit not on the default branch"
+    created = tree_created(tree.path)
+    now = time.time() if now is None else now
+    if created is None or now - created < FRESH_GRACE_S:
+        return KEEP, f"{at}, created within the last week"
+    lock = "lock owner is dead" if tree.locked else "unlocked"
+    return REMOVABLE, f"{at}, a commit already on the default branch, clean, {lock}"
 
 
 def classify(

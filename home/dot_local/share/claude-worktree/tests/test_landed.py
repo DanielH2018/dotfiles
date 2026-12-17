@@ -6,10 +6,14 @@ callable passed as `forge=`.
 Run: PYTHONPATH=. uv run --no-project --with pytest pytest
 """
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 import claude_worktree
+import pytest
 from _repo import commit, git, init_repo
 from claude_worktree import (
     VERDICT_CACHE,
@@ -273,14 +277,19 @@ def test_a_conflicting_merge_from_a_linked_worktree_keeps_exit_1_and_writes_noth
 # --- the forge layer ------------------------------------------------------------------
 
 
-def _contained(merged_heads: str, compare: str) -> bool:
+def _contained(merged_heads: str, compare: str, by_tip: str = "") -> bool:
     """`contained_in_merged_pr` with a gh whose `pr list` prints `merged_heads`.
 
-    Its `api` call prints `compare`.
+    Its `commits/<tip>/pulls` call prints `by_tip`, and its compare prints `compare`.
     """
 
     def fake_gh(*args, **_kwargs):
-        out = compare if args[0] == "api" else merged_heads
+        if args[0] != "api":
+            out = merged_heads
+        elif args[1].endswith("/pulls"):
+            out = by_tip
+        else:
+            out = compare
         return SimpleNamespace(returncode=0, stdout=out)
 
     return contained_in_merged_pr("/repo", TIP, "worktree-fanout-b", fake_gh)
@@ -297,6 +306,38 @@ def test_a_diverged_tip_has_not_landed():
 
 def test_a_branch_with_no_merged_pr_has_not_landed():
     assert not _contained("", "ahead\n")
+
+
+def test_a_branch_pushed_to_another_prs_head_has_landed_by_its_tip():
+    # No merged PR carries the local name; the PR that merged its tip under another
+    # head branch is found by the commit.
+    assert _contained("", "ahead\n", by_tip=MERGED_HEAD + "\n")
+
+
+def test_a_tip_found_in_a_merged_pr_that_lacks_its_commits_has_not_landed():
+    # A PR listing the commit is not proof: the compare still has to contain the tip.
+    assert not _contained("", "diverged\n", by_tip=MERGED_HEAD + "\n")
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the --jq filter runs under jq")
+def test_the_tip_lookup_keeps_only_prs_merged_into_the_default_branch():
+    # GitHub lists open PRs and PRs merged into other branches for a commit too. A PR
+    # merged into a stacked branch nobody landed must not count.
+    pulls = [
+        {"merged_at": None, "base": {"ref": "main", "repo": {"default_branch": "main"}},
+         "head": {"sha": "open"}},
+        {"merged_at": "2026-12-01T00:00:00Z",
+         "base": {"ref": "stack-1", "repo": {"default_branch": "main"}},
+         "head": {"sha": "stacked"}},
+        {"merged_at": "2026-12-01T00:00:00Z",
+         "base": {"ref": "main", "repo": {"default_branch": "main"}},
+         "head": {"sha": "landed"}},
+    ]  # fmt: skip
+    selected = subprocess.run(
+        ["jq", "-r", claude_worktree.MERGED_INTO_DEFAULT],
+        input=json.dumps(pulls), capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert selected.stdout.split() == ["landed"]
 
 
 def test_the_ladder_counts_a_branch_the_lander_extended_before_the_merge(

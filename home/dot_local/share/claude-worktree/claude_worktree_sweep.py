@@ -11,8 +11,11 @@ A worktree is removed only when all of these hold. `claude_worktree` owns each c
   hand elsewhere is never this sweep's to delete.
 - Its branch has landed on the remote's default branch, by a layer the repo lets act.
   Ancestry and the forge are proof and always act. A patch-id or content match acts
-  only where the repo's policy lists it; elsewhere it is reported for review.
-- Its branch has moved since it was created, or is older than a week.
+  only where the repo's policy lists it; elsewhere it is reported for review. A
+  detached tree has no branch, so its commit has to be an ancestor of the default
+  branch, and nothing else counts (`claude_worktree.detached_verdict`).
+- Its branch has moved since it was created, or is older than a week. A detached tree
+  has to be older than a week.
 - It has no uncommitted or untracked file, and it is not the calling session's own.
 - No live owner holds its lock, and no live process has it as its cwd or its
   `CLAUDE_PROJECT_DIR`. A detached landing keeps running from its tree after the merge
@@ -23,6 +26,11 @@ Removal never passes `--force`.
 The sweep then deletes the session branches no worktree holds, by the same ladder
 (`judge_branches`), and in a full `--prune` also removes orphan directories that hold
 nothing git lacks (`unstored_files`) and repairs the object store.
+
+`--brief` and `--check` also report the finished work the sweep may not touch: clean
+trees outside `.claude/worktrees/` and branches outside the policy's prefixes whose
+commit is already on the default branch (`unowned_landed`). They are reported, never
+removed.
 
 Two ways to run it differ in how much time they may spend:
 
@@ -436,6 +444,10 @@ def survey(sweep: Sweep) -> list[tuple[str, Worktree, str]]:
             ),
             lock_live=sweep.lock_live,
         )
+        if held == cw.DETACHED:
+            verdict, reason = cw.detached_verdict(sweep.repo, tree, sweep.base)
+            out.append((verdict, tree, reason))
+            continue
         if held is not None:
             out.append((KEEP, tree, held))
             continue
@@ -608,8 +620,9 @@ def prune_trees(repo: str, trees: list[Worktree], tally: Tally, err) -> None:
         if ok:
             removed.append(tree.path)
             tally.removed += 1
-            print(f"removed {tree.path} ({tree.branch})")
-            log(f"event=worktree_pruned path={tree.path} branch={tree.branch}")
+            branch = tree.branch or f"detached {tree.head[:10]}"
+            print(f"removed {tree.path} ({branch})")
+            log(f"event=worktree_pruned path={tree.path} branch={branch}")
             continue
         if error.startswith(cw.IN_USE):
             tally.in_use += 1
@@ -843,8 +856,89 @@ def ancestry_landed_branches(repo: str, base: str) -> set[str]:
     """
     if not base:
         return set()
-    result = git("branch", "--merged", base, "--format=%(refname:short)", cwd=repo)
-    return set(result.stdout.split()) if result.returncode == 0 else set()
+    result = git(
+        "for-each-ref", "--merged", base, "--format=%(refname:short)", "refs/heads/",
+        cwd=repo,
+    )  # fmt: skip
+    return set(result.stdout.splitlines()) if result.returncode == 0 else set()
+
+
+@dataclass(frozen=True)
+class Unowned:
+    """Finished work the sweep may not delete, which it reports so it does not pile up.
+
+    Both lists are by ancestry alone: two git calls plus one per tree, no network, so
+    the session banner can afford them. A branch that landed by squash or rebase is
+    therefore missed, and everything listed is safe for `git branch -d` and
+    `git worktree remove`, which refuse anything else.
+
+    Attributes:
+        trees: registered worktrees outside `.claude/worktrees/`, the primary checkout
+            excepted, that exist, are clean, and sit on a commit already on the base.
+        branches: local branches outside the policy's prefixes whose tip is on the
+            base, except the default branch and any branch a worktree holds.
+    """
+
+    trees: tuple[Worktree, ...]
+    branches: tuple[str, ...]
+
+
+def unowned_landed(sweep: Sweep) -> Unowned:
+    """The landed trees and branches the sweep never removes, for the reports."""
+    if not sweep.base:
+        return Unowned((), ())
+    sessions_dir = Path(sweep.repo) / ".claude" / "worktrees"
+    trees = registered(sweep.repo)
+    landed_trees = tuple(
+        tree
+        for tree in trees[1:]
+        if Path(tree.path).parent != sessions_dir
+        and Path(tree.path).is_dir()
+        and not cw.is_dirty(tree.path)
+        and git(
+            "merge-base", "--is-ancestor", tree.head, sweep.base, cwd=sweep.repo
+        ).returncode
+        == 0
+    )
+    owned = set(session_branches(sweep.repo, sweep.policy.branch_prefixes))
+    held = {tree.branch for tree in trees if tree.branch}
+    default = sweep.base.split("/", 1)[-1]
+    branches = tuple(
+        sorted(
+            branch
+            for branch in ancestry_landed_branches(sweep.repo, sweep.base)
+            if branch not in owned and branch not in held and branch != default
+        )
+    )
+    return Unowned(landed_trees, branches)
+
+
+def unowned_lines(unowned: Unowned, base: str, listed: bool) -> list[str]:
+    """The report lines for `unowned`: counts, and with `listed` each name too.
+
+    Args:
+        unowned: `unowned_landed`'s answer.
+        base: the base ref, for the wording.
+        listed: name every tree and branch with the command that removes it; without
+            it, point at `--check`, which does.
+    """
+    lines = []
+    hint = "" if listed else f"; `{COMMAND} --check` lists them"
+    if unowned.trees:
+        lines.append(
+            f"NOTE: {len(unowned.trees)} worktree(s) outside .claude/worktrees/ sit "
+            f"on a commit already on {base}; the sweep never removes them{hint}"
+        )
+        if listed:
+            lines += [f"  git worktree remove {tree.path}" for tree in unowned.trees]
+    if unowned.branches:
+        lines.append(
+            f"NOTE: {len(unowned.branches)} branch(es) outside the session prefixes "
+            f"are already on {base}; the sweep never deletes them{hint}"
+        )
+        if listed:
+            lines.append(f"  git branch -d {' '.join(unowned.branches)}")
+    return lines
 
 
 def repo_held_branches(repo: str, command: tuple[str, ...]) -> set[str] | None:
@@ -1018,6 +1112,8 @@ def check_sweep(sweep: Sweep, show_all: bool) -> int:
         print(f"{heading}:")
         for name in names:
             print(f"  {name}")
+    for line in unowned_lines(unowned_landed(sweep), sweep.base, listed=True):
+        print(line)
     return OK
 
 
@@ -1205,6 +1301,8 @@ def brief_report(sweep: Sweep) -> int:
         print(f"WARN: {len(stale)} orphan session branch(es) already on {sweep.base}")
     if removable or stale:
         print(f"  → {COMMAND} --prune")
+    for line in unowned_lines(unowned_landed(sweep), sweep.base, listed=False):
+        print(line)
     return OK
 
 

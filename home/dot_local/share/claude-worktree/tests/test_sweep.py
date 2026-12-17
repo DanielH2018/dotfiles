@@ -691,6 +691,161 @@ def test_a_fresh_tree_at_the_bases_tip_survives_a_prune(
     assert "worktree-starting" in git_out(repo, "branch", "--format=%(refname:short)")
 
 
+# --- detached trees -------------------------------------------------------------------
+
+
+def _detached_tree(
+    repo: Path, name: str, start: str = "HEAD", age_days: int = 8
+) -> Path:
+    """A detached session tree at `start`, whose creation time is `age_days` ago."""
+    path = repo / ".claude" / "worktrees" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    git(repo, "worktree", "add", "-q", "--detach", str(path), start)
+    created = time.time() - age_days * 24 * 3600
+    os.utime(repo / ".git" / "worktrees" / name / "commondir", (created, created))
+    return path
+
+
+def test_a_clean_detached_tree_on_the_base_is_removed(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    tree = _detached_tree(repo, "lobby-scout")
+
+    listed = _main(repo, monkeypatch, capsys, "--all")
+    done = _main(repo, monkeypatch, capsys, "--prune")
+
+    assert f"[{REMOVABLE:9}] {tree}" in listed.stdout
+    assert "already on the default branch" in listed.stdout
+    assert done.returncode == 0, done.stderr
+    assert not tree.exists()
+    assert "(detached " in done.stdout
+
+
+def test_a_detached_tree_on_a_commit_the_base_lacks_is_kept(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    work = _work_tree(repo, "side")
+    tree = _detached_tree(repo, "probe", start=git_out(work, "rev-parse", "HEAD"))
+
+    listed = _main(repo, monkeypatch, capsys, "--all")
+    done = _main(repo, monkeypatch, capsys, "--prune")
+
+    assert "a commit not on the default branch" in listed.stdout
+    assert done.returncode == 0, done.stderr
+    assert tree.is_dir()
+
+
+def test_a_detached_tree_younger_than_a_week_is_kept(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    # Cut at the base's tip, it is an ancestor from the moment it exists.
+    repo = _repo(tmp_path)
+    tree = _detached_tree(repo, "starting", age_days=0)
+
+    listed = _main(repo, monkeypatch, capsys, "--all")
+    done = _main(repo, monkeypatch, capsys, "--prune")
+
+    assert "created within the last week" in listed.stdout
+    assert done.returncode == 0, done.stderr
+    assert tree.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("hold", "expected"),
+    [
+        ("dirty", "uncommitted changes"),
+        ("locked", "in use — by hand"),
+        ("current", "this session's own worktree"),
+    ],
+)
+def test_a_held_detached_tree_on_the_base_is_kept_by_its_hold(
+    tmp_path, monkeypatch, hold, expected
+):
+    repo = _repo(tmp_path)
+    tree = _detached_tree(repo, "held")
+    current: tuple[Path, ...] = ()
+    if hold == "dirty":
+        (tree / "scratch.txt").write_text("unsaved\n")
+    elif hold == "locked":
+        git(repo, "worktree", "lock", "--reason", "by hand", str(tree))
+        monkeypatch.setattr(claude_worktree, "lock_is_live", lambda *_a, **_k: True)
+    else:
+        current = (tree.resolve(),)
+
+    [(verdict, _, reason)] = claude_worktree_sweep.survey(_sweep(repo, current=current))
+
+    assert (verdict, reason) == (KEEP, expected)
+
+
+def test_classify_still_keeps_a_detached_tree_for_callers_outside_the_sweep():
+    # The server's wrapper passes "ancestry" for a head any layer found landed.
+    tree = Worktree(
+        path="/r/.claude/worktrees/x", head="abc", branch=None, locked=False
+    )
+
+    verdict, reason = claude_worktree.classify(tree, "ancestry", dirty=False)
+
+    assert (verdict, reason) == (KEEP, claude_worktree.DETACHED)
+
+
+# --- landed work the sweep does not own -----------------------------------------------
+
+
+def _unowned_repo(tmp_path: Path) -> tuple[Path, Path]:
+    """A repo with landed and unlanded hand-made branches, and a landed tree elsewhere.
+
+    The primary checkout is detached, the way `bin/try` leaves it, so `master` is held
+    by no worktree.
+    """
+    repo = _repo(tmp_path)
+    git(repo, "branch", "fix-12052")
+    git(repo, "checkout", "-q", "-b", "merge-11994")
+    commit(repo, "unlanded", **{"u.txt": "u\n"})
+    git(repo, "checkout", "-q", "--detach", "master")
+    elsewhere = tmp_path / "var-tmp-tree"
+    git(repo, "worktree", "add", "-q", "--detach", str(elsewhere), "master")
+    return repo, elsewhere
+
+
+def test_brief_counts_landed_trees_and_branches_the_sweep_does_not_own(
+    tmp_path, monkeypatch, capsys
+):
+    repo, _ = _unowned_repo(tmp_path)
+
+    done = _main(repo, monkeypatch, capsys, "--brief")
+
+    assert "NOTE: 1 worktree(s) outside .claude/worktrees/" in done.stdout
+    assert "NOTE: 1 branch(es) outside the session prefixes" in done.stdout
+    assert "--check` lists them" in done.stdout
+
+
+def test_check_lists_them_with_the_commands_that_remove_them(
+    tmp_path, monkeypatch, capsys
+):
+    repo, elsewhere = _unowned_repo(tmp_path)
+
+    done = _main(repo, monkeypatch, capsys, "--check")
+
+    assert f"  git worktree remove {elsewhere}" in done.stdout
+    # Not the unlanded branch, and not the default branch the primary left.
+    assert "  git branch -d fix-12052\n" in done.stdout
+
+
+def test_a_prune_leaves_the_landed_work_it_does_not_own(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo, elsewhere = _unowned_repo(tmp_path)
+
+    done = _main(repo, monkeypatch, capsys, "--prune")
+
+    assert done.returncode == 0, done.stderr
+    assert elsewhere.is_dir()
+    branches = git_out(repo, "branch", "--format=%(refname:short)").split()
+    assert {"fix-12052", "merge-11994", "master"} <= set(branches)
+
+
 # --- the sweep lock -------------------------------------------------------------------
 
 
