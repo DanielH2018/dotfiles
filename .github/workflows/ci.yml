@@ -435,7 +435,7 @@ jobs:
   # terminal. script(1) does not reliably pass the child's exit status through, so the script
   # writes its own status to a file and the step reads that.
   bootstrap-macos:
-    name: bootstrap (macos-15, profile=server)
+    name: bootstrap (macos-26, profile=server)
     runs-on: macos-26
     timeout-minutes: 60
     defaults:

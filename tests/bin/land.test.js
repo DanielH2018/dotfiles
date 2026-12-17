@@ -56,8 +56,24 @@ if [ -n "\${STUB_LOCK:-}" ] && [ "$1" = "pr" ] && [ "$2" = "ready" ]; then
   sleep 30 >/dev/null 2>&1 </dev/null &
   printf '%s' "\$!" > "\$STUB_DAEMON_PID"
 fi
-# The required-check read: answers STUB_CHECK as the jq-reduced verdict land asks for.
-if [ "$1" = "api" ]; then printf '%s\\n' "\${STUB_CHECK:-success}"; exit 0; fi
+# The required-check read answers STUB_CHECK as the jq-reduced "<conclusion> <id>" land asks
+# for. A '|'-separated STUB_CHECK is one answer per read, the last repeating. The run lookup
+# answers STUB_RUN, and the jobs read runs land's own --jq filter over STUB_JOBS.
+if [ "$1" = "api" ]; then
+  case "$2" in
+    */check-runs*)
+      seen=0
+      [ -f "$STUB_CHECK_SEEN" ] && seen=\$(cat "$STUB_CHECK_SEEN")
+      printf '%s' \$((seen + 1)) > "$STUB_CHECK_SEEN"
+      IFS='|' read -r -a answers <<<"\${STUB_CHECK:-success}"
+      [ "\$seen" -lt "\${#answers[@]}" ] || seen=\$((\${#answers[@]} - 1))
+      printf '%s\\n' "\${answers[\$seen]}"
+      ;;
+    */actions/jobs/*) printf '%s\\n' "\${STUB_RUN:-555 1}" ;;
+    */attempts/*/jobs*) jq -r "$4" <<<"\${STUB_JOBS:-}" ;;
+  esac
+  exit 0
+fi
 if [ "$1" = "pr" ] && [ "$2" = "list" ]; then printf '%s' "\${STUB_PR:-}"; exit 0; fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   case "$*" in
@@ -143,7 +159,8 @@ const remoteHas = (dir, branch) => git(dir, 'ls-remote', '--heads', 'origin', br
 // 60s one; the test that exercises the wait sets its own.
 function land(cwd, args = [], {
   pr = '7', draft = 'false', state = 'MERGED', openFor = '0', lock = null,
-  deadline = '0', stubs = null, check = 'success', script = path.join(cwd, 'bin', 'land'),
+  deadline = '0', stubs = null, check = 'success', jobs = null, checkDeadline = '0',
+  script = path.join(cwd, 'bin', 'land'),
 } = {}) {
   const calls = path.join(cwd, '.gh-calls');
   const probe = { held: path.join(cwd, '.lock-probe'), pid: path.join(cwd, '.daemon-pid') };
@@ -154,7 +171,9 @@ function land(cwd, args = [], {
       STUB_PR: pr, STUB_DRAFT: draft, STUB_PR_STATE: state, STUB_GH_CALLS: calls,
       STUB_OPEN_FOR: openFor, STUB_STATE_SEEN: path.join(cwd, '.gh-state-seen'),
       LAND_MERGED_DEADLINE: deadline,
-      STUB_CHECK: check, LAND_CHECK_DEADLINE: '0', LAND_CHECK_POLL: '0',
+      STUB_CHECK: check, STUB_CHECK_SEEN: path.join(cwd, '.gh-check-seen'),
+      ...(jobs ? { STUB_JOBS: JSON.stringify({ jobs }) } : {}),
+      LAND_CHECK_DEADLINE: checkDeadline, LAND_CHECK_POLL: '0',
       // The shim above re-execs the real git through this, so it must not carry the
       // stub dirs or the shim would call itself.
       REAL_PATH: CLEAN_ENV.PATH,
@@ -470,6 +489,63 @@ test('gives up without moving main when the required check has no verdict by the
     assert.match(r.stderr, /has no verdict/, check);
     assert.strictEqual(execFileSync('git', ['--git-dir', origin, 'rev-parse', 'main'], { encoding: 'utf8', env: CLEAN_ENV }).trim(), mainBefore, `main moved on ${check}`);
   }
+});
+
+// A macOS job left queued for a runner is cancelled by GitHub with no runner_name, which fails
+// gate the same way a real failure does (#1502). land re-runs that run's failed jobs once.
+const jqSkip = skip || skipUnless('jq');
+const mainOf = (origin) => execFileSync('git', ['--git-dir', origin, 'rev-parse', 'main'], { encoding: 'utf8', env: CLEAN_ENV }).trim();
+const reruns = (calls) => ghCalls(calls).split('\n').filter((l) => l.startsWith('gh run rerun'));
+const job = (id, conclusion, runner) => ({ id, name: `job ${id}`, conclusion, runner_name: runner });
+const ABANDONED = [
+  job(99, 'failure', 'GitHub Actions 7'),
+  job(1, 'success', 'GitHub Actions 1'),
+  job(2, 'cancelled', ''),
+  job(3, 'cancelled', null),
+];
+
+test('re-runs a gate that failed only on jobs no runner picked up, then lands', { skip: jqSkip }, () => {
+  const { dir, origin } = makeRepoWithOrigin();
+  const r = land(dir, [], { check: 'failure 99|success 100', jobs: ABANDONED });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.deepStrictEqual(reruns(r.calls), ['gh run rerun 555 --failed']);
+  assert.strictEqual(mainOf(origin), git(dir, 'rev-parse', 'feature'), 'main did not land on the branch');
+});
+
+test('waits while the failed gate is still the latest check-run after the re-run', { skip: jqSkip }, () => {
+  const { dir } = makeRepoWithOrigin();
+  const r = land(dir, [], {
+    check: 'failure 99|failure 99|failure 99|success 100', jobs: ABANDONED, checkDeadline: '10',
+  });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(reruns(r.calls).length, 1);
+});
+
+test('refuses without a re-run when a job the gate needs ran and did not pass', { skip: jqSkip }, () => {
+  const cases = {
+    'cancelled mid-run': [job(99, 'failure', 'g'), job(2, 'cancelled', 'GitHub Actions 2')],
+    'one real failure beside an abandoned job': [job(99, 'failure', 'g'), job(2, 'cancelled', ''), job(3, 'failure', 'GitHub Actions 3')],
+    'nothing but the gate failed': [job(99, 'failure', 'g'), job(1, 'success', 'GitHub Actions 1')],
+  };
+  for (const [label, jobs] of Object.entries(cases)) {
+    const { dir, origin } = makeRepoWithOrigin();
+    const before = mainOf(origin);
+    const r = land(dir, [], { check: 'failure 99|success 100', jobs });
+    assert.strictEqual(r.code, 1, label);
+    assert.match(r.stderr, /CI check gate is failure /, label);
+    assert.deepStrictEqual(reruns(r.calls), [], label);
+    assert.strictEqual(mainOf(origin), before, `main moved: ${label}`);
+  }
+});
+
+test('re-runs once, and refuses when the re-run is abandoned too', { skip: jqSkip }, () => {
+  const { dir, origin } = makeRepoWithOrigin();
+  const before = mainOf(origin);
+  const r = land(dir, [], { check: 'failure 99|failure 100', jobs: [job(2, 'cancelled', '')] });
+  assert.strictEqual(r.code, 1, r.stdout);
+  assert.match(r.stderr, /CI check gate is failure /);
+  assert.strictEqual(reruns(r.calls).length, 1);
+  assert.strictEqual(mainOf(origin), before, 'main moved');
 });
 
 test('a successful land moves the primary checkout\'s main onto the landed tip', { skip }, () => {

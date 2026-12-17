@@ -103,12 +103,31 @@ if [ "$DRY" -eq 1 ]; then
   say "push    --force-with-lease (runs the pre-push signature + lint hook)"
   say "ready   gh pr ready $PR (only if it is still a draft)"
   say "wait    CI check ${LAND_REQUIRED_CHECK:-gate} to pass on the pushed head (main's ruleset requires it)"
+  say "rerun   gh run rerun --failed, once, if it failed only on jobs no runner ever picked up"
   say "merge   git push origin $BRANCH:main (fast-forward; keeps your signatures)"
   say "close   gh pr close $PR (only if GitHub has not marked it merged)"
   say "delete  git push origin --delete $BRANCH"
   say "sync    bin/land-sync, after the lock is released (waits on try.lock during a bench)"
   exit 0
 fi
+
+# Prints the id of the CI run whose failed required check $1 failed only on abandoned jobs,
+# as lib/abandoned-jobs.jq defines them; fails otherwise, or when GitHub does not answer.
+# $1 is a check-run id, which for an Actions job is also its job id.
+# Its one caller is land below, which shellcheck counts as never called (SC2329).
+# shellcheck disable=SC2329
+abandoned_run() {
+  case "$1" in '' | *[!0-9]*) return 1 ;; esac
+  local where run attempt
+  where=$(gh api "repos/{owner}/{repo}/actions/jobs/$1" --jq '"\(.run_id) \(.run_attempt)"' 2>/dev/null) ||
+    return 1
+  read -r run attempt <<<"$where"
+  case "$run:$attempt" in *[!0-9:]* | :* | *:) return 1 ;; esac
+  [ "$(gh api "repos/{owner}/{repo}/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
+    --jq "$(cat "${BASH_SOURCE[0]%/*}/lib/abandoned-jobs.jq") abandoned($1)" 2>/dev/null)" = true ] ||
+    return 1
+  printf '%s\n' "$run"
+}
 
 # No call site is visible here — with_repo_lock invokes it via "$@" — so SC2329 fires for the
 # function and SC2317 for every command in its body.
@@ -148,20 +167,35 @@ land() {
   # hosts/lib/ci_verdict.py, kept identical on purpose: its `None` is the "" arm here.
   # Plain `skipped` is NOT in it: a skipped gate is a verdict, and waiting on it would
   # only burn the deadline. Any other completed conclusion stops the landing with the PR
-  # left open.
+  # left open, except one: a `failure` caused only by jobs GitHub cancelled while they
+  # queued for a runner gets one `gh run rerun --failed` and a fresh deadline. The failed
+  # check-run stays the latest one until the re-run attempt reaches its gate job, so its
+  # id reads as pending until then.
   sha=$(git rev-parse HEAD)
   check=${LAND_REQUIRED_CHECK:-gate}
   deadline=$((SECONDS + ${LAND_CHECK_DEADLINE:-1800}))
   waited=0
+  retried=''
   while :; do
-    verdict=$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs?check_name=$check" \
-      --jq '.check_runs | sort_by(.started_at) | last
-            | if . == null or .status != "completed" then "pending" else .conclusion end' \
-      2>/dev/null)
+    read -r verdict id <<<"$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs?check_name=$check" \
+      --jq '.check_runs | sort_by(.id) | last
+            | if . == null or .status != "completed" then "pending" else "\(.conclusion) \(.id)" end' \
+      2>/dev/null)"
+    [ -z "$retried" ] || [ "$id" != "$retried" ] || verdict=pending
     case "$verdict" in
       success) break ;;
       pending | cancelled | stale | skipped_by_concurrency | "") ;;
       *)
+        if [ "$verdict" = failure ] && [ -z "$retried" ] && run=$(abandoned_run "$id"); then
+          say "CI check $check failed only on jobs no runner picked up — re-running run $run's failed jobs, once"
+          if ! gh run rerun "$run" --failed; then
+            printf 'land: could not re-run CI run %s — leaving PR #%s open\n' "$run" "$PR" >&2
+            return 1
+          fi
+          retried=$id
+          deadline=$((SECONDS + ${LAND_CHECK_DEADLINE:-1800}))
+          continue
+        fi
         printf 'land: CI check %s is %s on %s — leaving PR #%s open\n' \
           "$check" "$verdict" "$(git rev-parse --short HEAD)" "$PR" >&2
         return 1
