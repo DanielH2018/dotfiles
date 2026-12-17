@@ -22,8 +22,8 @@ is how long it stays valid.
   claude-transcript-scan --since 72         # ...or a different window, in hours
   claude-transcript-scan --session PATH     # one transcript (what the SessionEnd hook runs)
   claude-transcript-scan --all              # every transcript on the machine
-  claude-transcript-scan --accept-baseline  # baseline the NEWEST pending finding row; no rescan
-  claude-transcript-scan --accept-baseline --all  # ...or every finding row the marker holds
+  claude-transcript-scan --accept-baseline  # list the pending findings; accepts nothing
+  claude-transcript-scan --accept-baseline --through TS  # baseline the rows found up to TS; no rescan
   claude-transcript-scan --paranoid         # gitleaks' FULL ruleset, for a deliberate audit
   claude-transcript-scan --no-loki          # transcripts only; skip the Loki store
 
@@ -63,19 +63,20 @@ after triage, and only what is NEW alerts.
 The risk runs the other way too, which is why accepting is never automatic and never part
 of the timer. Triage first, accept second.
 
---accept-baseline does NOT scan. It baselines the fingerprints of the newest finding row in
-the pending marker, which are the findings of the alert the operator read. An accept that
+--accept-baseline does NOT scan. It baselines fingerprints the pending marker holds, which
+are the findings the timer reported and the operator read. An accept that
 rescanned would use its own window (24h by default, against the timer's 25h), so a leak that
 appeared after triage was accepted unseen and a triaged finding older than that window was
 cleared from the marker without ever being baselined. With no marker, or a marker holding no
 fingerprints, it accepts nothing and exits 0. Marker rows for sources that were not scanned
 stay in the marker, because nothing was accepted for them.
 
-Older finding rows stay in the marker too. On 2026-12-03 an accept of a 4-finding alert
-baselined 24 fingerprints, because 20 rows from the two weeks before had never been
-accepted, and the operator had read none of them (dotfiles #1505). The accept prints each
-fingerprint it adds with the date of the run that found it, and names the rows it left.
---all accepts every finding row, for an operator who has triaged the older ones.
+Accepting is two steps, because the marker can hold rows the operator never read. On
+2026-12-03 an accept of a 4-finding alert baselined 24 fingerprints: 20 came from rows of
+the two weeks before (dotfiles #1505). And a SessionEnd scan can append a row between the
+alert and the accept. So --accept-baseline alone lists every finding row with its date and
+fingerprints, accepts nothing, and prints the command that accepts what it listed.
+--through TS accepts the finding rows stamped TS or earlier, and leaves any later row armed.
 
 WHY A NARROWED RULESET. The baseline clears the historical backlog; it does not stop the
 drip. Live sessions kept producing fresh `generic-api-key` matches — 4 in the two minutes
@@ -413,6 +414,7 @@ class Scanner:
         self.mode = "window"
         self.one = ""
         self.accept = False
+        self.through = ""
         self.paranoid = False
         self.clear = False
         # Loki is scanned by DEFAULT. It was opt-in for one day and that was a mistake:
@@ -471,6 +473,9 @@ class Scanner:
             elif arg == "--accept-baseline":
                 self.accept = True
                 i += 1
+            elif arg == "--through":
+                self.through = nxt
+                i += 2
             elif arg == "--paranoid":
                 self.paranoid = True
                 i += 1
@@ -713,6 +718,9 @@ class Scanner:
         # Accepting reads the marker and nothing else: no transcript, no gitleaks, no
         # Loki. It has to return before any of them is resolved, so a machine that
         # cannot scan can still settle what the timer already reported.
+        if self.through and not self.accept:
+            _err(f"{PROG}: --through goes with --accept-baseline")
+            return 2
         if self.accept:
             return self.accept_pending()
         if not re.fullmatch(r"[0-9]+", self.since_h):
@@ -1002,9 +1010,14 @@ class Scanner:
     # each pending-marker row is the fingerprints that row reported (see report_found).
     # Rows without one are `mark_unavailable` rows -- a scan that could not run, or ran
     # partly -- and they stay: no fingerprint was accepted for a source nobody scanned.
-    # Of the finding rows, only the newest is the alert the operator just read. The
-    # marker is append-only, so that is the last one; the rest stay unless --all.
+    # Without --through this only lists; the operator's --through bounds the accept to the
+    # rows that listing showed, so a row appended since stays armed.
     def accept_pending(self):
+        if self.through and not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", self.through
+        ):
+            _err(f"{PROG}: --through wants a marker timestamp, like 2026-12-03T04:00:00Z")
+            return 2
         try:
             rows = _read_lines(self.pending)
         except OSError:
@@ -1015,10 +1028,27 @@ class Scanner:
             held = [f for f in cols[3].split(",") if f] if len(cols) >= 4 else []
             if held:
                 findings.append((i, cols[0], held))
-        accepted = findings if self.mode == "all" else findings[-1:]
+        if not findings:
+            _out(
+                f"{PROG}: no fingerprints in the pending marker ({self.pending}); "
+                "nothing accepted. A scan that finds something writes them."
+            )
+            return 0
+        if not self.through:
+            _out(f"{PROG}: the pending marker holds {len(findings)} finding row(s):")
+            for _, ts, held in findings:
+                _out(f"  {ts}  {len(held)} finding(s)")
+                for fp in held:
+                    _out(f"    {fp}")
+            _out(
+                f"Nothing was accepted. Triage them in {self.log}, then run:\n"
+                f"  {PROG} --accept-baseline --through {findings[-1][1]}"
+            )
+            return 0
+        accepted = [f for f in findings if f[1] <= self.through]
+        later = [ts for _, ts, _ in findings if ts > self.through]
         taken = {i for i, _, _ in accepted}
         kept = [row for i, row in enumerate(rows) if row and i not in taken]
-        older = [ts for i, ts, _ in findings if i not in taken]
         found_at = {}
         for _, ts, held in accepted:
             for fp in held:
@@ -1026,8 +1056,8 @@ class Scanner:
         fps = list(found_at)
         if not fps:
             _out(
-                f"{PROG}: no fingerprints in the pending marker ({self.pending}); "
-                "nothing accepted. A scan that finds something writes them."
+                f"{PROG}: no finding row in the pending marker is stamped "
+                f"{self.through} or earlier; nothing accepted."
             )
             return 0
         try:
@@ -1074,13 +1104,12 @@ class Scanner:
         )
         for fp in added:
             _out(f"  {fp}  found {found_at[fp]}")
-        if older:
+        if later:
             _out(
-                f"  {len(older)} older finding row(s), {older[0]} to {older[-1]}, were "
-                f"NOT accepted and remain in the marker. Triage them in {self.log}, "
-                "then run --accept-baseline --all."
+                f"  {len(later)} finding row(s) stamped after {self.through} were NOT "
+                "accepted and remain in the marker."
             )
-        unscanned = len(kept) - len(older)
+        unscanned = len(kept) - len(later)
         if unscanned:
             _out(
                 f"  {unscanned} marker row(s) for sources that were not scanned remain "

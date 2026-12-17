@@ -144,10 +144,16 @@ function run(args, sb, extraEnv = {}) {
 }
 
 // --accept-baseline reads the pending marker a scan wrote; it never scans. So "accept what a
-// sweep found" is two steps: the scan that raises the finding, then the accept.
+// sweep found" is two steps: the scan that raises the finding, then the accept through the
+// newest row's timestamp.
+function accept(sb, extraEnv = {}) {
+  const stamps = fs.readFileSync(sb.pending, 'utf8').trim().split('\n').map((r) => r.split('\t')[0]);
+  return run(['--accept-baseline', '--through', stamps.sort().at(-1)], sb, extraEnv);
+}
+
 function scanThenAccept(sb, scanArgs) {
   run(scanArgs, sb);
-  return run(['--accept-baseline'], sb);
+  return accept(sb);
 }
 
 test('a transcript carrying a credential is flagged', { skip }, () => {
@@ -857,7 +863,7 @@ test('--accept-baseline also disarms the banner', { skip }, () => {
   const sb = sandbox();
   run(['--session', path.join(sb.projects, 'dirty.jsonl')], sb);
   assert.strictEqual(fs.existsSync(sb.pending), true, 'precondition: the marker is armed');
-  run(['--accept-baseline'], sb);
+  accept(sb);
   assert.strictEqual(fs.existsSync(sb.pending), false,
     'everything outstanding is now baselined, so the banner has nothing left to report');
 });
@@ -892,7 +898,7 @@ test('--accept-baseline takes the marker fingerprints and scans nothing', { skip
   fs.writeFileSync(path.join(sb.projects, 'late.jsonl'),
     JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'GITHUB_TOKEN=ghp_4kM8vB2nQ7wR5xT9zY1cD3fH6jL0pS8uA2eG' }] } }) + '\n');
   // No gitleaks and no otelq resolvable: only a path that never scans can succeed.
-  const r = run(['--accept-baseline'], sb, { PATH: '/usr/bin:/bin', GITLEAKS_BIN: '/nonexistent', HOME: sb.dir });
+  const r = accept(sb, { PATH: '/usr/bin:/bin', GITLEAKS_BIN: '/nonexistent', HOME: sb.dir });
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.strictEqual(fs.readFileSync(sb.baseline, 'utf8').trim(), marked, 'exactly the marker fingerprint');
   assert.strictEqual(fs.existsSync(sb.pending), false, 'the marker is cleared');
@@ -913,14 +919,15 @@ test('--accept-baseline keeps the could-not-scan rows', { skip }, () => {
   run(['--session', path.join(sb.projects, 'dirty.jsonl')], sb);
   const down = '2026-10-25T00:00:00Z\t0\t1 source(s) failed to scan: loki';
   fs.appendFileSync(sb.pending, down + '\n');
-  const r = run(['--accept-baseline'], sb);
+  const r = accept(sb);
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.strictEqual(fs.readFileSync(sb.pending, 'utf8').trim(), down,
     'nothing was accepted for an unscanned source, so its row stays');
 });
 
 // dotfiles #1505: an accept baselined every finding row in the marker, so approving the 4
-// findings of the newest alert also approved 20 older ones from rows the operator never read.
+// findings of one alert also approved 20 older ones the operator never read. A row a
+// SessionEnd scan appends after the alert is unread too, whichever end of the marker it is.
 function markTwoRuns(sb) {
   const older = '2026-11-13T04:00:00Z\t1\t' + sb.log + '\tprivate-key:old.jsonl:aaaaaaaaaaaaaaaa';
   const newest = '2026-12-03T04:00:00Z\t1\t' + sb.log + '\tgithub-pat:new.jsonl:bbbbbbbbbbbbbbbb';
@@ -928,24 +935,35 @@ function markTwoRuns(sb) {
   return { older, newest };
 }
 
-test('--accept-baseline accepts only the newest finding row and names each fingerprint', { skip: PYTHON ? false : skip }, () => {
-  const sb = sandbox();
-  const { older } = markTwoRuns(sb);
-  const r = run(['--accept-baseline'], sb);
-  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
-  assert.strictEqual(fs.readFileSync(sb.baseline, 'utf8'), 'github-pat:new.jsonl:bbbbbbbbbbbbbbbb\n');
-  assert.match(r.stdout, /github-pat:new\.jsonl:b{16} {2}found 2026-12-03T04:00:00Z/);
-  assert.match(r.stdout, /1 older finding row\(s\), 2026-11-13T04:00:00Z to 2026-11-13T04:00:00Z, were NOT accepted/);
-  assert.strictEqual(fs.readFileSync(sb.pending, 'utf8').trim(), older, 'the unread row stays armed');
-});
-
-test('--accept-baseline --all accepts every finding row', { skip: PYTHON ? false : skip }, () => {
+test('--accept-baseline alone names every row and fingerprint and accepts nothing', { skip: PYTHON ? false : skip }, () => {
   const sb = sandbox();
   markTwoRuns(sb);
-  const r = run(['--accept-baseline', '--all'], sb);
+  const before = fs.readFileSync(sb.pending, 'utf8');
+  const r = run(['--accept-baseline'], sb);
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
-  assert.strictEqual(fs.readFileSync(sb.baseline, 'utf8'),
-    'github-pat:new.jsonl:bbbbbbbbbbbbbbbb\nprivate-key:old.jsonl:aaaaaaaaaaaaaaaa\n');
+  assert.match(r.stdout, /2026-11-13T04:00:00Z {2}1 finding\(s\)\n {4}private-key:old\.jsonl:a{16}/);
+  assert.match(r.stdout, /2026-12-03T04:00:00Z {2}1 finding\(s\)\n {4}github-pat:new\.jsonl:b{16}/);
+  assert.match(r.stdout, /--accept-baseline --through 2026-12-03T04:00:00Z/);
+  assert.strictEqual(fs.existsSync(sb.baseline), false, 'nothing is baselined');
+  assert.strictEqual(fs.readFileSync(sb.pending, 'utf8'), before, 'the marker is untouched');
+});
+
+test('--through accepts the rows up to its stamp and leaves a later row armed', { skip: PYTHON ? false : skip }, () => {
+  const sb = sandbox();
+  const { newest } = markTwoRuns(sb);
+  const r = run(['--accept-baseline', '--through', '2026-11-13T04:00:00Z'], sb);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(fs.readFileSync(sb.baseline, 'utf8'), 'private-key:old.jsonl:aaaaaaaaaaaaaaaa\n');
   assert.match(r.stdout, /private-key:old\.jsonl:a{16} {2}found 2026-11-13T04:00:00Z/);
-  assert.strictEqual(fs.existsSync(sb.pending), false, 'nothing is left to report');
+  assert.match(r.stdout, /1 finding row\(s\) stamped after 2026-11-13T04:00:00Z were NOT accepted/);
+  assert.strictEqual(fs.readFileSync(sb.pending, 'utf8').trim(), newest, 'the unread row stays armed');
+});
+
+test('--through alone, or with a value that is not a marker stamp, is a usage error', { skip: PYTHON ? false : skip }, () => {
+  const sb = sandbox();
+  markTwoRuns(sb);
+  assert.strictEqual(run(['--through', '2026-12-03T04:00:00Z'], sb).status, 2);
+  // A loose value compares as a string, so `9` would sort after every stamp and accept all.
+  assert.strictEqual(run(['--accept-baseline', '--through', '9'], sb).status, 2);
+  assert.strictEqual(fs.existsSync(sb.baseline), false, 'nothing is baselined');
 });
