@@ -1010,13 +1010,13 @@ class Scanner:
     # each pending-marker row is the fingerprints that row reported (see report_found).
     # Rows without one are `mark_unavailable` rows -- a scan that could not run, or ran
     # partly -- and they stay: no fingerprint was accepted for a source nobody scanned.
-    # Without --through this only lists; the operator's --through bounds the accept to the
-    # rows that listing showed, so a row appended since stays armed.
+    # Without --through this only lists. The operator's --through bounds the accept to
+    # the rows that listing showed, so a row appended since stays armed.
     def accept_pending(self):
         if self.through and not re.fullmatch(
             r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", self.through
         ):
-            _err(f"{PROG}: --through wants a marker timestamp, like 2026-12-03T04:00:00Z")
+            _err(f"{PROG}: --through wants a marker stamp, like 2026-12-03T04:00:00Z")
             return 2
         try:
             rows = _read_lines(self.pending)
