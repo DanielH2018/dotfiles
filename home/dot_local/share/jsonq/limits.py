@@ -35,7 +35,7 @@ SECRET_PATHS = (
     r"|\.claude/\.credentials\.json|\.claude\.json"
     r"|/etc/shadow|/etc/gshadow|/proc/[^/\s]+/environ"
     r"|(^|[A-Za-z0-9_~/-])\.(pem|key|p12|pfx)\b"
-    r"|(^|(?<![A-Za-z0-9_~/.-])(?!(?-i:(?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*\.SECRET)(?![A-Za-z0-9_/-]))[A-Za-z0-9_~/.-]*[A-Za-z0-9_~/-])\.secret\b"
+    r"|(^|(?<![A-Za-z0-9_~/.-])(?!(?<![:=@])(?-i:[A-Z][A-Za-z0-9_]*\.SECRET)(?![A-Za-z0-9_./-]))[A-Za-z0-9_~/.-]*[A-Za-z0-9_~/-])\.secret\b"
     r"|\.config/sops/age/|(^|[A-Za-z0-9_~/-])\.agekey\b"
     r"|\.config/gcloud/)"
 )

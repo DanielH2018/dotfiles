@@ -860,9 +860,9 @@ SECRET_ALLOW = [
     "RX='(ya?ml|json|env|ini)'",
     "SOPS_PATHS='(secrets?\\.(ya?ml|json|env|ini))'",
     'python3 -c "print(d.keys())"',
-    # a capitalised identifier chain ending in an upper-case enum member names no file
+    # an upper-case enum member such as Kind.SECRET names no file
     "echo '{\"command\": \"grep -n Kind.SECRET f.py\"}' > /tmp/cg.jsonl",
-    "echo 'assert use.kind is secret_uses.Kind.SECRET' > /tmp/edit.txt",
+    "echo 'assert use.kind is Kind.SECRET' > /tmp/edit.txt",
 ]
 
 
@@ -1006,6 +1006,10 @@ READS_A_CASE_VARIANT = [
     "head db.Secret",
     "cp db.SECRET /tmp/",
     "cat ~/Kind.SECRET",
+    "cat db.Prod.SECRET",
+    "cat Db.SECRET.bak",
+    "scp host:Db.SECRET .",
+    "dd if=Db.SECRET",
 ]
 
 
