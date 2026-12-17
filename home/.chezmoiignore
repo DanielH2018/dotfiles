@@ -406,9 +406,10 @@ AppData
 # A Claude agent user (see .chezmoitemplates/is-agent). The server repo's claude-code host
 # package owns its login profile, its git identity and signers, its ssh directory and its own
 # user CLAUDE.md, which imports this repo's copy from a subdirectory. It has no sudo, so the sudo shim and the askpass
-# helper do nothing for it. The changelog, telemetry-sweep, savings-rollup and retention timers
-# run once per host under the operator, and the RC resume and PR dashboard tools are the
-# operator's own.
+# helper do nothing for it. The changelog, telemetry-sweep and savings-rollup timers run once
+# per host under the operator, and the RC resume and PR dashboard tools are the operator's own.
+# The retention sweep is not among them: it prunes only the home of the user who runs it, so
+# the agent deploys and runs its own.
 {{ if includeTemplate "is-agent" . }}
 .profile
 .bash_profile
@@ -422,14 +423,12 @@ AppData
 .local/bin/otel-sweep
 .local/bin/otel-sweep-watch
 .local/bin/otel-savings-rollup
-.local/bin/retention-sweep
 .local/bin/claude-rc-resume
 .local/bin/pr-dash
 .local/share/pr-dash
 .config/systemd/user/claude-changelog-watch.*
 .config/systemd/user/otel-sweep-watch.*
 .config/systemd/user/otel-savings-rollup.*
-.config/systemd/user/retention-sweep*
 {{ else }}
 .claude/operator
 {{ end }}

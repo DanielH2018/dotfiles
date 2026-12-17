@@ -34,14 +34,12 @@ const AGENT_IGNORED = [
   '.local/bin/otel-sweep',
   '.local/bin/otel-sweep-watch',
   '.local/bin/otel-savings-rollup',
-  '.local/bin/retention-sweep',
   '.local/bin/claude-rc-resume',
   '.local/bin/pr-dash',
   '.local/share/pr-dash',
   '.config/systemd/user/claude-changelog-watch.*',
   '.config/systemd/user/otel-sweep-watch.*',
   '.config/systemd/user/otel-savings-rollup.*',
-  '.config/systemd/user/retention-sweep*',
 ];
 
 // The hostname is not data, so a render that needs daniel-box sets it the way
@@ -68,6 +66,14 @@ test('an agent ignores every path its host package owns and every operator-only 
   const got = ignored(true);
   for (const p of AGENT_IGNORED) assert.ok(got.has(p), `${p} reaches the agent`);
   assert.ok(!got.has('.claude/operator'), 'the agent loses the operator CLAUDE.md it imports');
+});
+
+// The sweep prunes only its runner's home, so the agent needs its own copy and units.
+test('the agent receives the retention sweep and its units', { skip }, () => {
+  const got = ignored(true);
+  for (const p of ['.local/bin/retention-sweep', '.config/systemd/user/retention-sweep*']) {
+    assert.ok(!got.has(p), `${p} is withheld from the agent`);
+  }
 });
 
 test('the operator keeps all of them and gets no operator/ copy', { skip }, () => {
@@ -148,7 +154,7 @@ test('the agent skips the scripts that need sudo, a tty or a toolchain its host 
 });
 
 test("daniel-box's once-per-host timers stay off under the agent", { skip }, () => {
-  for (const name of ['changelog-watch', 'otel-sweep', 'otel-savings-rollup', 'retention-sweep']) {
+  for (const name of ['changelog-watch', 'otel-sweep', 'otel-savings-rollup']) {
     const file = srcPath('.chezmoiscripts', 'os-linux', `run_onchange_after_enable-${name}-timer.sh.tmpl`);
     assert.match(onBox(file, true), /disable --now/, `${name} enables under the agent`);
     assert.match(onBox(file, false), /enable --now/, `${name} no longer enables for the operator`);
@@ -168,11 +174,13 @@ const onHost = (file, agent, hostname, profile = 'server') => renderTemplate(
   `{{ $_ := set .chezmoi "hostname" "${hostname}" }}{{ $_ := set .chezmoi "os" "linux" }}${fs.readFileSync(file, 'utf8')}`,
   { data: { agent, profile, work: false } },
 );
-test("the operator's retention-sweep timer enables on daniel-box and daniel-server, and nowhere else", { skip }, () => {
+test("the retention-sweep timer enables on daniel-box and daniel-server, and nowhere else", { skip }, () => {
   const file = srcPath('.chezmoiscripts', 'os-linux', 'run_onchange_after_enable-retention-sweep-timer.sh.tmpl');
   for (const host of ['daniel-box', 'daniel-server']) {
     assert.match(onHost(file, false, host), /enable --now retention-sweep\.timer/, `${host} leaves the timer disabled`);
   }
+  assert.match(onHost(file, true, 'daniel-box'), /enable --now retention-sweep\.timer/,
+    "the agent's artifacts on daniel-box are never pruned");
   for (const [host, profile] of [['daniel-pi', 'server'], ['daniel-desktop', 'workstation']]) {
     assert.match(onHost(file, false, host, profile), /disable --now retention-sweep\.timer/, `${host} enables the timer`);
   }

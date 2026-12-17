@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Enable the hourly retention sweep on daniel-box and daniel-server; disable it on every other
-# Linux host. The sweep prunes only the tree of the host it runs on, so unlike otel-sweep one
-# copy cannot cover another machine: daniel-server needs its own timer, or its artifacts are
-# never pruned. The agent user gets no timer because .chezmoiignore withholds the sweep
-# and its units from it. run_onchange re-runs (and reloads systemd) whenever the unit files or
+# Linux host. The sweep prunes only the home of the user who runs it on the host it runs on, so
+# unlike otel-sweep one copy cannot cover another machine or another user: daniel-server needs
+# its own timer, and so does the Claude agent user (see .chezmoitemplates/is-agent), or their
+# artifacts are never pruned. run_onchange re-runs (and reloads systemd) whenever the unit files or
 # this gate change; their hashes are embedded so edits retrigger it, and the gate change itself
 # retriggers it once on every host to clean up.
 # Idempotent; a no-op where user systemd isn't running (macOS, a non-lingering headless box).
@@ -13,7 +13,7 @@
 set -eu
 if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user daemon-reload || true
-{{ if and (has .chezmoi.hostname (list "daniel-box" "daniel-server")) (not (includeTemplate "is-agent" .)) -}}
+{{ if has .chezmoi.hostname (list "daniel-box" "daniel-server") -}}
   systemctl --user enable --now retention-sweep.timer || true
 {{ else -}}
   systemctl --user disable --now retention-sweep.timer 2>/dev/null || true
