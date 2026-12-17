@@ -718,7 +718,7 @@ def test_a_clean_detached_tree_on_the_base_is_removed(
     assert "already on the default branch" in listed.stdout
     assert done.returncode == 0, done.stderr
     assert not tree.exists()
-    assert "(detached " in done.stdout
+    assert "(detached at " in done.stdout
 
 
 def test_a_detached_tree_on_a_commit_the_base_lacks_is_kept(
@@ -839,17 +839,19 @@ def test_check_lists_them_with_the_commands_that_remove_them(
     assert "  git branch -d fix-12052\n" in done.stdout
 
 
-@pytest.mark.parametrize("hold", ["locked", "young"])
-def test_a_locked_or_young_tree_outside_the_sessions_directory_is_not_reported(
+@pytest.mark.parametrize("hold", ["locked", "young", "dirty"])
+def test_a_held_tree_outside_the_sessions_directory_is_not_reported(
     tmp_path, monkeypatch, capsys, hold
 ):
     # A cron's long-lived tree carries a lock; a tree under a week old may be
-    # another job's work in progress.
+    # another job's work in progress; a dirty one holds work git lacks.
     repo, elsewhere = _unowned_repo(tmp_path)
     if hold == "locked":
         git(repo, "worktree", "lock", "--reason", "a cron's own tree", str(elsewhere))
-    else:
+    elif hold == "young":
         _age(repo, "var-tmp-tree", days=0)
+    else:
+        (elsewhere / "wip.txt").write_text("unsaved\n")
 
     done = _main(repo, monkeypatch, capsys, "--check")
 

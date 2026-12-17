@@ -48,7 +48,7 @@ from pathlib import Path
 # Raised by one whenever a caller outside this repo needs something an older copy
 # lacks. Such a caller compares it against the number it was written for, so a host
 # whose `chezmoi apply` is behind fails loudly instead of running the older rules.
-INTERFACE = 2
+INTERFACE = 3
 
 LOCK_OWNER = re.compile(r"\(pid (\d+) start (\d+)\)")
 

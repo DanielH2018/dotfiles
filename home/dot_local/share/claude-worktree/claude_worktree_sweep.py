@@ -47,7 +47,7 @@ Usage:
     prune-worktrees.py                  # report
     prune-worktrees.py --all            # report, kept worktrees listed too
     prune-worktrees.py --prune          # full sweep
-    prune-worktrees.py --brief          # short report, silent when clean
+    prune-worktrees.py --brief          # short report, silent when nothing needs a look
     prune-worktrees.py --check          # what the branch sweep would delete, and why
     prune-worktrees.py --check BRANCH   # has this branch's work landed?
     prune-worktrees.py --gc             # the object-store repair alone
@@ -620,9 +620,12 @@ def prune_trees(repo: str, trees: list[Worktree], tally: Tally, err) -> None:
         if ok:
             removed.append(tree.path)
             tally.removed += 1
-            branch = tree.branch or f"detached {tree.head[:10]}"
-            print(f"removed {tree.path} ({branch})")
-            log(f"event=worktree_pruned path={tree.path} branch={branch}")
+            if tree.branch:
+                print(f"removed {tree.path} ({tree.branch})")
+                log(f"event=worktree_pruned path={tree.path} branch={tree.branch}")
+            else:
+                print(f"removed {tree.path} (detached at {tree.head[:10]})")
+                log(f"event=worktree_pruned path={tree.path} head={tree.head}")
             continue
         if error.startswith(cw.IN_USE):
             tally.in_use += 1
@@ -1284,7 +1287,7 @@ def long_report(sweep: Sweep, show_all: bool, do_prune: bool) -> int:
 
 
 def brief_report(sweep: Sweep) -> int:
-    """One line per removable worktree; silent when there is nothing to remove.
+    """One line per removable worktree, then the unowned-work notes; else silent.
 
     For a session banner, which prints nothing on a healthy day and has to stay cheap.
     The branch count is the bulk ancestry layer alone, two git calls and no network:
@@ -1348,8 +1351,9 @@ def main(argv: list[str] | None = None) -> int:
         "--brief",
         action="store_true",
         help=(
-            "shorten the report to one line per removable worktree, silent when "
-            "clean; combines with --prune, which still removes them"
+            "shorten the report to one line per removable worktree, plus a note "
+            "on landed work the sweep does not own; silent when there is neither; "
+            "combines with --prune, which still removes them"
         ),
     )
     parser.add_argument(
