@@ -875,6 +875,9 @@ class Unowned:
     Attributes:
         trees: registered worktrees outside `.claude/worktrees/`, the primary checkout
             excepted, that exist, are clean, and sit on a commit already on the base.
+            A locked tree is left out, because a lock is its owner saying it is in
+            use, as a cron's long-lived tree says. So is one younger than
+            `FRESH_GRACE_S`, which may be another job's work in progress.
         branches: local branches outside the policy's prefixes whose tip is on the
             base, except the default branch and any branch a worktree holds.
     """
@@ -889,11 +892,19 @@ def unowned_landed(sweep: Sweep) -> Unowned:
         return Unowned((), ())
     sessions_dir = Path(sweep.repo) / ".claude" / "worktrees"
     trees = registered(sweep.repo)
+    now = time.time()
+
+    def settled(tree: Worktree) -> bool:
+        created = cw.tree_created(tree.path)
+        return created is not None and now - created >= cw.FRESH_GRACE_S
+
     landed_trees = tuple(
         tree
         for tree in trees[1:]
         if Path(tree.path).parent != sessions_dir
+        and not tree.locked
         and Path(tree.path).is_dir()
+        and settled(tree)
         and not cw.is_dirty(tree.path)
         and git(
             "merge-base", "--is-ancestor", tree.head, sweep.base, cwd=sweep.repo

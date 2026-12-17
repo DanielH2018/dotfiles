@@ -701,8 +701,7 @@ def _detached_tree(
     path = repo / ".claude" / "worktrees" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     git(repo, "worktree", "add", "-q", "--detach", str(path), start)
-    created = time.time() - age_days * 24 * 3600
-    os.utime(repo / ".git" / "worktrees" / name / "commondir", (created, created))
+    _age(repo, name, age_days)
     return path
 
 
@@ -806,7 +805,14 @@ def _unowned_repo(tmp_path: Path) -> tuple[Path, Path]:
     git(repo, "checkout", "-q", "--detach", "master")
     elsewhere = tmp_path / "var-tmp-tree"
     git(repo, "worktree", "add", "-q", "--detach", str(elsewhere), "master")
+    _age(repo, "var-tmp-tree")
     return repo, elsewhere
+
+
+def _age(repo: Path, admin: str, days: int = 8) -> None:
+    """Date the worktree whose admin dir is `admin` to `days` ago."""
+    created = time.time() - days * 24 * 3600
+    os.utime(repo / ".git" / "worktrees" / admin / "commondir", (created, created))
 
 
 def test_brief_counts_landed_trees_and_branches_the_sweep_does_not_own(
@@ -831,6 +837,24 @@ def test_check_lists_them_with_the_commands_that_remove_them(
     assert f"  git worktree remove {elsewhere}" in done.stdout
     # Not the unlanded branch, and not the default branch the primary left.
     assert "  git branch -d fix-12052\n" in done.stdout
+
+
+@pytest.mark.parametrize("hold", ["locked", "young"])
+def test_a_locked_or_young_tree_outside_the_sessions_directory_is_not_reported(
+    tmp_path, monkeypatch, capsys, hold
+):
+    # A cron's long-lived tree carries a lock; a tree under a week old may be
+    # another job's work in progress.
+    repo, elsewhere = _unowned_repo(tmp_path)
+    if hold == "locked":
+        git(repo, "worktree", "lock", "--reason", "a cron's own tree", str(elsewhere))
+    else:
+        _age(repo, "var-tmp-tree", days=0)
+
+    done = _main(repo, monkeypatch, capsys, "--check")
+
+    assert "worktree(s) outside .claude/worktrees/" not in done.stdout
+    assert str(elsewhere) not in done.stdout
 
 
 def test_a_prune_leaves_the_landed_work_it_does_not_own(
