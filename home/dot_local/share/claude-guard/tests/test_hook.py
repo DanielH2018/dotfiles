@@ -571,6 +571,7 @@ BYPASS_PERMS = {
         "Bash(mkdir:*)",
         "Bash(ls:*)",
         "Bash(dig:*)",
+        "Bash(tail:*)",
     ],
     "deny": [],
     "ask": [],
@@ -603,6 +604,14 @@ def test_a_needless_bypass_of_a_local_read_is_denied(tmp_path):
     assert "without dangerouslyDisableSandbox" in decided["permissionDecisionReason"]
     # The same read without the flag is untouched.
     assert pre_tool_use(payload("git log -1 | cat"), denv(sandboxed_home(tmp_path / "b"))) is None
+
+
+def test_a_needless_bypass_of_a_backgrounded_wait_is_denied(tmp_path):
+    tool_input = {"command": "tail -f build.log", "dangerouslyDisableSandbox": True}
+    stdin = json.dumps({"tool_input": {**tool_input, "run_in_background": True}})
+    decided = json.loads(pre_tool_use(stdin, denv(sandboxed_home(tmp_path))))["hookSpecificOutput"]
+    assert decided["permissionDecision"] == "deny"
+    assert "without dangerouslyDisableSandbox" in decided["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(

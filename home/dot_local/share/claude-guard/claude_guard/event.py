@@ -10,7 +10,14 @@ Typical usage example:
   event = parse(stdin_text)
   if event is None or event.bash is None:
       return None
-  decision = hook.decide(event.bash.command, event.cwd, env, event.agent_id)
+  decision = hook.decide(
+      event.bash.command,
+      event.cwd,
+      env,
+      event.agent_id,
+      event.agent_type,
+      event.bash.run_in_background,
+  )
 """
 
 import json

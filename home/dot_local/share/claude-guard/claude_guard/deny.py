@@ -5187,9 +5187,10 @@ def _pipes_name_to_feed(command: str, names: list[str]) -> bool:
 
 def _wrapper_expands(argv: list[str]) -> bool:
     """Whether an executor or runner in the chain `argv` holds an expansion among its own
-    words, before the command it runs: the `$root` of `chroot "$root" cat x`."""
+    words, before the command it runs: the `$root` of `chroot "$root" cat x`. An `env`
+    assignment sets a variable and moves no directory, so it does not count."""
     for tail in _command_tails(argv):
-        own = argv[1 : len(argv) - len(tail)]
+        own = [w for w in argv[1 : len(argv) - len(tail)] if not _ASSIGNMENT.match(w)]
         if any("$" in w or "`" in w for w in own) or (tail and _wrapper_expands(tail)):
             return True
     return False

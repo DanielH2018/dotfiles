@@ -77,6 +77,10 @@ def test_a_directory_the_command_names_is_listed(command: str, tmp_path: Path):
         'env -C "$d" cat Foo.SECRET',
         "find . -iname Foo.SECRET -print0 | xargs -0 cat",
         "fd -i Foo.SECRET -x cat",
+        "git ls-files | grep -i Foo.SECRET | xargs cat",
+        "rg --files | rg -i Foo.SECRET | xargs cat",
+        'chroot "$root" cat Foo.SECRET',
+        'systemd-run --working-directory "$d" cat Foo.SECRET',
     ],
 )
 def test_a_directory_the_guard_cannot_list_asks(command: str, tmp_path: Path):
@@ -259,16 +263,6 @@ def test_a_name_that_feeds_no_xargs_leaves_the_directory_known(command: str):
     assert not d.secret_name_scope(command, "/w", HOME).unresolved
 
 
-def test_a_piped_match_in_a_subdirectory_asks(tmp_path: Path):
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "foo.secret").write_text("")
-    for command in (
-        "git ls-files | grep -i Foo.SECRET | xargs cat",
-        "rg --files | rg -i Foo.SECRET | xargs cat",
-    ):
-        assert d.deny(command, str(tmp_path), {"HOME": HOME}).rule == "secret-name-unchecked"
-
-
 EXPANDING_WRAPPERS = [
     'chroot "$root"',
     "chroot $root",
@@ -295,6 +289,7 @@ def test_a_name_under_a_wrapper_with_an_expansion_leaves_the_directory_unknown()
         'grep -n Kind.SECRET "$f"',
         'cat Kind.SECRET "$f"',
         'chroot /x cat Kind.SECRET "$f"',
+        'env FOO="$x" cat Kind.SECRET',
         'nice -n 5 grep Kind.SECRET "$f"',
         'chroot "$root" ls; grep -n Kind.SECRET f.py',
         "git commit -m 'chroot \"$root\" cat Kind.SECRET'",

@@ -22,6 +22,7 @@ agreement record both shadows produced is in the spec's Rollout table, rows 2 an
 import json
 import os
 from collections.abc import Mapping
+from functools import partial
 
 from claude_guard import (
     apply_guard,
@@ -276,7 +277,9 @@ def bypass_verdict(event: PreToolUseEvent, env: Mapping[str, str]) -> Verdict | 
     """claude_guard.bypass's deny for a needless sandbox bypass, or None. Never raises."""
     if event.bash is None:
         return None
-    return bypass.verdict(event.bash, event.cwd, env, decide)
+    return bypass.verdict(
+        event.bash, event.cwd, env, partial(decide, background=event.bash.run_in_background)
+    )
 
 
 def escape_verdict(command: str, cwd: str | None) -> Verdict | None:
