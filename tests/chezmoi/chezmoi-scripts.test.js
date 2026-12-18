@@ -403,34 +403,10 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
 }
 
 // 2e. os-unix/run_before_install-fnm.sh.tmpl --------------------------------------------------
-// fnm is already on PATH, so the download step is skipped. FNM_DIR holds the old default,
-// v24.0.0, with npm globals and a corepack pnpm shim, and an installed v26.0.0 with only npm.
-// The fnm stub logs its argv, exits FNM_EXIT, and on `install` points lts-latest at FNM_NEW when
-// set, the way a new LTS release moves it. The default links to lts-latest, as
-// `fnm default lts-latest` leaves it. ldconfig's stubbed cache decides whether libatomic.so.1
-// is installed.
+// fnm is already on PATH, so the download step is skipped. The fnm stub logs its argv and exits
+// FNM_EXIT, and ldconfig's stubbed cache decides whether libatomic.so.1 is installed.
 {
   const FNM_SRC = path.join(SCRIPTS_DIR, 'os-unix', 'run_before_install-fnm.sh.tmpl');
-
-  const FNM_STUB = [
-    '#!/bin/sh',
-    'echo "fnm $*" >> "$STUB_LOG"',
-    '[ "${FNM_EXIT:-0}" = 0 ] || exit "$FNM_EXIT"',
-    'if [ "$1" = install ] && [ -n "${FNM_NEW:-}" ]; then',
-    '  ln -sfn "$FNM_DIR/node-versions/$FNM_NEW/installation" "$FNM_DIR/aliases/lts-latest"',
-    'fi',
-    '',
-  ].join('\n');
-
-  function installNode(fnmHome, version, globals) {
-    const inst = path.join(fnmHome, 'node-versions', version, 'installation');
-    fs.mkdirSync(path.join(inst, 'bin'), { recursive: true });
-    for (const [name, ver] of Object.entries(globals)) {
-      fs.mkdirSync(path.join(inst, 'lib', 'node_modules', name), { recursive: true });
-      fs.writeFileSync(path.join(inst, 'lib', 'node_modules', name, 'package.json'), `{"version": "${ver}"}\n`);
-    }
-    return inst;
-  }
 
   function fnmSandbox({ libatomic = true, defaultNode = true } = {}) {
     const dir = tmpdir('install-fnm-');
@@ -438,29 +414,16 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     fs.writeFileSync(logFile, '');
     fs.writeFileSync(path.join(dir, 'sudo'), SUDO_STUB, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'uname'), '#!/bin/sh\necho Linux\n', { mode: 0o755 });
-    fs.writeFileSync(path.join(dir, 'fnm'), FNM_STUB, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'fnm'), '#!/bin/sh\necho "fnm $*" >> "$STUB_LOG"\nexit "${FNM_EXIT:-0}"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'apt-get'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const cache = libatomic ? '\tlibatomic.so.1 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libatomic.so.1\n' : '';
     fs.writeFileSync(path.join(dir, 'ldconfig'), `#!/bin/sh\nprintf '1 libs found in cache\\n${cache}'\n`, { mode: 0o755 });
-    for (const b of ['grep', 'sh', 'ln', 'readlink', 'sed']) fs.symlinkSync(realBin(b), path.join(dir, b));
-
-    const fnmHome = path.join(dir, 'fnm-home');
-    const old = installNode(fnmHome, 'v24.0.0', {
-      npm: '10.0.0', corepack: '0.1.0', oxlint: '1.0.0', '@vtsls/language-server': '2.0.0',
-    });
-    fs.symlinkSync('../lib/node_modules/corepack/dist/pnpm.js', path.join(old, 'bin', 'pnpm'));
-    const fresh = installNode(fnmHome, 'v26.0.0', { npm: '11.0.0' });
-    fs.writeFileSync(path.join(fresh, 'bin', 'node'), '#!/bin/sh\nsed -n \'s/.*"version": "\\(.*\\)".*/\\1/p\' "$3"\n', { mode: 0o755 });
-    for (const tool of ['npm', 'corepack']) {
-      fs.writeFileSync(path.join(fresh, 'bin', tool), `#!/bin/sh\necho "${tool} $*" >> "$STUB_LOG"\nexit "\${NPM_EXIT:-0}"\n`, { mode: 0o755 });
-    }
-    fs.mkdirSync(path.join(fnmHome, 'aliases'));
-    fs.symlinkSync(old, path.join(fnmHome, 'aliases', 'lts-latest'));
-    if (defaultNode) fs.symlinkSync(path.join(fnmHome, 'aliases', 'lts-latest'), path.join(fnmHome, 'aliases', 'default'));
-
+    for (const b of ['grep', 'sh']) fs.symlinkSync(realBin(b), path.join(dir, b));
+    fs.mkdirSync(path.join(dir, 'fnm-home', 'aliases'), { recursive: true });
+    if (defaultNode) fs.mkdirSync(path.join(dir, 'fnm-home', 'aliases', 'default'));
     const scriptFile = path.join(dir, 'rendered.sh');
     fs.writeFileSync(scriptFile, renderFile(FNM_SRC));
-    const env = { PATH: dir, HOME: dir, FNM_DIR: fnmHome, STUB_LOG: logFile };
+    const env = { PATH: dir, HOME: dir, FNM_DIR: path.join(dir, 'fnm-home'), STUB_LOG: logFile };
     return { scriptFile, env, logFile };
   }
 
@@ -481,35 +444,13 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
   });
 
   // The script runs on every apply, so a host whose default is an older LTS is moved to the newest.
-  test('install-fnm.sh.tmpl: a newer LTS -> copies the old globals at their versions, then moves the default', { skip }, () => {
+  test('install-fnm.sh.tmpl: a default node already set -> re-points it at the newest LTS', { skip }, () => {
     const { scriptFile, env, logFile } = fnmSandbox();
-    env.FNM_NEW = 'v26.0.0';
-    const { status, stderr } = runSh(scriptFile, env);
-    const lines = readLog(logFile).split('\n').filter(Boolean);
-    assert.strictEqual(status, 0, stderr);
-    assert.strictEqual(lines[0], 'fnm install --lts');
-    assert.deepStrictEqual(lines[1].split(' ').sort(),
-      ['-g', '@vtsls/language-server@2.0.0', 'corepack@0.1.0', 'install', 'npm', 'oxlint@1.0.0']);
-    assert.deepStrictEqual(lines.slice(2), ['corepack enable pnpm', 'fnm default lts-latest']);
-  });
-
-  test('install-fnm.sh.tmpl: already on the newest LTS -> copies nothing, keeps the default', { skip }, () => {
-    const { scriptFile, env, logFile } = fnmSandbox();
-    const { status, stderr } = runSh(scriptFile, env);
-    assert.strictEqual(status, 0, stderr);
-    assert.strictEqual(readLog(logFile), 'fnm install --lts\nfnm default lts-latest\n');
-  });
-
-  test('install-fnm.sh.tmpl: copying the globals fails -> the default goes back to the old version', { skip }, () => {
-    const { scriptFile, env, logFile } = fnmSandbox();
-    env.FNM_NEW = 'v26.0.0';
-    env.NPM_EXIT = '1';
-    const { status, stderr } = runSh(scriptFile, env);
+    const { status } = runSh(scriptFile, env);
     const log = readLog(logFile);
-    assert.strictEqual(status, 0, stderr);
-    assert.match(stderr, /keeping v24\.0\.0 as the default/);
-    assert.match(log, /^fnm default v24\.0\.0$/m, log);
-    assert.doesNotMatch(log, /lts-latest/, log);
+    assert.strictEqual(status, 0, log);
+    const install = log.indexOf('fnm install --lts\n');
+    assert.ok(install >= 0 && install < log.indexOf('fnm default lts-latest\n'), log);
   });
 
   test('install-fnm.sh.tmpl: fnm fails with a default set -> keeps it, the apply goes on', { skip }, () => {

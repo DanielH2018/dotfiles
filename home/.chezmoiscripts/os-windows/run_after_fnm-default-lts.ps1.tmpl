@@ -8,48 +8,13 @@
 # `fnm install --lts` downloads a release only when it is new, and either way moves the
 # lts-latest alias to it; `fnm default lts-latest` then moves the default. A failure (offline)
 # keeps the current default and does not stop the apply.
-#
-# npm keeps global packages per Node version, so before the default moves, each global of the
-# old default is installed into the new release at the version it had. When that fails, the
-# default stays on the old version and the next apply tries again. Shims that corepack enabled
-# (pnpm, yarn) are not carried here, unlike on Unix.
 {{ includeTemplate "refresh-path.ps1" . }}
 $fnm = Get-Command fnm -ErrorAction SilentlyContinue
 if (-not $fnm) {
     Write-Warning "fnm not on PATH - re-run 'chezmoi apply' once install-cli-tools has installed it."
     exit 0
 }
-
-function Get-NodeVersion([string]$Using) {
-    $v = & $fnm.Source exec "--using=$Using" node -p process.version 2>$null
-    if ($LASTEXITCODE -eq 0) { "$v".Trim() }
-}
-
-function Get-NpmGlobals([string]$Using) {
-    $json = & $fnm.Source exec "--using=$Using" npm ls -g --depth=0 --json 2>$null | Out-String | ConvertFrom-Json
-    if ($json.dependencies) { $json.dependencies.PSObject.Properties } else { @() }
-}
-
-$old = Get-NodeVersion 'default'
 & $fnm.Source install --lts
-if ($LASTEXITCODE -ne 0) {
-    Write-Warning "fnm could not install the newest LTS Node (keeping the current default)."
-    exit 0
-}
-$new = Get-NodeVersion 'lts-latest'
-if ($old -and $new -and $old -ne $new) {
-    $have = @(Get-NpmGlobals $new | ForEach-Object { $_.Name })
-    $pkgs = @(Get-NpmGlobals $old | Where-Object { $have -notcontains $_.Name } | ForEach-Object { "$($_.Name)@$($_.Value.version)" })
-    if ($pkgs.Count -gt 0) {
-        Write-Host "[install] copying npm globals to Node $new : $($pkgs -join ' ')"
-        & $fnm.Source exec "--using=$new" npm install -g @pkgs
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "could not copy npm globals to Node $new (keeping $old as the default)."
-            & $fnm.Source default $old
-            exit 0
-        }
-    }
-}
-& $fnm.Source default lts-latest
+if ($LASTEXITCODE -eq 0) { & $fnm.Source default lts-latest }
 if ($LASTEXITCODE -ne 0) { Write-Warning "fnm could not move the default Node to the newest LTS (keeping the current default)." }
 {{ end -}}

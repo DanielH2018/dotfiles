@@ -51,57 +51,14 @@ fi
 #    needs ^24.22.3 || ^26.13.1), so a default left on the install-day LTS breaks them.
 #    Offline, the step fails: a host that has a default keeps it and the apply goes on, and
 #    a host with no node at all stops here, because the settings.json merge needs node.
-#
-#    npm keeps global packages inside each version's directory, so a move to any other version
-#    leaves the old default's globals (language servers, playwright-mcp, oxlint) behind.
-#    carry_npm_globals installs each one, at the version it had, into the new release before
-#    the default moves. When that fails, the default goes back to the old version and the
-#    next apply tries again. `fnm default lts-latest` links the default to the lts-latest
-#    alias, which `fnm install --lts` has already moved, so the old version is read first.
-node_dir() { [ -e "$FNM_DIR/aliases/$1" ] && (cd -P "$FNM_DIR/aliases/$1" && pwd); }
-
-# $1 = the old installation dir, $2 = the new one. Package-manager shims that corepack
-# enabled (pnpm, yarn) are re-enabled too, since Node 25 stopped bundling corepack.
-carry_npm_globals() {
-  pkgs=""
-  for dir in "$1"/lib/node_modules/* "$1"/lib/node_modules/@*/*; do
-    [ -f "$dir/package.json" ] || continue
-    name="${dir#"$1"/lib/node_modules/}"
-    [ -e "$2/lib/node_modules/$name" ] && continue
-    pkgs="$pkgs $name@$("$2/bin/node" -p 'require(process.argv[1]).version' "$dir/package.json")" || return 1
-  done
-  shims=""
-  for link in "$1"/bin/*; do
-    case "$(readlink "$link" 2>/dev/null)" in */corepack/dist/*) ;; *) continue ;; esac
-    [ -e "$2/bin/${link##*/}" ] && continue
-    case "${link##*/}" in pnp*) shims="$shims pnpm" ;; yarn*) shims="$shims yarn" ;; esac
-  done
-  [ -z "$pkgs" ] && [ -z "$shims" ] && return 0
-  echo "install-fnm: copying npm globals to the new default node:$pkgs$shims" >&2
-  # shellcheck disable=SC2086 # one word per package
-  if [ -n "$pkgs" ]; then PATH="$2/bin:$PATH" npm install -g $pkgs || return 1; fi
-  # shellcheck disable=SC2086
-  if [ -n "$shims" ]; then PATH="$2/bin:$PATH" corepack enable $shims || return 1; fi
-}
-
 FNM="$(command -v fnm 2>/dev/null || echo "$BIN_DIR/fnm")"
 if [ -x "$FNM" ]; then
-  old="$(node_dir default || true)"
-  if ! "$FNM" install --lts; then
-    if [ -n "$old" ]; then
-      echo "install-fnm: could not install the newest LTS node; keeping the current default" >&2
+  if ! { "$FNM" install --lts && "$FNM" default lts-latest; }; then
+    if [ -e "$FNM_DIR/aliases/default" ]; then
+      echo "install-fnm: could not move fnm's default node to the newest LTS; keeping the current default" >&2
     else
       echo "install-fnm: fnm could not install a default node" >&2
       exit 1
-    fi
-  else
-    new="$(node_dir lts-latest)"
-    if [ -n "$old" ] && [ "$old" != "$new" ] && ! carry_npm_globals "$old" "$new"; then
-      old_version="${old%/installation}"
-      echo "install-fnm: could not copy npm globals to the newest LTS node; keeping ${old_version##*/} as the default" >&2
-      "$FNM" default "${old_version##*/}"
-    else
-      "$FNM" default lts-latest
     fi
   fi
 fi
