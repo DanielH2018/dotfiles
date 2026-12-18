@@ -279,3 +279,43 @@ test('a name that only appears in a head or a default binds nothing', () => {
   const fallback = "function host(t, dir = srcPath('home')) { fs.rmSync(dir); }";
   assert.deepStrictEqual(findEscapes(fallback).map((e) => e.line), [1]);
 });
+
+test('a declaration without a semicolon binds its name and ends at the line break', () => {
+  assert.deepStrictEqual(findEscapes("const dir = srcPath('x')\nfs.rmSync(dir)\n").map((e) => e.line), [2]);
+  const good = "const dir = scratch()\nconst SOURCE = srcPath('x');\nfs.rmSync(dir);";
+  assert.deepStrictEqual(findEscapes(good), []);
+});
+
+test('an expression wrapped at an operator stays one expression', () => {
+  // Every operator, at the end of the first line or the start of the second, with and
+  // without a closing semicolon, in the three places a cut at the line break goes wrong.
+  const OPS = ['&&', '||', '??', '+', '-', '*', '%', '<', '>', '===', '!==', '|', '&', '^', '.', '?:'];
+  const wrap = (op, a, b, leading) => {
+    if (op === '?:') return leading ? `${a}\n  ? ${b}\n  : null` : `${a} ?\n  ${b} :\n  null`;
+    return leading ? `${a}\n  ${op} ${b}` : `${a} ${op}\n  ${b}`;
+  };
+  for (const op of OPS) {
+    for (const leading of [true, false]) {
+      for (const semi of [';', '']) {
+        const write = (ctx, text, expected) => assert.deepStrictEqual(
+          findEscapes(text).map((e) => e.line), expected, `${ctx}, ${op}, leading=${leading}, semi=${semi}\n${text}`);
+        const decl = `const dir = ${wrap(op, 'ok', "srcPath('x')", leading)}${semi}\nfs.rmSync(dir)${semi}`;
+        write('declaration', decl, [decl.split('\n').length]);
+        const body = wrap(op, 'ok', 'fs.rmSync(dir)', leading);
+        write('parameter default', `const f = (dir = srcPath('x')) => ${body}${semi}`, [2]);
+        write('shadowing parameter', `const dir = srcPath('x');\nconst f = (dir) => ${body}${semi}`, []);
+      }
+    }
+  }
+});
+
+test('a line break that no operator carries ends an arrow body', () => {
+  const forms = {
+    'plain line': 'ok\nfs.rmSync(dir);',
+    'postfix increment': 'i++\nfs.rmSync(dir);',
+    'prefix increment on the next line': 'ok\n++i; fs.rmSync(dir);',
+  };
+  for (const [form, body] of Object.entries(forms)) {
+    assert.deepStrictEqual(findEscapes(`const f = (dir = srcPath('x')) => ${body}`), [], form);
+  }
+});

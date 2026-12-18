@@ -231,15 +231,32 @@ const skipSpace = (code, i) => {
   return i;
 };
 
-// Where an expression-bodied arrow ends: the first unmatched closing bracket, or `,` `;` or
-// newline outside brackets. Ending early only widens the outer scope, which cannot hide a write.
+// An operator that ends a line or starts the next one joins the two lines into one
+// expression. `/` is absent because a blanked regex literal keeps its closing slash.
+const ENDS_IN_OPERATOR = /(?:[?:.&|*%<>=^!~]|(?<![+-])[+-])$/;
+const STARTS_WITH_OPERATOR = /^(?:[?:.&|*%<>=^]|[+-](?![+-])|!=)/;
+
+function continuesPast(code, newline) {
+  let last = newline - 1;
+  while (last >= 0 && /\s/.test(code[last])) last -= 1;
+  const next = skipSpace(code, newline);
+  return ENDS_IN_OPERATOR.test(code.slice(Math.max(0, last - 1), last + 1))
+    || STARTS_WITH_OPERATOR.test(code.slice(next, next + 2));
+}
+
+// Where an expression that starts at `i` ends: the first unmatched closing bracket, or `,`
+// `;` or a newline outside brackets that no operator carries over. Ending too early loses a
+// parameter's binding for the lines after the cut, so a newline inside a wrapped ternary or
+// `&&` chain must not end it.
 function expressionEnd(code, i) {
   let depth = 0;
   for (; i < code.length; i += 1) {
     const c = code[i];
     if ('([{'.includes(c)) depth += 1;
     else if (')]}'.includes(c)) { if (depth === 0) return i; depth -= 1; }
-    else if (',;\n'.includes(c) && depth === 0) return i;
+    else if (depth > 0) continue;
+    else if (c === ',' || c === ';') return i;
+    else if (c === '\n' && !continuesPast(code, i)) return i;
   }
   return i;
 }
@@ -328,11 +345,11 @@ function scopedNames(code) {
   const { inner, parent, params } = scopes(code);
   const declared = new Set();
   const decls = [];
-  const decl = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([\s\S]{0,400}?);/g;
-  for (let m = decl.exec(code); m; m = decl.exec(code)) {
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*/g)) {
     const key = `${inner[m.index]}:${m[1]}`;
+    const at = m.index + m[0].length;
     declared.add(key);
-    decls.push({ key, expr: m[2], at: m.index + m[0].length - m[2].length - 1 });
+    decls.push({ key, expr: code.slice(at, expressionEnd(code, at)), at });
   }
   for (const p of params) {
     for (const { name, fallback } of p.heads.flatMap(paramBindings)) {
@@ -362,8 +379,7 @@ function rootOf(expr, at, bound, resolve) {
 }
 
 // Bindings that hold one of the roots, to a fixpoint so `REPO` -> `SOURCE` -> `LIB` all
-// carry the taint. Bounded at 400 characters past the `=` so a declaration missing its
-// semicolon cannot swallow the rest of the file.
+// carry the taint.
 function boundNames(code) {
   const { decls, resolve } = scopedNames(code);
   const bound = new Map();
