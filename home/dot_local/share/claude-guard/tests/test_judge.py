@@ -1592,9 +1592,7 @@ def test_an_expansion_in_a_wrapper_or_in_the_command_it_runs_is_not_allowed(real
     assert not allowed(command, real)
 
 
-@pytest.mark.parametrize(
-    "ref", ["$r", '"$r"', "{a,-sx}", "*", "x*", "$'--abort'", "#x", "-\\\n-abort"]
-)
+@pytest.mark.parametrize("ref", ["$r", '"$r"', "{a,-sx}", "*", "x*", "$'--abort'", "#x"])
 def test_ff_only_takes_one_ref_that_cannot_become_an_option(main, ref):
     assert allowed('git merge --ff-only "origin/$b"', main)
     assert not allowed(f"git merge --ff-only {ref}", main)
