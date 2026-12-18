@@ -964,8 +964,8 @@ class Scanner:
         if not self.gitleaks or not os.access(self.gitleaks, os.X_OK):
             _err(
                 f"{PROG}: no gitleaks binary (searched $GITLEAKS_BIN, PATH, "
-                f"{self.home}/.local/bin, the scanner's own directory, and the prek cache) "
-                "— did not scan"
+                f"{self.home}/.local/bin, the scanner's own directory, "
+                "and the prek cache) — did not scan"
             )
             self.mark_unavailable("no gitleaks binary")
             return 3
