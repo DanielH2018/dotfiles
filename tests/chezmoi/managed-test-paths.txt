@@ -39,6 +39,7 @@
 .local/share/claude-guard/tests/test_deny.py
 .local/share/claude-guard/tests/test_deny_normalization.py
 .local/share/claude-guard/tests/test_event.py
+.local/share/claude-guard/tests/test_expansion_options.py
 .local/share/claude-guard/tests/test_footguns.py
 .local/share/claude-guard/tests/test_git_branch.py
 .local/share/claude-guard/tests/test_git_conventions.py
@@ -68,6 +69,7 @@
 .local/share/claude-guard/tests/test_vectors.py
 .local/share/claude-guard/tests/test_waits.py
 .local/share/claude-guard/tests/test_win32_paths.py
+.local/share/claude-guard/tests/test_words.py
 .local/share/claude-guard/tests/test_worktree_escape.py
 .local/share/claude-guard/tests/test_worktree_scratch.py
 .local/share/claude-guard/tests/test_wrapped.py
