@@ -143,11 +143,11 @@ test('every Claude user timer reports its verdict after each run', () => {
 // The homelab hosts' journald stores nothing below notice, and a unit's stdout and the verdict's
 // status=down line are unprefixed, so they log at the unit's SyslogLevel.
 test('every user service that writes a verdict logs its output at notice, where journald stores it', () => {
-  const dir = srcPath('dot_config', 'systemd', 'user');
-  const units = fs.readdirSync(dir).filter((f) => f.endsWith('.service')
-    && /^ExecStopPost=.*unit-verdict/m.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  const unitDir = srcPath('dot_config', 'systemd', 'user');
+  const units = fs.readdirSync(unitDir).filter((f) => f.endsWith('.service')
+    && /^ExecStopPost=.*unit-verdict/m.test(fs.readFileSync(path.join(unitDir, f), 'utf8')));
   assert.ok(units.length > 0, 'no unit calls unit-verdict');
   for (const unit of units) {
-    assert.match(fs.readFileSync(path.join(dir, unit), 'utf8'), /^SyslogLevel=notice$/m, unit);
+    assert.match(fs.readFileSync(path.join(unitDir, unit), 'utf8'), /^SyslogLevel=notice$/m, unit);
   }
 });
