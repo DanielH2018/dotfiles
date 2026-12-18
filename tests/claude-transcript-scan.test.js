@@ -434,6 +434,17 @@ test('a credential in a Loki slice is flagged, keyed to the loki store', { skip 
     'the fingerprint names the store, so accepting a transcript finding cannot suppress it');
 });
 
+test('a quote-framed credential in a JSON-encoded tool_input is flagged', { skip }, () => {
+  const sb = sandbox();
+  fs.copyFileSync(SHIPPED_LOKI, sb.glLokiConfig);
+  const env = stubOtelq(sb, lokiPayload({
+    tool_input: JSON.stringify({ command: `curl -H "Authorization: token ${derive('curl-auth-header', 32)}" https://api.example.com` }),
+  }));
+  const r = run(['--loki', '--since', '1'], sb, env);
+  assert.strictEqual(r.status, 1, `expected exit 1, got ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /curl-auth-header/);
+});
+
 test('a clean Loki slice raises nothing', { skip }, () => {
   const sb = sandbox();
   const env = stubOtelq(sb, lokiPayload({ prompt: 'deploy the monitor-bridge role please' }));
@@ -814,7 +825,7 @@ test('a finding reached twice in one run is counted once', { skip }, () => {
   // so the run must dedupe or the overlap would inflate every count.
   const sb = sandbox();
   const dup = lokiPayload(
-    { tool_parameters: `{"full_command":"curl -H \\"Authorization: token ${syntheticPat()}\\""}` },
+    { tool_parameters: `{"full_command":"GITHUB_TOKEN=${syntheticPat()} gh pr list"}` },
   );
   // The stub answers EVERY slice with the same payload, so a 3h scan sees it three times.
   const env = stubOtelq(sb, dup);
@@ -831,7 +842,7 @@ test('two DIFFERENT findings in one run are both kept', { skip }, () => {
   // into one and hide a real leak, which is worse than the double-count it fixes.
   const sb = sandbox();
   const env = stubOtelq(sb, lokiPayload(
-    { tool_parameters: `{"full_command":"curl -H \\"Authorization: token ${syntheticPat()}\\""}` },
+    { tool_parameters: `{"full_command":"GITHUB_TOKEN=${syntheticPat()} gh pr list"}` },
     { prompt: `a second, different one: ${syntheticPat('pat two')}` },
   ));
   const r = run(['--loki', '--since', '1'], sb, env);
@@ -997,6 +1008,19 @@ test('--accept-baseline alone names every row and fingerprint and accepts nothin
   assert.match(r.stdout, /--accept-baseline --through 2026-12-03T04:00:00Z/);
   assert.strictEqual(fs.existsSync(sb.baseline), false, 'nothing is baselined');
   assert.strictEqual(fs.readFileSync(sb.pending, 'utf8'), before, 'the marker is untouched');
+});
+
+test('the listing marks a fingerprint whose transcript was deleted', { skip: PYTHON ? false : skip }, () => {
+  const sb = sandbox();
+  markTwoRuns(sb);
+  fs.appendFileSync(sb.pending, `2026-12-04T04:00:00Z\t1\t${sb.log}\tgeneric-api-key:loki:cccccccccccccccc\n`);
+  fs.writeFileSync(path.join(sb.projects, 'new.jsonl'), CLEAN);
+  const r = run(['--accept-baseline'], sb);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /^ {4}private-key:old\.jsonl:a{16} {2}transcript deleted$/m);
+  assert.match(r.stdout, /^ {4}github-pat:new\.jsonl:b{16}$/m);
+  assert.match(r.stdout, /^ {4}generic-api-key:loki:c{16}$/m);
+  assert.match(r.stdout, /^1 finding\(s\) name a transcript no longer under /m);
 });
 
 test('--through accepts the rows up to its stamp and leaves a later row armed', { skip: PYTHON ? false : skip }, () => {
@@ -1188,6 +1212,47 @@ for n in range(1, 41):
     if m.drop_reason("github-pat", value, always) != want:
         bad.append(("committed floor", n))
 print(bad)
+`], { encoding: 'utf8' });
+  assert.strictEqual(out.trim(), '[]');
+});
+
+test('_loki_text reads every string leaf of a JSON tool field and leaves other text alone', { skip: PYTHON ? false : 'python3 unavailable' }, () => {
+  const out = execFileSync(PYTHON, ['-c', `
+import importlib.util, json, random
+from importlib.machinery import SourceFileLoader
+loader = SourceFileLoader("scan", ${JSON.stringify(SCANNER)})
+spec = importlib.util.spec_from_loader("scan", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+rng = random.Random(1600)
+CHARS = "abcXYZ019 -_=:'\\"\\\\/\\n\\t{}[],é✓"
+def word():
+    return "".join(rng.choice(CHARS) for _ in range(rng.randrange(0, 30)))
+def slice_of(stream):
+    return {"data": {"result": [{"stream": stream}]}}
+bad = []
+for _ in range(500):
+    leaves = [word() for _ in range(rng.randrange(1, 4))]
+    doc = {f"k{i}": v for i, v in enumerate(leaves)} if rng.random() < 0.5 else leaves
+    for field in ("tool_input", "tool_parameters"):
+        got = m._loki_text(slice_of({field: json.dumps(doc)}))
+        if got != "\\n".join(leaves):
+            bad.append((field, doc, got))
+    plain = word()
+    try:
+        json.loads(plain)
+        is_json = True
+    except ValueError:
+        is_json = False
+    if not is_json and m._loki_text(slice_of({"tool_input": plain})) != plain:
+        bad.append(("plain", plain))
+    as_prompt = json.dumps(doc)
+    if m._loki_text(slice_of({"prompt": as_prompt})) != as_prompt:
+        bad.append(("prompt", as_prompt))
+for scalar in ('"a string"', "12345", "true", "null"):
+    if m._loki_text(slice_of({"tool_input": scalar})) != scalar:
+        bad.append(("scalar", scalar))
+print(bad[:5])
 `], { encoding: 'utf8' });
   assert.strictEqual(out.trim(), '[]');
 });

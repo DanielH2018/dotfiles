@@ -82,6 +82,9 @@ the two weeks before (dotfiles #1505). And a SessionEnd scan can append a row be
 alert and the accept. So --accept-baseline alone lists every finding row with its date and
 fingerprints, accepts nothing, and prints the command that accepts what it listed.
 --through TS accepts the finding rows stamped TS or earlier, and leaves any later row armed.
+The listing marks a fingerprint `transcript deleted` when no transcript of that name is left
+under the transcript root. Claude Code deletes a transcript cleanupPeriodDays (14) after its
+last write, and a marker row has no such limit.
 
 WHY A NARROWED RULESET. The baseline clears the historical backlog; it does not stop the
 drip. Live sessions kept producing fresh `generic-api-key` matches — 4 in the two minutes
@@ -310,13 +313,33 @@ def _iterate(value):
     raise _JqError
 
 
+def _decoded(text):
+    """`text`'s string leaves joined by newlines when it is a JSON object or array.
+
+    Any other text comes back unchanged. Loki stores tool_input as JSON, so a quote in
+    a command arrives as `\\"`, and a rule framed on the quote cannot match it there.
+    """
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        return text
+    if not isinstance(value, (dict, list)):
+        return text
+    return _strings_text(value)
+
+
 def _loki_text(value):
-    """The Loki extraction: three named fields per stream, nulls dropped, joined."""
+    """The Loki extraction: three named fields per stream, nulls dropped, joined.
+
+    tool_input and tool_parameters are read through _decoded; prompt is plain text.
+    """
     parts = []
     for item in _iterate(_index(_index(value, "data"), "result")):
         stream = _index(item, "stream")
         for field in ("tool_input", "tool_parameters", "prompt"):
             got = _index(stream, field)
+            if isinstance(got, str) and field != "prompt":
+                got = _decoded(got)
             if got is not None:
                 parts.append(got)
     rendered = []
@@ -452,6 +475,15 @@ def _is_agent_user(home):
     except (ImportError, OSError, ValueError):
         return False
     return data.get("agent") is True
+
+
+def _transcript_gone(fp, present):
+    """True when fingerprint `fp` names a transcript file name missing from `present`.
+
+    A fingerprint is `<rule>:<source>:<digest>`. A `loki` source is never a transcript.
+    """
+    source = fp.split(":", 1)[-1].rpartition(":")[0]
+    return bool(source) and source != "loki" and source not in present
 
 
 class Scanner:
@@ -1014,7 +1046,8 @@ class Scanner:
         #
         #  * The extraction is NARROW -- three named fields, not every string leaf. A
         #    Loki payload is mostly trace_id/span_id/session_id/user_id: high-entropy
-        #    hex, which is exactly what generic-api-key matches on.
+        #    hex, which is exactly what generic-api-key matches on. Inside tool_input
+        #    and tool_parameters, which hold JSON, every decoded string leaf is read.
         #  * The ruleset is therefore the FULL default set, never the transcript one.
         #    generic-api-key is disabled for the daily transcript run because it
         #    produced 45 false positives there, and it is the only rule that catches an
@@ -1195,11 +1228,24 @@ class Scanner:
             )
             return 0
         if not self.through:
+            present = {os.path.basename(f) for f in _find_jsonl(self.projects, None)}
+            gone = 0
             _out(f"{PROG}: the pending marker holds {len(findings)} finding row(s):")
             for _, ts, held in findings:
                 _out(f"  {ts}  {len(held)} finding(s)")
                 for fp in held:
-                    _out(f"    {fp}")
+                    if _transcript_gone(fp, present):
+                        gone += 1
+                        _out(f"    {fp}  transcript deleted")
+                    else:
+                        _out(f"    {fp}")
+            if gone:
+                _out(
+                    f"{gone} finding(s) name a transcript no longer under "
+                    f"{self.projects}. Claude Code deletes a transcript once "
+                    "cleanupPeriodDays pass after its last write. Attribute those "
+                    f"from the match in {self.log}."
+                )
             _out(
                 f"Nothing was accepted. Triage them in {self.log}, then run:\n"
                 f"  {PROG} --accept-baseline --through {findings[-1][1]}"
