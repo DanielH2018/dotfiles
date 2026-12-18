@@ -12,9 +12,10 @@
 # different linters in the two places.
 #
 # run_after_: this runs on every apply, not only when the pin changes. npm keeps global packages
-# per Node version, and os-unix/run_before_install-fnm.sh.tmpl moves fnm's default to each new
-# LTS release, so after a move the default node has no oxlint. The version check below makes
-# the converged case cost one `oxlint --version`.
+# per Node version. os-unix/run_before_install-fnm.sh.tmpl copies them when it moves fnm's
+# default, but a default moved by hand (`fnm default <version>`) arrives with no oxlint, which
+# is how daniel-box lost it on 2026-12-18. The version check below makes the converged case cost
+# one `oxlint --version`.
 #
 # chezmoi runs this non-interactively; ~/.local/bin (where fnm lives) is only added to PATH
 # by the interactive shell rc, so prepend it here before probing for fnm.
