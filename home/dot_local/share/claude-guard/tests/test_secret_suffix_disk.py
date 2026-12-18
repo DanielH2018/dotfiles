@@ -296,6 +296,10 @@ STDIN_FEEDS = [
     'while read f; do cat "$f"; done < {}',
     'while IFS= read -r f; do head "$f"; done < {}',
     "while read a; do while read b; do :; done < x; done < {}",
+    'while :; do read -r f || break; cat "$f"; done < {}',
+    "for x in 1; do xargs cat; done < {}",
+    "{{ xargs cat; }} < {}",
+    'if read f; then cat "$f"; fi < {}',
 ]
 NO_FEED = ["cat {}", "wc -l < {}", "diff {} f", "xargs cat {}", "sort < {}"]
 NO_FEED += ['for f in a; do cat "$f"; done < {}']

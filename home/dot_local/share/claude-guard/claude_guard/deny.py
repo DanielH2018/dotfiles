@@ -5259,33 +5259,23 @@ def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -
     return opened
 
 
-_LOOP_OPENERS = frozenset({"while", "until", "for", "select"})
-_CONDITION_LOOPS = frozenset({"while", "until"})
-_BODY_LEADERS = frozenset({"do", "then", "else", "{", "(", "!"})
-
-
 def _feeds_stdin(pieces: list[list[str]], k: int, mark: str) -> bool:
     """Whether the word `mark` in the segment words `pieces[k]` is a `<` redirect's source
-    that `xargs`, `parallel` or `read` takes on stdin. A `done` passes the redirect to the
-    loop it closes, so `while read f; do …; done < <(…)` reads it in the loop's condition."""
+    that `xargs`, `parallel` or `read` takes on stdin. A redirect on a closing word such as
+    `done`, `fi` or `}` feeds every command of the compound it closes, so `while read f; do
+    …; done < <(…)` and `{ xargs cat; } < <(…)` both read it."""
     words = pieces[k]
     at = words.index(mark) if mark in words else 0
     if at == 0 or words[at - 1] != "<":
         return False
-    if words[0] != "done":
+    if words[0] not in _CLOSERS:
         return _runs_any(_argv(_command_words(words[: at - 1] + words[at + 1 :])), _NAME_FEEDS)
-    depth = 0
-    for earlier in reversed(pieces[:k]):
-        head = next((w for w in earlier if w not in _BODY_LEADERS), "")
-        if head == "done":
-            depth += 1
-        elif head in _LOOP_OPENERS and depth:
-            depth -= 1
-        elif head in _LOOP_OPENERS:
-            return head in _CONDITION_LOOPS and _runs_any(
-                _argv(_command_words(earlier)), _NAME_FEEDS
-            )
-    return False
+    first, depth = k, 0
+    while first > 0 and depth >= 0:
+        first -= 1
+        opened = pieces[first]
+        depth += sum(w in _CLOSERS for w in opened) - sum(w in _OPENERS for w in opened)
+    return any(_runs_any(_argv(_command_words(w)), _NAME_FEEDS) for w in pieces[first:k])
 
 
 _FILE_REDIRECTS = frozenset({">", ">>", ">|", "&>", "&>>"})
@@ -5358,11 +5348,12 @@ def expansion_may_run_program(text: str) -> bool:
     A guard that reads the words as typed sees `"$o"` as a pattern. So a segment holding a
     `$` must pass `_runs_no_literal_word`, whose rg and git grep rows tell an option from an
     operand: `rg -- "$o" x` and `rg -e "$o" x` pass, while `rg "$o" x`, `git grep -n"$o"`,
-    an unquoted `$o` and an expansion other than `$NAME` or `${NAME}` do not."""
+    an unquoted `$o` and an expansion other than `$NAME` or `${NAME}` do not. A segment
+    `shlex` cannot split counts, since no guard can read it either."""
     try:
         argv = shlex.split(text)
     except ValueError:
-        return False
+        return True
     if "$" not in text or not argv:
         return False
     name = posixpath.basename(argv[0])
