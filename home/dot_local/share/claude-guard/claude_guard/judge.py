@@ -1106,7 +1106,7 @@ def judge_segment(
     # take even that on, so this one keeps the wider, more-conservative `\s`.
     #
     # The ref is read as bash expands it: `$r`, `"$r"`, `{a,-sx}` and `*` can each put an
-    # option such as `--abort` or `-s<strategy>` where the one ref stands.
+    # option where the one ref stands, and `-s<strategy>` runs `git-merge-<strategy>`.
     if part.startswith("git merge --ff-only "):
         ffref = _trim(redir.removeprefix("git merge --ff-only "))
         ref = bash_words(ffref) or []
