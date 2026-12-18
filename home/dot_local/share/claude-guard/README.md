@@ -453,11 +453,14 @@ holds a `cd` the segment parse does not follow, or when `find` or `fd` searches
 subdirectories. A directory is also unknown when a pipeline stage that holds the name
 pipes, with `|` or `|&`, into a later `xargs`, `parallel` or `while read` stage, as in
 `git ls-files | grep -i Foo.SECRET | xargs cat`, which opens a match from any
-subdirectory. The body of a `$( )` or backtick substitution is read the same way, and
-there a stage that holds the name and reads a pipe also leaves the directory unknown,
-because the substitution hands its matches to the command around it as operands:
-`cat $(git ls-files | grep -i Foo.SECRET)` asks, while `echo $(cat Kind.SECRET)` opens
-the name itself in a directory the check lists (#1579). It is unknown, too, when the name
+subdirectory. The body of a `$( )` or backtick substitution is read the same way. A
+stage there that holds the name and reads a pipe also leaves the directory unknown when
+the command around the substitution may open what it prints, as in
+`cat $(git ls-files | grep -i Foo.SECRET)` (#1579). `echo` and `printf` only pass their
+operands on, and a `git commit -m` message opens nothing, so
+`echo $(git log | grep Kind.SECRET)` does not ask. An assignment does, since a later
+`cat "$f"` may read its value. `echo $(cat Kind.SECRET)` opens the name itself, in a
+directory the check lists. It is unknown, too, when the name
 runs under an executor whose own words expand, such as `chroot "$root" cat Kind.SECRET` or
 `systemd-run --working-directory "$d" …`. A variable among the read command's own
 operands, as in `grep -n Kind.SECRET "$f"`, does not count. A `cd` or `find` inside

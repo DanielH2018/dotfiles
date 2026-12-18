@@ -260,17 +260,30 @@ def test_a_name_filter_piped_into_xargs_leaves_the_directory_unknown():
 
 
 SUBSTITUTIONS = ["$({})", "`{}`", "$(echo $({}))"]
-OPERAND_READERS = ["cat {}", "head -n 3 {}", "python3 x.py {}", "cp {} /tmp/x"]
+OPERAND_READERS = ["cat {}", "head -n 3 {}", "python3 x.py {}", "cp {} /tmp/x", 'f={}; cat "$f"']
+PASSERS = ["echo {}", "printf '%s\\n' {}", 'git commit -m "{}"', 'git commit -am "fix: {}"']
+PASSERS += ["git commit --message={}", 'git commit -m"{}"']
+
+
+def _filtered_listing(rng: random.Random) -> str:
+    name_filter = rng.choice(NAME_FILTERS).format(_exempt_name(rng))
+    return f"{rng.choice(LISTERS)} | {name_filter}{rng.choice(MIDDLES)}"
 
 
 def test_a_name_filter_in_a_substitution_leaves_the_directory_unknown():
     rng = random.Random(1579)
     for _ in range(300):
-        name_filter = rng.choice(NAME_FILTERS).format(_exempt_name(rng))
-        listing = f"{rng.choice(LISTERS)} | {name_filter}{rng.choice(MIDDLES)}"
-        operand = rng.choice(SUBSTITUTIONS).format(listing)
+        operand = rng.choice(SUBSTITUTIONS).format(_filtered_listing(rng))
         command = rng.choice(OPERAND_READERS).format(operand)
         assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+def test_a_name_filter_in_a_substitution_nothing_opens_leaves_the_directory_known():
+    rng = random.Random(1605)
+    for _ in range(300):
+        operand = rng.choice(("$({})", "`{}`")).format(_filtered_listing(rng))
+        command = rng.choice(PASSERS).format(operand)
+        assert not d.secret_name_scope(command, "/w", HOME).unresolved, command
 
 
 @pytest.mark.parametrize(

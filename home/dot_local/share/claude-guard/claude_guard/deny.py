@@ -98,7 +98,14 @@ from claude_guard.inert_shell import (
     segment_runs_no_word,
 )
 from claude_guard.rules import load_rules
-from claude_guard.segment import Parsed, Segment, mask_substitutions, parse, substitution_spans
+from claude_guard.segment import (
+    Parsed,
+    Segment,
+    Span,
+    mask_substitutions,
+    parse,
+    substitution_spans,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -5134,7 +5141,8 @@ class SecretNameScope(NamedTuple):
             `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
             or a heredoc body, a `find` or `fd` that searches subdirectories, a name
             piped into `xargs`, `parallel` or `while read`, or filtering a pipe inside a
-            command substitution (`_pipes_name_to_feed`), or a name run under an executor
+            command substitution whose output a command may open (`_pipes_name_to_feed`),
+            or a name run under an executor
             whose own words expand (`_runs_under_expansion`). Only `_runnable_text` is read
             for the first four, so a commit message changes no directory, even one that
             holds a `"$var"`.
@@ -5171,18 +5179,18 @@ def _runs_any(argv: list[str], programs: frozenset[str]) -> bool:
     )
 
 
-def _pipes_name_to_feed(command: str, names: list[str], substitution: bool = False) -> bool:
+def _pipes_name_to_feed(command: str, names: list[str], output_opened: bool = False) -> bool:
     """Whether a pipeline stage that holds one of `names` pipes into a later `xargs`,
     `parallel` or `while read` stage. `git ls-files | grep -i Foo.SECRET | xargs cat` opens
     whatever the filter matches, in any subdirectory and in any case, while `git ls-files |
     xargs grep Kind.SECRET` only searches for the name. A command the parser refuses counts
     when it names one of those programs anywhere.
 
-    The body of each `$( )` and backtick substitution is read the same way. There a stage
-    that holds a name and reads a pipe counts too, since the substitution hands what it
-    prints to the command around it as operands: `cat $(git ls-files | grep -i Foo.SECRET)`
-    opens each match, while `echo $(cat Kind.SECRET)` opens the name itself, in a directory
-    the check lists."""
+    The body of each `$( )` and backtick substitution is read the same way. When the
+    command around it may open what it prints (`_opens_substitutions`), a stage that holds
+    a name and reads a pipe counts too: `cat $(git ls-files | grep -i Foo.SECRET)` opens
+    each match. `echo $(git log | grep Kind.SECRET)` opens none, and `cat $(cat Kind.SECRET)`
+    opens the name itself, in a directory the check lists."""
     p = parse(command)
     if not p.ok:
         return any(posixpath.basename(w) in _NAME_FEEDS for w in normalize(command).split())
@@ -5194,15 +5202,51 @@ def _pipes_name_to_feed(command: str, names: list[str], substitution: bool = Fal
         if fed and _runs_any(_argv(_command_words(words)), _NAME_FEEDS):
             return True
         holds = _mentions(seg.text, names)
-        if substitution and piped and holds:
+        if output_opened and piped and holds:
             return True
         fed = seg.sep == "|" and (fed or holds)
         piped = seg.sep == "|"
+    spans = [s for s in substitution_spans(command) or () if s.kind in ("paren", "backtick")]
+    opened = _opens_substitutions(command, spans, output_opened)
     return any(
-        _pipes_name_to_feed(command[s.body : s.end - 1], names, substitution=True)
-        for s in substitution_spans(command) or ()
-        if s.kind in ("paren", "backtick")
+        _pipes_name_to_feed(command[s.body : s.end - 1], names, o)
+        for s, o in zip(spans, opened, strict=True)
     )
+
+
+_SPAN_MARK = "claudeguardspan{}x"
+_OPERAND_ECHOES = frozenset({"echo", "printf"})
+# `git commit -am MSG`, `--message MSG`, and the same glued to their value.
+_MESSAGE_OPTION = re.compile(r"-[A-Za-z]*m|--message")
+_MESSAGE_GLUED = re.compile(r"-[A-Za-z]*m.|--message=")
+
+
+def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -> list[bool]:
+    """For each of `spans`, whether the command around it may open what it prints.
+
+    `echo` and `printf` pass it on, so they open it only when `output_opened` says what
+    `command` prints is opened. The message of `git commit -m` opens nothing. Any other
+    command may, and so may an assignment, whose value a later `cat "$f"` reads."""
+    out: list[str] = []
+    last = 0
+    for i, span in enumerate(spans):
+        out += (command[last : span.start], _SPAN_MARK.format(i))
+        last = span.end
+    out.append(command[last:])
+    opened = [True] * len(spans)
+    for seg in parse("".join(out)).segments:
+        argv = _argv(_command_words(_words(seg.text) or []))
+        for i in range(len(spans)):
+            mark = _SPAN_MARK.format(i)
+            if mark not in seg.text or not argv:
+                continue
+            at = next((j for j, w in enumerate(argv) if mark in w), None)
+            if posixpath.basename(argv[0]) in _OPERAND_ECHOES:
+                opened[i] = output_opened
+            elif argv[:2] == ["git", "commit"] and at is not None:
+                glued = _MESSAGE_GLUED.match(argv[at])
+                opened[i] = not (glued or (at > 2 and _MESSAGE_OPTION.fullmatch(argv[at - 1])))
+    return opened
 
 
 def _wrapper_expands(argv: list[str]) -> bool:
