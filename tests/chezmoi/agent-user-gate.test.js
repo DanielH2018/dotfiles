@@ -253,14 +253,6 @@ test('the agent on daniel-server installs the pinned gitleaks into its own ~/.lo
     new RegExp(`/download/${tag}/gitleaks_${tag.slice(1)}_linux_x64\\.tar\\.gz`));
 });
 
-test("only the operator's daily transcript scan reads Loki", { skip }, () => {
-  const unit = srcPath('dot_config', 'systemd', 'user', 'claude-transcript-scan.service.tmpl');
-  for (const host of ['daniel-box', 'daniel-server']) {
-    assert.match(onHost(unit, true, host), /^ExecStart=\S+ --since 25 --no-loki$/m, `the agent on ${host}`);
-    assert.match(onHost(unit, false, host), /^ExecStart=\S+ --since 25$/m, `the operator on ${host}`);
-  }
-});
-
 test('gitleaks installs for the operator everywhere, and for the agent only on agent tooling hosts', { skip }, () => {
   assert.match(onHost(GITLEAKS, true, 'daniel-box'), /install_release gitleaks /);
   assert.strictEqual(onHost(GITLEAKS, true, 'daniel-desktop', 'workstation').trim(), '');

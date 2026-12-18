@@ -35,9 +35,9 @@ that skipped one. A leak present in both reports twice, under `loki` and under t
 transcript's name, and each needs accepting separately -- two copies, two lifetimes.
 
 The Loki arm reads only this host's events (`node`). Both hosts forward into one cluster
-Loki, so each finding belongs to the one host that ran the session. An agent user's daily
-unit passes --no-loki: Loki cannot tell its sessions from the operator's on the same host,
-so the operator's unit is the one that scans them.
+Loki, so each finding belongs to the one host that ran the session. An agent user (chezmoi
+data `agent = true`) skips Loki by default: Loki cannot tell its sessions from the
+operator's on the same host, so the operator's scans cover them.
 
 --no-loki is for a machine with no otelq or no reachable Loki. Without it a missing
 otelq is exit 3, could-not-evaluate, the same as a missing gitleaks: skipping a store
@@ -388,6 +388,22 @@ def _lines_bytes(outs):
     return text.encode("utf-8")
 
 
+def _is_agent_user(home):
+    """True when this user's chezmoi data sets `agent = true`, as is-agent reads it.
+
+    A missing or unreadable config is the operator, as it is for the template.
+    """
+    config_home = os.environ.get("XDG_CONFIG_HOME") or f"{home}/.config"
+    try:
+        import tomllib  # 3.11+; only the Linux hosts that run an agent user reach this
+
+        with open(f"{config_home}/chezmoi/chezmoi.toml", "rb") as fh:
+            data = tomllib.load(fh).get("data", {})
+    except (ImportError, OSError, ValueError):
+        return False
+    return data.get("agent") is True
+
+
 class Scanner:
     def __init__(self):
         home = os.environ.get("HOME") or os.path.expanduser("~")
@@ -439,6 +455,9 @@ class Scanner:
         if _env("CLAUDE_TRANSCRIPT_SCAN_OS", os.uname().sysname) == "Darwin":
             self.loki = False
             self.loki_skip_why = "no Loki on macOS; --loki to scan it"
+        elif _is_agent_user(home):
+            self.loki = False
+            self.loki_skip_why = "agent user; the operator scans this host's Loki"
 
         self.gitleaks = ""
         self.found = 0

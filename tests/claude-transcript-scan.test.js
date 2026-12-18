@@ -737,6 +737,38 @@ test('macOS skips Loki by default, says why, and --loki still turns it on', { sk
   assert.match(on.stderr, /otelq unavailable — did not scan Loki/, 'it tried Loki rather than skipping it');
 });
 
+test('an agent user skips Loki on every path, and the operator does not', { skip }, () => {
+  const sb = sandbox();
+  const noOtelq = process.env.PATH.split(':').filter((d) => !fs.existsSync(path.join(d, 'otelq'))).join(':');
+  const scanAs = (agent) => {
+    const config = path.join(sb.dir, `xdg-${agent}`);
+    fs.mkdirSync(path.join(config, 'chezmoi'), { recursive: true });
+    fs.writeFileSync(path.join(config, 'chezmoi', 'chezmoi.toml'), `[data]\n    agent = ${agent}\n`);
+    return spawnSync(PYTHON, [SCANNER, '--session', path.join(sb.projects, 'clean.jsonl')], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: noOtelq,
+        XDG_CONFIG_HOME: config,
+        CLAUDE_TRANSCRIPT_SCAN_OS: 'Linux',
+        CLAUDE_TRANSCRIPT_ROOT: path.join(sb.dir, 'projects'),
+        CLAUDE_TRANSCRIPT_LEAK_LOG: sb.log,
+        CLAUDE_TRANSCRIPT_LEAK_BASELINE: sb.baseline,
+        CLAUDE_TRANSCRIPT_GITLEAKS_CONFIG: sb.glConfig,
+        CLAUDE_TRANSCRIPT_LEAK_PENDING: sb.pending,
+        GITLEAKS_BIN: GITLEAKS,
+      },
+    });
+  };
+  const agent = scanAs(true);
+  assert.strictEqual(agent.status, 0, agent.stderr);
+  assert.match(agent.stdout, /Loki skipped \(agent user/);
+  // PATH holds no otelq, so a scan that tried Loki is could-not-evaluate.
+  const operator = scanAs(false);
+  assert.strictEqual(operator.status, 3);
+  assert.match(operator.stderr, /otelq unavailable — did not scan Loki/);
+});
+
 test('an hourly slice asks for an hourly WIDTH, not a window back to now', { skip }, () => {
   // The bug that made this whole area wrong. --since is the window WIDTH and --until moves
   // its END, so a slice is `--since <width> --until Nh`. It read `--since ${h}h` until
