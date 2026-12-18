@@ -861,7 +861,7 @@ SECRET_ALLOW = [
     "SOPS_PATHS='(secrets?\\.(ya?ml|json|env|ini))'",
     'python3 -c "print(d.keys())"',
     # an upper-case enum member such as Kind.SECRET names no file
-    "echo '{\"command\": \"grep -n Kind.SECRET f.py\"}' > /tmp/cg.jsonl",
+    'echo \'{"command": "grep -n Kind.SECRET f.py"}\' > /tmp/cg.jsonl',
     "echo 'assert use.kind is Kind.SECRET' > /tmp/edit.txt",
 ]
 
