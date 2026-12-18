@@ -8,15 +8,12 @@ description: Use when about to spawn subagents or fan out parallel work — how 
 Conventions for spawning subagents (Agent tool) and orchestrating fan-out (Workflow tool).
 Distilled from Anthropic's *Building Effective Agents* and the multi-agent research-system prompts.
 
-**When to delegate at all.** The trigger is countable, because the judgment-call version of this rule
-measurably did not fire — across five real sessions it ran 710 inline Bash calls to 19 delegations.
-**If answering a question would take 3+ exploratory calls — searching for something whose location you
-don't already know — dispatch a subagent and keep only its findings.** Exploratory search is precisely
+**When to delegate at all.** Exploratory search is precisely
 the work whose tool output *and* reasoning should never have entered the main context; a subagent pays
 both costs in its own window and returns a conclusion. The exception is the targeted read: when you
 already know the file and the symbol, just read it, however many calls that takes.
 
-Beyond that trigger, delegate work that is genuinely independent and sizeable — a wide multi-file
+Beyond that, delegate work that is genuinely independent and sizeable — a wide multi-file
 investigation, a broad gather across distinct sub-topics. Don't spawn a subagent on your own
 initiative to verify or double-check your own work; a review stage a tool runs as a fixed step is not your initiative. If one subagent can do the job, use one rather than several. Past one,
 scale the count to the work: 2–3 for a standard question, 3–5 for distinct sub-topics or lenses, and
