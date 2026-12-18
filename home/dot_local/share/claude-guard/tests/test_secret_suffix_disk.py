@@ -208,14 +208,14 @@ RUN_PAYLOADS = [
     "bash <<'EOF'\n{}\nEOF",
     "echo '{}' | bash",
 ]
-PROSE = ["fix", "the", "for", "when", "&&", ";", "-C", "~other", "x", "/tmp", "-"]
+PROSE = ["fix", "the", "for", "when", "&&", ";", "|", "-C", "~other", "x", "/tmp", "-"]
 
 
 def test_a_cd_only_a_runner_can_reach_leaves_the_directory_unknown():
     rng = random.Random(1559)
     for _ in range(500):
         cd = rng.choice(("cd", "pushd"))
-        word = rng.choice((cd, "find"))
+        word = rng.choice((cd, "find", "xargs"))
         prose = [*rng.choices(PROSE, k=rng.randrange(3)), word, *rng.choices(PROSE, k=3)]
         data = rng.choice(QUOTED_DATA).format(" ".join([*prose, "Kind.SECRET"]))
         data = rng.choice(NEIGHBOURS).format(data)
@@ -228,3 +228,77 @@ def test_a_cd_only_a_runner_can_reach_leaves_the_directory_unknown():
 def test_each_followed_cd_adds_its_directory():
     scope = d.secret_name_scope("cd sub && cd /abs; pushd ~/x && cat Foo.SECRET", "/w", HOME)
     assert scope == d.SecretNameScope(["Foo.SECRET"], ["/w", "/w/sub", "/abs", f"{HOME}/x"], False)
+
+
+LISTERS = ["git ls-files", "rg --files", "ls -R", "fd -t f", "git ls-files -z"]
+NAME_FILTERS = ["grep -i {}", "rg -i {}", "grep -iF {}", "grep {}", "rg --ignore-case {}"]
+MIDDLES = ["", " | sort", " | head -5", " | tr -d x"]
+FEEDS = ["xargs cat", "xargs -I{} cat {}", "xargs -0 cat", "parallel cat", "nice xargs cat"]
+
+
+def test_a_name_filter_piped_into_xargs_leaves_the_directory_unknown():
+    rng = random.Random(1562)
+    for _ in range(300):
+        name_filter = rng.choice(NAME_FILTERS).format(_exempt_name(rng))
+        command = (
+            f"{rng.choice(LISTERS)} | {name_filter}{rng.choice(MIDDLES)} | {rng.choice(FEEDS)}"
+        )
+        assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "grep -i Kind.SECRET f.py",
+        "git ls-files | xargs grep -n Kind.SECRET",
+        "grep -i Kind.SECRET f.py | sort",
+        "grep -i Kind.SECRET f.py; git ls-files | xargs wc -l",
+    ],
+)
+def test_a_name_that_feeds_no_xargs_leaves_the_directory_known(command: str):
+    assert not d.secret_name_scope(command, "/w", HOME).unresolved
+
+
+def test_a_piped_match_in_a_subdirectory_asks(tmp_path: Path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "foo.secret").write_text("")
+    for command in (
+        "git ls-files | grep -i Foo.SECRET | xargs cat",
+        "rg --files | rg -i Foo.SECRET | xargs cat",
+    ):
+        assert d.deny(command, str(tmp_path), {"HOME": HOME}).rule == "secret-name-unchecked"
+
+
+EXPANDING_WRAPPERS = [
+    'chroot "$root"',
+    "chroot $root",
+    'systemd-run --working-directory "$d"',
+    "systemd-run --working-directory=$d",
+    'unshare --wd "$d"',
+    "nice chroot `pwd`",
+    'timeout 5 chroot "$root"',
+]
+READS = ["cat {}", "head -n 3 {}", "python3 x.py {}", "grep -n x {}"]
+
+
+def test_a_name_under_a_wrapper_with_an_expansion_leaves_the_directory_unknown():
+    rng = random.Random(1564)
+    for _ in range(300):
+        read = rng.choice(READS).format(_exempt_name(rng))
+        command = f"{rng.choice(EXPANDING_WRAPPERS)} {read}"
+        assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'grep -n Kind.SECRET "$f"',
+        'cat Kind.SECRET "$f"',
+        'chroot /x cat Kind.SECRET "$f"',
+        'nice -n 5 grep Kind.SECRET "$f"',
+        'chroot "$root" ls; grep -n Kind.SECRET f.py',
+        "git commit -m 'chroot \"$root\" cat Kind.SECRET'",
+    ],
+)
+def test_an_expansion_outside_a_wrapper_leaves_the_directory_known(command: str):
+    assert not d.secret_name_scope(command, "/w", HOME).unresolved

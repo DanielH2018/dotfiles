@@ -447,7 +447,13 @@ directory is unknown, it asks with `secret-name-unchecked`. A directory is unkno
 the call carries no session cwd, when a `cd` or directory option names a variable, `-`,
 `~user` or a glob, when a runner such as `bash -c '…'`, `eval` or a heredoc fed to a shell
 holds a `cd` the segment parse does not follow, or when `find` or `fd` searches
-subdirectories. A `cd` or `find` inside quoted data, such as a commit message, changes no
+subdirectories. A directory is also unknown when a pipeline stage that holds the name
+pipes into a later `xargs` or `parallel` stage, as in `git ls-files | grep -i Foo.SECRET
+| xargs cat`, which opens a match from any subdirectory. It is unknown, too, when the name
+runs under an executor whose own words expand, such as `chroot "$root" cat Kind.SECRET` or
+`systemd-run --working-directory "$d" …`. A variable among the read command's own
+operands, as in `grep -n Kind.SECRET "$f"`, does not count. A `cd` or `find` inside
+quoted data, such as a commit message, changes no
 directory, so a command `runs_none_of_its_words` proves inert does not ask for it. The
 disk check runs before the other rules' asks are returned, so an ask about one segment
 does not hide a secret file another segment opens. The runlog and redproof wrapper check

@@ -5113,6 +5113,8 @@ _CHDIR_OPTION = re.compile(
 _SECRET_NAME = re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Za-z0-9_]+\.secret(?![A-Za-z0-9_])")
 # Commands that match a name in every subdirectory, which one listing cannot rule out.
 _FILE_SEARCHES = frozenset({"find", "fd", "fdfind"})
+# Commands that run a command on each name a pipe feeds them.
+_NAME_FEEDS = frozenset({"xargs", "parallel"})
 
 
 class SecretNameScope(NamedTuple):
@@ -5127,8 +5129,11 @@ class SecretNameScope(NamedTuple):
         unresolved: whether some directory the command may run in is unknown: no session
             cwd, a `cd` or directory option to `-`, `~user`, a variable or a glob, a
             `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
-            or a heredoc body, or a `find` or `fd` that searches subdirectories. Only
-            `_runnable_text` is read for these, so a commit message changes no directory.
+            or a heredoc body, a `find` or `fd` that searches subdirectories, a name
+            piped into `xargs` or `parallel` (`_pipes_name_to_feed`), or a name run under
+            an executor whose own words expand (`_runs_under_expansion`). Only
+            `_runnable_text` is read for the first four, so a commit message changes no
+            directory.
     """
 
     names: list[str]
@@ -5146,6 +5151,62 @@ def _cd_operands(command: str) -> Iterator[list[str]]:
             words = _command_words(part.split())
             if words and words[0] in ("cd", "pushd"):
                 yield [w for w in words[1:] if w not in ("-L", "-P", "--")]
+
+
+def _mentions(text: str, names: list[str]) -> bool:
+    """Whether `text`, read with quotes and backslashes removed, holds one of `names`."""
+    return not set(_SECRET_NAME.findall(re.sub(r"[\"'\\]", "", text))).isdisjoint(names)
+
+
+def _runs_any(argv: list[str], programs: frozenset[str]) -> bool:
+    """Whether `argv`, or a command its executor or runner chain runs, is one of
+    `programs`: `xargs cat` and `nice xargs cat` both run xargs."""
+    return bool(argv) and (
+        posixpath.basename(argv[0]) in programs
+        or any(_runs_any(tail, programs) for tail in _command_tails(argv))
+    )
+
+
+def _pipes_name_to_feed(command: str, names: list[str]) -> bool:
+    """Whether a pipeline stage that holds one of `names` pipes into a later `xargs` or
+    `parallel` stage. `git ls-files | grep -i Foo.SECRET | xargs cat` opens whatever the
+    filter matches, in any subdirectory and in any case, while `git ls-files | xargs grep
+    Kind.SECRET` only searches for the name. A command the parser refuses counts when it
+    names either program anywhere."""
+    p = parse(command)
+    if not p.ok:
+        return any(posixpath.basename(w) in _NAME_FEEDS for w in normalize(command).split())
+    fed = False
+    for seg in p.segments:
+        words = _words(seg.text)
+        if fed and words and _runs_any(_argv(_command_words(words)), _NAME_FEEDS):
+            return True
+        fed = seg.sep == "|" and (fed or _mentions(seg.text, names))
+    return False
+
+
+def _wrapper_expands(argv: list[str]) -> bool:
+    """Whether an executor or runner in the chain `argv` holds an expansion among its own
+    words, before the command it runs: the `$root` of `chroot "$root" cat x`."""
+    for tail in _command_tails(argv):
+        own = argv[1 : len(argv) - len(tail)]
+        if any("$" in w or "`" in w for w in own) or (tail and _wrapper_expands(tail)):
+            return True
+    return False
+
+
+def _runs_under_expansion(command: str, names: list[str]) -> bool:
+    """Whether a segment or substitution that holds one of `names` runs it under an executor
+    whose own words expand, such as `chroot "$root" cat Kind.SECRET` or `systemd-run
+    --working-directory "$d" cat Kind.SECRET`: that executor may run in a directory the
+    guard cannot name. `grep -n Kind.SECRET "$f"` runs under no executor."""
+    p = parse(command)
+    pieces = [*(s.text for s in p.segments), *p.substitutions] if p.ok else [command]
+    for piece in pieces:
+        words = _words(piece)
+        if words and _mentions(piece, names) and _wrapper_expands(_argv(_command_words(words))):
+            return True
+    return False
 
 
 def _runnable_text(command: str) -> str:
@@ -5182,6 +5243,8 @@ def secret_name_scope(command: str, cwd: str | None, home: str) -> SecretNameSco
         not cwd
         or len(cds) < len(_CD_WORD.findall(runnable))
         or any(posixpath.basename(w) in _FILE_SEARCHES for w in runnable.split())
+        or _pipes_name_to_feed(command, names)
+        or _runs_under_expansion(command, names)
     )
     base = cwd or None
     for operands in cds:
@@ -5215,8 +5278,7 @@ def _names_outside_rule(rule: Rule, command: str, names: list[str], target: str)
     if not p.ok:
         return False
     for text in [*(s.text for s in p.segments), *p.substitutions]:
-        held = _SECRET_NAME.findall(re.sub(r"[\"'\\]", "", text))
-        if not set(held).isdisjoint(names) and rule(build_scan(text), target) is None:
+        if _mentions(text, names) and rule(build_scan(text), target) is None:
             return True
     return False
 
@@ -5258,7 +5320,8 @@ def secret_name_on_disk(command: str, cwd: str | None, home: str) -> Verdict | N
             + ", ".join(f"`{n}`" for n in scope.names)
             + ". A case-insensitive "
             "filesystem opens such a name as a *.secret file, and the guard cannot list a "
-            "directory this command runs in (no session cwd, a `cd` it cannot follow, or a "
+            "directory this command runs in (no session cwd, a `cd` or wrapper directory it "
+            "cannot follow, a search of subdirectories, a match piped into xargs, or a "
             "directory it cannot read) to rule that file out.",
         )
     return None
