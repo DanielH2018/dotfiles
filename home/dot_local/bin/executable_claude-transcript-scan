@@ -34,6 +34,11 @@ stores it covered, because "clean across 37 source(s)" cannot be told apart from
 that skipped one. A leak present in both reports twice, under `loki` and under the
 transcript's name, and each needs accepting separately -- two copies, two lifetimes.
 
+The Loki arm reads only this host's events (`node`). Both hosts forward into one cluster
+Loki, so each finding belongs to the one host that ran the session. An agent user's daily
+unit passes --no-loki: Loki cannot tell its sessions from the operator's on the same host,
+so the operator's unit is the one that scans them.
+
 --no-loki is for a machine with no otelq or no reachable Loki. Without it a missing
 otelq is exit 3, could-not-evaluate, the same as a missing gitleaks: skipping a store
 silently is the failure this tool exists to prevent.
@@ -113,9 +118,13 @@ PROG = "claude-transcript-scan"
 # counted as a failure rather than silently under-scanned, because under-reporting is
 # the one failure this tool cannot recover from.
 LOKI_LIMIT = 5000
+# Every host's collector forwards into one cluster Loki, so an unscoped query rescans the
+# other host's events and one finding raises a verdict on each host. `node=""` keeps a
+# store whose events carry no node, such as a local stack, scanned in full.
 LOKI_QUERY = (
     '{service_name=~"claude-code.*"} | event_name=~`tool_result|user_prompt` '
-    "| keep tool_input, tool_parameters, prompt"
+    '| node="" or node=`%s` | keep tool_input, tool_parameters, prompt'
+    % os.uname().nodename
 )
 NOTIFY_TITLE = "Credential in a Claude transcript"
 OSASCRIPT = (
@@ -490,7 +499,7 @@ class Scanner:
                 self.clear = True
                 i += 1
             elif arg in ("-h", "--help"):
-                _out("\n".join((__doc__ or "").split("\n")[:57]))
+                _out("\n".join((__doc__ or "").split("\n")[:62]))
                 sys.exit(0)
             else:
                 _err(f"{PROG}: unknown argument: {arg}")

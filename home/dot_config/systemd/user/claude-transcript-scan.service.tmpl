@@ -7,14 +7,17 @@ Type=oneshot
 # as its session ends; this exists for the sessions where that never ran — a kill -9, a
 # crash, or a scan that outlived its parent — so the window has to cover more than the
 # interval between runs.
-# Both stores are the default now, so no flag is needed here. It was --loki on the unit
+# Both stores are the default, so the operator's unit needs no flag. It was --loki on the unit
 # for one day, which meant a hand-run scan covered transcripts alone and printed a clean
 # verdict for a store it never opened.
 # The systemd user manager PATH omits ~/.local/bin, where otelq lives, so the Loki half
 # refused and the whole scan exited 3 on every timer run from 2026-09-01. A missing query
 # tool reads as a clean store, which is the failure this refusal exists to prevent.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/.local/bin/claude-transcript-scan --since 25
+# Every host forwards into one cluster Loki, and the scanner reads only its own host's events
+# there. Loki cannot tell an agent user's sessions from the operator's on one host, so only
+# the operator's unit scans them; a second unit would raise a second verdict per finding.
+ExecStart=%h/.local/bin/claude-transcript-scan --since 25{{ if includeTemplate "is-agent" . }} --no-loki{{ end }}
 # Writes the run's result as a homelab check verdict, the form the server's alert rules read.
 # HostCheckOverdue pages on its timestamp; 30h covers a daily timer's randomized delay. `-`
 # keeps a refused write from failing the run. The agent user cannot create files in the textfile

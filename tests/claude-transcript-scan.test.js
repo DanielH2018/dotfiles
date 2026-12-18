@@ -757,6 +757,21 @@ test('an hourly slice asks for an hourly WIDTH, not a window back to now', { ski
   assert.ok(!calls.some((c) => /--since \d+h /.test(c)), 'never the distance back to now');
 });
 
+test('every slice reads only this host\'s events, and a store with no node in full', { skip }, () => {
+  const sb = sandbox();
+  const env = stubOtelq(sb, lokiPayload({ prompt: 'ordinary text' }));
+  const argsLog = path.join(sb.dir, 'otelq-args.txt');
+  fs.writeFileSync(path.join(sb.dir, 'bin', 'otelq'),
+    `#!/bin/sh\nprintf '%s\\n' "$2" >> '${argsLog}'\ncat <<'JSON'\n${lokiPayload({ prompt: 'ordinary text' })}\nJSON\n`);
+  const r = run(['--loki', '--since', '2'], sb, env);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  const queries = fs.readFileSync(argsLog, 'utf8').trim().split('\n');
+  assert.strictEqual(queries.length, 2);
+  for (const q of queries) {
+    assert.ok(q.includes(`| node="" or node=\`${os.hostname()}\` | keep `), q);
+  }
+});
+
 test('a finding reached twice in one run is counted once', { skip }, () => {
   // Slices overlap by ten minutes on purpose, because each query computes `now` when it
   // runs and exactly-abutting windows drift apart. That hands the same finding back twice,
