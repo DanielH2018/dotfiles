@@ -225,6 +225,40 @@ test("the agent on a host outside the server's dev_tooling_hosts gets nothing fr
   assert.notStrictEqual(onHost(PYTHON_TOOLS, false, 'daniel-desktop', 'workstation').trim(), '');
 });
 
+// claude-transcript-scan runs as each of these users, and exits 3 without a gitleaks binary.
+const GITLEAKS = srcPath('.chezmoiscripts', 'os-linux', 'run_onchange_after_install-gitleaks.sh.tmpl');
+const gitleaksTag = () => /^gitleaks = \{ repo = "gitleaks\/gitleaks", tag = "([^"]+)" \}$/m
+  .exec(fs.readFileSync(srcPath('.chezmoidata', 'tools.toml'), 'utf8'))[1];
+
+test('the agent on daniel-server installs the pinned gitleaks into its own ~/.local/bin', { skip: skip || (process.platform !== 'linux' && 'linux only') }, (t) => {
+  const tag = gitleaksTag();
+  const home = scratch(os.tmpdir(), 'gitleaks-install-', t);
+  const stubs = path.join(home, 'stubs');
+  fs.mkdirSync(path.join(home, 'asset'), { recursive: true });
+  fs.mkdirSync(stubs);
+  fs.writeFileSync(path.join(home, 'asset', 'gitleaks'), '#!/bin/sh\n', { mode: 0o755 });
+  execFileSync('tar', ['czf', path.join(home, 'asset.tgz'), '-C', path.join(home, 'asset'), 'gitleaks']);
+  fs.writeFileSync(path.join(stubs, 'uname'), '#!/bin/sh\n[ "$1" = -m ] && echo x86_64 || echo Linux\n', { mode: 0o755 });
+  // Serves the fixture archive for whatever URL it is asked for, and logs the URL.
+  fs.writeFileSync(path.join(stubs, 'curl'),
+    `#!/bin/sh\necho "$*" >> "$HOME/curl.log"\nwhile [ "$1" != -o ]; do shift; done\ncp ${JSON.stringify(path.join(home, 'asset.tgz'))} "$2"\n`,
+    { mode: 0o755 });
+  const script = path.join(home, 'install.sh');
+  fs.writeFileSync(script, onHost(GITLEAKS, true, 'daniel-server'));
+  execFileSync('sh', [script], { env: { HOME: home, PATH: `${stubs}:/usr/bin:/bin` } });
+
+  assert.ok(fs.statSync(path.join(home, '.local', 'bin', 'gitleaks')).mode & 0o111, 'gitleaks is not executable');
+  assert.strictEqual(fs.readFileSync(path.join(home, '.local', 'bin', '.versions', 'gitleaks'), 'utf8'), tag);
+  assert.match(fs.readFileSync(path.join(home, 'curl.log'), 'utf8'),
+    new RegExp(`/download/${tag}/gitleaks_${tag.slice(1)}_linux_x64\\.tar\\.gz`));
+});
+
+test('gitleaks installs for the operator everywhere, and for the agent only on agent tooling hosts', { skip }, () => {
+  assert.match(onHost(GITLEAKS, true, 'daniel-box'), /install_release gitleaks /);
+  assert.strictEqual(onHost(GITLEAKS, true, 'daniel-desktop', 'workstation').trim(), '');
+  assert.match(onHost(GITLEAKS, false, 'daniel-desktop', 'workstation'), /install_release gitleaks /);
+});
+
 // The server's units run uv with --no-python-downloads against the Python this repo installs, so
 // the two must name the same version. Since the server's H7.62 this repo is the only installer of
 // the per-user uv and prek, and only Python is still shared. The oracle is the server repo's own

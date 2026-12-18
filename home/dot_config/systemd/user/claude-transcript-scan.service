@@ -29,6 +29,10 @@ Nice=10
 IOSchedulingClass=idle
 StandardOutput=journal
 StandardError=journal
+# The homelab hosts' journald stores nothing below notice (MaxLevelStore=notice). An unprefixed
+# line logs at this level, and at the default, info, journald drops the verdict and every
+# `did not scan` reason.
+SyslogLevel=notice
 
 [Install]
 WantedBy=default.target

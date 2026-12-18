@@ -202,6 +202,12 @@ fzf = { repo = "junegunn/fzf", tag = "v0.76.0" }
 zoxide = { repo = "ajeetdsouza/zoxide", tag = "v0.11.0" }
 # renovate: datasource=github-releases depName=BurntSushi/ripgrep
 rg = { repo = "BurntSushi/ripgrep", tag = "16.0.0" }
+# The binary claude-transcript-scan runs, installed for the operator and for the agent user by
+# os-linux/run_onchange_after_install-gitleaks.sh.tmpl. Must equal the gitleaks rev in
+# .pre-commit-config.yaml: the scan's ruleset names gitleaks rules, and a binary that lacks one
+# refuses the ruleset, so the scan exits 3.
+# renovate: datasource=github-releases depName=gitleaks/gitleaks
+gitleaks = { repo = "gitleaks/gitleaks", tag = "v8.30.1" }
 # renovate: datasource=github-releases depName=ryanoasis/nerd-fonts
 nerd-fonts = { repo = "ryanoasis/nerd-fonts", tag = "v3.5.1" }
 

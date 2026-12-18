@@ -65,15 +65,15 @@ have_sudo() { sudo -v; }
 
 # --- 2. Arch naming ------------------------------------------------------------------------
 # Per-project arch names differ: Rust target triple (eza) vs fastfetch's -aarch64 vs
-# goreleaser's arm64 (fzf). Downloading the wrong arch would tar-extract cleanly but
+# goreleaser's arm64 (fzf) vs gitleaks' x64. Downloading the wrong arch would tar-extract cleanly but
 # Exec-format-error at first use, so an arch we lack names for leaves every var empty and
 # callers skip their release installs outright. Each caller uses only the names it needs, so the
 # rest read as unused to shellcheck.
 # shellcheck disable=SC2034
 case "$(uname -m)" in
-  x86_64|amd64)  rust_arch=x86_64;  ff_arch=amd64;   go_arch=amd64;  rg_target=x86_64-unknown-linux-musl ;;
-  aarch64|arm64) rust_arch=aarch64; ff_arch=aarch64; go_arch=arm64;  rg_target=aarch64-unknown-linux-gnu ;;
-  *)             rust_arch="";      ff_arch="";      go_arch="";     rg_target="" ;;
+  x86_64|amd64)  rust_arch=x86_64;  ff_arch=amd64;   go_arch=amd64;  gl_arch=x64;   rg_target=x86_64-unknown-linux-musl ;;
+  aarch64|arm64) rust_arch=aarch64; ff_arch=aarch64; go_arch=arm64;  gl_arch=arm64; rg_target=aarch64-unknown-linux-gnu ;;
+  *)             rust_arch="";      ff_arch="";      go_arch="";     gl_arch="";    rg_target="" ;;
 esac
 
 # --- 3. GitHub release installers ----------------------------------------------------------

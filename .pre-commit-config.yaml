@@ -21,14 +21,11 @@ repos:
   # A remote repo hook rather than `language: system` like shellcheck and oxlint below,
   # for the opposite reason to theirs: those two need a host binary because their upstream
   # hooks are docker_image, which the rootless-podman shim here cannot serve. gitleaks'
-  # hook is `language: golang`, which prek builds into its own cache — no docker, no host
-  # install, nothing to add to tools.toml.
+  # hook is `language: golang`, which prek builds into its own cache — no docker needed.
   #
-  # That also settles a second problem. home/dot_local/bin/executable_claude-transcript-scan
-  # resolves gitleaks from $GITLEAKS_BIN, then PATH, then ~/.cache/prek/hooks/golang-*/bin/
-  # gitleaks. Until this hook existed only the third path ever hit, and the binary it found
-  # belonged to a DIFFERENT repo's hook cache — a security control whose only dependency was
-  # a cache another repo owns and prek is free to collect. This hook puts one in ours.
+  # claude-transcript-scan does not depend on that cache. It runs the gitleaks that
+  # install-gitleaks puts on PATH, pinned as [releases] gitleaks in tools.toml, and that
+  # pin must equal this rev so the hook and the scan load the same rules.
   #
   # Pinned to the rev the homelab repo runs, so the two agree on rules and version.
   - repo: https://github.com/gitleaks/gitleaks

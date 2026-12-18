@@ -1,0 +1,27 @@
+{{ $agent := includeTemplate "is-agent" . -}}
+{{ if and (eq .chezmoi.os "linux") (ne .profile "minimal") (or (not $agent) (has .chezmoi.hostname .agent_tooling.hosts)) -}}
+#!/bin/sh
+# Installs gitleaks, the binary claude-transcript-scan runs, at the tag .chezmoidata/tools.toml
+# pins. It is its own script rather than a line in install-cli-tools because the Claude agent
+# user runs it too (see .chezmoitemplates/is-agent): the agent runs the scan as its own user
+# unit, and install-cli-tools needs sudo, which the agent does not have. The gate matches
+# install-python-tools: the agent installs on the hosts in [agent_tooling] only.
+#
+# Without it the scan finds gitleaks only in a prek hook cache, which exists for a user who has
+# run prek and for nobody else, and exits 3 (could not evaluate) on every run.
+#
+# A failed download exits 1, so chezmoi records nothing and the next apply retries.
+set -u
+TAG=install-gitleaks
+{{ includeTemplate "linux-install.sh" . }}
+
+if [ -z "$gl_arch" ]; then
+  echo "$TAG: no gitleaks build for $(uname -m); claude-transcript-scan cannot run here" >&2
+  exit 1
+fi
+install_release gitleaks {{ .releases.gitleaks.repo }} '{{ .releases.gitleaks.tag }}' "https://github.com/gitleaks/gitleaks/releases/download/{tag}/gitleaks_{ver}_linux_${gl_arch}.tar.gz"
+if [ "$(recorded_tag gitleaks)" != '{{ .releases.gitleaks.tag }}' ] || [ ! -x "$BIN_DIR/gitleaks" ]; then
+  echo "$TAG: gitleaks {{ .releases.gitleaks.tag }} is not installed; re-run 'chezmoi apply'" >&2
+  exit 1
+fi
+{{ end -}}

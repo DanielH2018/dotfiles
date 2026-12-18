@@ -535,9 +535,9 @@ class Scanner:
         return (128 - rc if rc < 0 else rc), proc.stdout
 
     def find_gitleaks(self):
-        # gitleaks is not installed system-wide here; prek fetches it into its own cache
-        # for the repo hook. Take it from PATH first so a real install wins, then the
-        # cache, and refuse rather than skip if neither exists.
+        # install-gitleaks puts the pinned build in ~/.local/bin, on PATH. A prek hook
+        # cache is the fallback for a host that install skips, and with neither the scan
+        # refuses rather than skips.
         gl = os.environ.get("GITLEAKS_BIN") or ""
         if not gl:
             gl = shutil.which("gitleaks") or ""

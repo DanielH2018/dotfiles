@@ -163,6 +163,14 @@ test('the gitleaks rev matches the homelab repo', async (t) => {
   assert.strictEqual(problem, null, `${problem} (${src.from}); bump the one that is behind`);
 });
 
+// claude-transcript-scan runs the [releases] gitleaks from tools.toml with a ruleset that names
+// gitleaks rules. Both pins share the depName, so the lockstep group above moves them together.
+test("tools.toml's gitleaks tag is the pre-commit gitleaks rev", () => {
+  const tag = /^gitleaks = \{ repo = "gitleaks\/gitleaks", tag = "([^"]+)" \}$/m
+    .exec(read('home/.chezmoidata/tools.toml'))?.[1];
+  assert.strictEqual(tag, preCommitGitleaksRev(read('.pre-commit-config.yaml')));
+});
+
 // --- The canary's setup-node pin -------------------------------------------------------------
 //
 // Renovate reads setup-node's `node-version` from actions/node-versions, whose tags carry a build
