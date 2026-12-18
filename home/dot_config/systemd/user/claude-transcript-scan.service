@@ -20,6 +20,8 @@ ExecStart=%h/.local/bin/claude-transcript-scan --since 25
 # keeps a refused write from failing the run. The agent user cannot create files in the textfile
 # directory, so its write succeeds only where the host package pre-creates its
 # claude-transcript-scan@claude.prom, which the check library then rewrites in place.
+# The verdict file also carries homelab_check_exit_status, from the EXIT_STATUS systemd sets
+# for ExecStopPost, so the server's rule can page critical on exit 1 and warn on exit 3.
 ExecStopPost=-%h/.local/bin/unit-verdict %N 108000
 # Findings are the point, so exit 1 is a real verdict and must show as a failed unit.
 # Exit 3 (no gitleaks, no jq) is could-not-evaluate and must also show — a detector that

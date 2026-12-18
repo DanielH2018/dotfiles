@@ -18,6 +18,12 @@
 # directory that user cannot write, so it cannot delete them. --clear truncates such a file
 # instead, and an empty textfile carries no series to page on.
 #
+# Beside the verdict, homelab_check_exit_status carries the main process's exit status, so a
+# server rule can tell one failure class from another. claude-transcript-scan exits 1 for a
+# found credential and 3 for a scan that could not run, and both write verdict 0. The series
+# is written only when systemd reports EXIT_CODE=exited. A process killed by a signal has no
+# exit status, so its file carries the 0 verdict alone.
+#
 # Exits 0 without writing on a host without the textfile directory, since no collector reads
 # verdicts there. Exits 1 when the directory exists but the server repo's check library does
 # not. Exits 2 outside systemd, where SERVICE_RESULT is unset.
@@ -68,7 +74,16 @@ if [[ $start =~ ^[0-9]+$ && $end =~ ^[0-9]+$ ]] && ((end >= start)); then
   export CHECK_DURATION_S=$(((end - start) / 1000000))
 fi
 
-if ! write_check_textfile "$check" "$success" "$(date +%s)" "$deadline"; then
+series=()
+if [ "${EXIT_CODE:-}" = exited ] && [[ ${EXIT_STATUS:-} =~ ^[0-9]+$ ]]; then
+  series=(
+    "# HELP homelab_check_exit_status Exit status of the unit's main process in the check's last run."
+    "# TYPE homelab_check_exit_status gauge"
+    "homelab_check_exit_status{check=\"$check\"} $EXIT_STATUS"
+  )
+fi
+
+if ! write_check_textfile "$check" "$success" "$(date +%s)" "$deadline" ${series[@]+"${series[@]}"}; then
   echo "unit-verdict: could not write $check.prom to $dir" >&2
   exit 1
 fi

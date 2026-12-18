@@ -16,7 +16,7 @@ const SRC = srcPath('dot_local', 'bin', 'executable_unit-verdict');
 
 const LIB_STUB = [
   'write_check_textfile() {',
-  '  echo "$* duration=${CHECK_DURATION_S:-unset}" > "$TEXTFILE_DIR/$1.prom"',
+  '  { echo "$1 $2 $3 $4 duration=${CHECK_DURATION_S:-unset}"; shift 4; printf "%s\\n" "$@"; } > "$TEXTFILE_DIR/$1.prom"',
   '}',
   '',
 ].join('\n');
@@ -73,6 +73,32 @@ test('a failed run writes verdict 0 and logs a status=down line naming the check
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(h.written('otel-sweep-watch@ubuntu'), /^otel-sweep-watch@ubuntu 0 \d+ 108000 /);
   assert.match(r.stderr, /^status=down otel-sweep-watch@ubuntu result=exit-code exit=exited\/1$/m);
+});
+
+// claude-transcript-scan exits 1 for a found credential and 3 for a scan that could not run, and
+// the server's rule tells them apart only by this series.
+test('every exit status systemd reports reaches the textfile beside the verdict', (t) => {
+  const h = host(t);
+  for (let status = 0; status <= 255; status++) {
+    const r = h.run(['claude-transcript-scan', '108000'], {
+      env: { SERVICE_RESULT: status ? 'exit-code' : 'success', EXIT_CODE: 'exited', EXIT_STATUS: String(status) },
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const lines = h.written('claude-transcript-scan@ubuntu').split('\n');
+    assert.match(lines[0], new RegExp(`^claude-transcript-scan@ubuntu ${status ? 0 : 1} `));
+    assert.strictEqual(lines.at(-1), `homelab_check_exit_status{check="claude-transcript-scan@ubuntu"} ${status}`);
+  }
+});
+
+test('a run killed by a signal writes verdict 0 and no exit status', (t) => {
+  const h = host(t);
+  for (const [code, status] of [['killed', 'TERM'], ['dumped', 'SEGV'], ['killed', 'KILL']]) {
+    const r = h.run(['claude-transcript-scan', '108000'], {
+      env: { SERVICE_RESULT: 'signal', EXIT_CODE: code, EXIT_STATUS: status },
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(h.written('claude-transcript-scan@ubuntu'), /^claude-transcript-scan@ubuntu 0 \d+ 108000 duration=42$/);
+  }
 });
 
 test("one user's successful run leaves another user's failed verdict for the same unit", (t) => {
