@@ -130,6 +130,8 @@ _GLOB = re.compile(r"[*?\[]")
 _DESCRIPTOR = re.compile(r"[0-9]+|-")
 _VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 _KEPT_VARS = frozenset({"HOME", "PWD"})
+_ASSIGNS = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(?:\[[^]]*\])?\+?=")
+_RUNS_TEXT = frozenset({"eval", "source", "."})
 _SUBSTITUTED_NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=\"?(?:\$\(|`)")
 
 _COPIERS = frozenset({"cp", "mv", "install", "ln", "rsync", "scp"})
@@ -547,23 +549,31 @@ def _bind(words: list[str], bound: dict[str, str], protected: _Set, cwd: str | N
             bound[name] = protected.paths(value, cwd)[0]
 
 
-def _unsure_names(segments: list[tuple[list[str], list[str]]]) -> set[str]:
-    """The names whose value at a later word the guard cannot tell from one binding: those
-    assigned more than once, read from input, or bound by a `for` list holding a word that
-    may start with `-`. Each segment is its words and their typed text."""
-    assigned: Counter[str] = Counter()
-    unsure: set[str] = set()
+def _sure_names(segments: list[tuple[list[str], list[str]]]) -> set[str]:
+    """The names a command binds in exactly one place, each segment given as its words and
+    their typed text.
+
+    A builtin that sets a variable names it as a bare word (`read f`, `printf -v f`,
+    `mapfile f`, `for f`, `unset f`), so every bare word or `NAME=` prefix counts as one
+    binding of that name. A `for` list holding a word that may start with `-` gives its
+    name more than one value. A command that runs text as shell (`eval`, `source`, `.`)
+    can bind any name, so then no name is sure."""
+    bindings: Counter[str] = Counter()
     for words, typed in segments:
-        names = [w.partition("=")[0] for w in words if "=" in w]
-        assigned.update(name for name in names if d._NAME.fullmatch(name))
         argv = d._argv(words)
-        if argv[:1] == ["read"]:
-            unsure.update(w for w in argv[1:] if d._NAME.fullmatch(w))
+        while argv[:1] in (["builtin"], ["command"]):
+            argv = argv[1:]
+        if argv[:1] and argv[0] in _RUNS_TEXT:
+            return set()
+        for w in words:
+            assigned = _ASSIGNS.match(w)
+            if assigned or d._NAME.fullmatch(w):
+                bindings[assigned.group(1) if assigned else w] += 1
         if len(words) > 3 and words[0] == "for" and words[2] == "in":
             listed = [bash_words(t) for t in typed[3:]]
             if any(found is None or any(w.dash for w in found) for found in listed):
-                unsure.add(words[1])
-    return unsure | {name for name, count in assigned.items() if count > 1}
+                bindings[words[1]] += 1
+    return {name for name, count in bindings.items() if count == 1}
 
 
 def _substituted(word: str, values: dict[str, str]) -> str:
@@ -584,14 +594,14 @@ def _writes(text: str, protected: _Set, cwd: str | None, depth: int = 0) -> bool
     piped = looping = False
     fed_names: set[str] = set()
     bound: dict[str, str] = {}
-    unsure = _unsure_names([read for read in segment_words if read])
+    sure_names = _sure_names([read for read in segment_words if read])
     for seg, read in zip(p.segments, segment_words, strict=True):
         if read is None:
             if protected.text.search(seg.text):
                 return True
             continue
         paths = {name: path for name, path in bound.items() if name not in _KEPT_VARS}
-        sure = {name: path for name, path in bound.items() if name not in unsure}
+        sure = {name: path for name, path in bound.items() if name in sure_names}
         known = {**sure, "HOME": protected.home, **({"PWD": cwd} if cwd else {})}
         words = [_substituted(w, paths) for w in read[0]]
         typed = [_substituted(w, known) for w in read[1]]

@@ -126,9 +126,14 @@ def test_an_unquoted_ssh_payload_is_read_as_the_remote_shell_reads_it(home, word
         "for f in -o ~/.claude/settings.json; do sort $f ~/.claude/settings.json; done",
         "f=~/.claude/settings.json; f=-o; sort $f ~/.claude/settings.json",
         "ls | while read f; do sort $f ~/.claude/settings.json; done",
+        "for f in ~/.claude/rules/x.md; do f=-o; sort $f ~/.claude/rules/x.md; done",
+        "f=~/.claude/rules/x.md; printf -v f %s -o; sort $f ~/.claude/rules/x.md",
+        "f=~/.claude/rules/x.md; mapfile -t f; sort $f ~/.claude/rules/x.md",
+        "f=~/.claude/rules/x.md; f+=-o; sort $f ~/.claude/rules/x.md",
+        'f=~/.claude/rules/x.md; eval "$x"; sort $f ~/.claude/rules/x.md',
     ],
 )
-def test_a_name_with_more_than_one_value_is_read_as_an_expansion(home, command):
+def test_a_name_bound_in_more_than_one_place_is_read_as_an_expansion(home, command):
     assert writes_protected_path(command, f"{home}/repo", home)
 
 
