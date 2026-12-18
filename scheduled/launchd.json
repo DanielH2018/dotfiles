@@ -258,7 +258,17 @@
       "at_load": true,
       "low_priority_io": true,
       "nice": 10,
-      "log_path": "{{ .chezmoi.homeDir }}/.claude/logs/scheduled/transcript-scan.launchd.log"
+      "log_path": "{{ .chezmoi.homeDir }}/.claude/logs/scheduled/transcript-scan.launchd.log",
+      "env": {
+        "PATH": "{{ .chezmoi.homeDir }}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+      },
+      "notes": {
+        "env.PATH": [
+          "launchd's default PATH is just /usr/bin:/bin:/usr/sbin:/sbin. The scanner resolves",
+          "gitleaks, which the Brewfile installs into /opt/homebrew/bin, from PATH and exits 3",
+          "without it. ~/.local/bin holds otelq, which a Loki scan needs."
+        ]
+      }
     },
     {
       "label": "com.daniel.claude.changelog-watch",

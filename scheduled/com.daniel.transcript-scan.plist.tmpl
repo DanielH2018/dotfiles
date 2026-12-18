@@ -64,6 +64,14 @@
 		<string>--since</string>
 		<string>25</string>
 	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<!-- launchd's default PATH is just /usr/bin:/bin:/usr/sbin:/sbin. The scanner resolves
+		     gitleaks, which the Brewfile installs into /opt/homebrew/bin, from PATH and exits 3
+		     without it. ~/.local/bin holds otelq, which a Loki scan needs. -->
+		<key>PATH</key>
+		<string>{{ .chezmoi.homeDir }}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
 	<key>StartCalendarInterval</key>
 	<dict>
 		<key>Hour</key>

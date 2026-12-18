@@ -156,6 +156,14 @@ test('every program a definition runs exists in this repo', { skip }, () => {
   }
 });
 
+// launchd's own PATH is /usr/bin:/bin:/usr/sbin:/sbin, and the scanner exits 3 when it cannot
+// resolve the gitleaks the Brewfile installs.
+test("the transcript scan's PATH reaches Homebrew's gitleaks", { skip }, () => {
+  const { xml } = definitions().find((d) => d.name === 'com.daniel.transcript-scan.plist.tmpl');
+  const [pathVar] = stringValues(xml, 'PATH');
+  assert.ok(pathVar?.split(':').includes('/opt/homebrew/bin'), `PATH is ${pathVar}`);
+});
+
 // The assertions above only ever run against files that pass them, so each needs one input
 // it must reject. Same reason the .pre-commit-config.yaml rules are paired: a check that
 // fires on nothing and a check that is correct look identical from the passing side.
