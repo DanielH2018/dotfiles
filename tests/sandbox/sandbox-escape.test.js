@@ -239,3 +239,28 @@ test('every write resolves `dir` to the innermost declaration in scope', () => {
     assert.deepStrictEqual(actual, expected, `${JSON.stringify(kind)}\n${lines.join('\n')}`);
   }
 });
+
+test('a parameter, catch or loop binding shadows an outer name bound to the checkout', () => {
+  const inner = "fs.writeFileSync(path.join(dir, 'f'), '')";
+  const forms = {
+    'function parameter': `function host(t, dir) { ${inner}; }`,
+    'destructured parameter': `function host({ dir }) { ${inner}; }`,
+    'arrow with parentheses': `const host = (dir) => ${inner};`,
+    'arrow without parentheses': `const host = dir => ${inner};`,
+    'arrow with a block': `const host = async (dir) => { ${inner}; };`,
+    'method': `const o = { host(dir) { ${inner}; } };`,
+    'for...of': `for (const dir of dirs()) { ${inner}; }`,
+    'catch': `try { go(); } catch (dir) { ${inner}; }`,
+  };
+  for (const [form, line] of Object.entries(forms)) {
+    const text = ["const dir = srcPath('home');", line, inner + ';'].join('\n');
+    assert.deepStrictEqual(findEscapes(text).map((e) => e.line), [3], form);
+  }
+});
+
+test('a condition is not a parameter list, and a parameter defaulting to the checkout is one', () => {
+  const condition = "const dir = srcPath('home');\nif (dir) { fs.rmSync(dir); }";
+  assert.deepStrictEqual(findEscapes(condition).map((e) => e.line), [2]);
+  const fallback = "function host(t, dir = srcPath('home')) { fs.rmSync(dir); }";
+  assert.deepStrictEqual(findEscapes(fallback).map((e) => e.line), [1]);
+});

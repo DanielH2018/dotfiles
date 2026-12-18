@@ -210,26 +210,104 @@ function splitArgs(code, open) {
   return args; // unbalanced: the caller treats a missing argument as nothing to check
 }
 
-// The innermost `{` enclosing each offset (-1 at top level), and the `{` enclosing each
-// block. Every brace counts as a scope, object literals included: a declaration can only
-// sit inside one through a function body, which is a scope anyway.
-function blocks(code) {
-  const inner = new Int32Array(code.length);
-  const parent = new Map();
-  const open = [];
+// Matching brackets: each `{` to its `}`, and each `)` to its `(`.
+function brackets(code) {
+  const braceEnd = new Map();
+  const parenStart = new Map();
+  const braces = [];
+  const parens = [];
   for (let i = 0; i < code.length; i += 1) {
-    inner[i] = open.length ? open[open.length - 1] : -1;
-    if (code[i] === '{') { parent.set(i, inner[i]); open.push(i); }
-    else if (code[i] === '}' && open.length) open.pop();
+    const c = code[i];
+    if (c === '{') braces.push(i);
+    else if (c === '}' && braces.length) braceEnd.set(braces.pop(), i);
+    else if (c === '(') parens.push(i);
+    else if (c === ')' && parens.length) parenStart.set(i, parens.pop());
   }
-  return { inner, parent };
+  return { braceEnd, parenStart };
 }
 
-// Resolves names the way the language does: the declaration in the innermost enclosing
-// block wins, so a `dir` bound to the checkout in one test cannot taint a sibling
-// function's own `dir`. Every declaration is treated as block-scoped, `var` included.
+const skipSpace = (code, i) => {
+  while (i < code.length && /\s/.test(code[i])) i += 1;
+  return i;
+};
+
+// Where an expression-bodied arrow ends: the first `,` or `;` or unmatched closing bracket.
+function expressionEnd(code, i) {
+  let depth = 0;
+  for (; i < code.length; i += 1) {
+    const c = code[i];
+    if ('([{'.includes(c)) depth += 1;
+    else if (')]}'.includes(c)) { if (depth === 0) return i; depth -= 1; }
+    else if ((c === ',' || c === ';') && depth === 0) return i;
+  }
+  return i;
+}
+
+// A `(...)` before a `{` declares parameters unless one of these keywords opens it.
+const CONDITION = new Set(['if', 'while', 'switch', 'with']);
+
+// The names a parameter binds, and its default value if it has one. A destructuring key
+// (`{ key: name }`) is a property, not a binding, so it is skipped.
+function paramBindings({ text, at }) {
+  let depth = 0;
+  let eq = -1;
+  for (let i = 0; i < text.length && eq < 0; i += 1) {
+    const c = text[i];
+    if ('([{'.includes(c)) depth += 1;
+    else if (')]}'.includes(c)) depth -= 1;
+    else if (c === '=' && depth === 0 && text[i + 1] !== '>') eq = i;
+  }
+  const pattern = eq < 0 ? text : text.slice(0, eq);
+  const names = [...pattern.matchAll(/[A-Za-z_$][\w$]*(?!\s*:)/g)].map((m) => m[0]);
+  const fallback = eq < 0 ? null : { expr: text.slice(eq + 1), at: at + eq + 1 };
+  return names.map((name) => ({ name, fallback }));
+}
+
+// Every scope as an offset range, keyed by the offset that opens it: each `{...}` block,
+// and the body of each arrow that has no block. Every declaration is treated as
+// block-scoped, `var` included.
+function scopes(code) {
+  const { braceEnd, parenStart } = brackets(code);
+  const ranges = [...braceEnd].map(([open, close]) => ({ id: open, from: open + 1, to: close }));
+  const params = [];
+  const body = (i) => {
+    const j = skipSpace(code, i);
+    if (code[j] !== '{') ranges.push({ id: j, from: j, to: expressionEnd(code, j) });
+    return j;
+  };
+
+  for (const [close, open] of parenStart) {
+    const after = skipSpace(code, close + 1);
+    const word = trailingWord(code, open);
+    if (code.startsWith('=>', after)) {
+      params.push({ scope: body(after + 2), heads: splitArgs(code, open) });
+    } else if (code[after] === '{' && word === 'for') {
+      const m = /^(\s*(?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s+(?:of|in)\b/
+        .exec(code.slice(open + 1, close));
+      if (m) params.push({ scope: after, heads: [{ text: m[2], at: open + 1 + m[1].length }] });
+    } else if (code[after] === '{' && !CONDITION.has(word)) {
+      params.push({ scope: after, heads: splitArgs(code, open) }); // function, method or catch
+    }
+  }
+  for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*=>/g)) {
+    params.push({ scope: body(m.index + m[0].length), heads: [{ text: m[1], at: m.index }] });
+  }
+
+  const inner = new Int32Array(code.length).fill(-1);
+  const parent = new Map();
+  ranges.sort((a, b) => a.from - b.from || b.to - a.to);
+  for (const r of ranges) {
+    parent.set(r.id, r.from < code.length ? inner[r.from] : -1);
+    inner.fill(r.id, r.from, r.to);
+  }
+  return { inner, parent, params };
+}
+
+// Resolves names the way the language does: the binding in the innermost enclosing scope
+// wins, so a `dir` bound to the checkout in one test cannot taint a sibling function's own
+// `dir`, and a parameter named `dir` shadows an outer one.
 function scopedNames(code) {
-  const { inner, parent } = blocks(code);
+  const { inner, parent, params } = scopes(code);
   const declared = new Set();
   const decls = [];
   const decl = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([\s\S]{0,400}?);/g;
@@ -237,6 +315,13 @@ function scopedNames(code) {
     const key = `${inner[m.index]}:${m[1]}`;
     declared.add(key);
     decls.push({ key, expr: m[2], at: m.index + m[0].length - m[2].length - 1 });
+  }
+  for (const p of params) {
+    for (const { name, fallback } of p.heads.flatMap(paramBindings)) {
+      const key = `${p.scope}:${name}`;
+      declared.add(key);
+      if (fallback) decls.push({ key, ...fallback });
+    }
   }
   const resolve = (name, at) => {
     for (let s = inner[at]; ; s = parent.get(s)) {
