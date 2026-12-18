@@ -93,6 +93,20 @@ every named, structured rule. The reasoning and the measurements are in that fil
 --paranoid restores the full set. The cost of narrowing is real and is named there: it is
 the rule that flagged the Sonarr and Radarr admin passwords, so a deliberate audit should
 use --paranoid rather than trusting the daily run to have looked everywhere.
+
+WHY SOME MATCHES ARE DROPPED. The triage of 2026-12-18 read 34 pending findings, and every
+one was a value that is public by construction. drop_reason drops a match, before it counts,
+when it falls in one of four classes:
+
+  committed in the server repo  the value occurs verbatim in ~/server at origin/master; a
+                                secret committed to a public repo is already spent
+  renderer stub                 `stub-<key>`, the renderer's stand-in for a secret
+  key header with no body       a private-key match holding no 64-character base64 run
+  doc placeholder               starts with `your` in any case and holds no digit
+
+Every run states the count of each class in its verdict line, so a dropped class stays
+visible. A real-shaped key body, or a value one character off a committed one, still fires.
+--paranoid drops them too: the classes are about the value, not about the ruleset.
 """  # noqa: E501
 
 from __future__ import annotations
@@ -132,6 +146,34 @@ OSASCRIPT = (
     "      display notification (item 2 of argv) with title (item 1 of argv)\n"
     "    end run"
 )
+
+# The public server repo's ref that the committed-value check reads. The scan never
+# fetches, so it reads whatever the checkout last fetched.
+PUBLIC_REPO_REF = "origin/master"
+_RENDERER_STUB = re.compile(r"stub-[a-z0-9-]+")
+# A PEM body line is 64 base64 characters; no header or footer holds such a run.
+_KEY_BODY = re.compile(r"[A-Za-z0-9+/=]{64,}")
+_PLACEHOLDER = re.compile(r"your[^0-9]*", re.IGNORECASE)
+
+
+def drop_reason(rule, secret, committed):
+    """Name the class that makes a matched value public by construction, or None.
+
+    A value in one of these classes was never a credential, or was public before any
+    transcript held it, so it pages nobody. `committed(secret)` answers whether the
+    value occurs verbatim in the public server repo; it is asked last, since it runs
+    git.
+    """
+    if _RENDERER_STUB.fullmatch(secret):
+        return "renderer stub"
+    if rule == "private-key" and not _KEY_BODY.search(secret):
+        return "key header with no body"
+    if _PLACEHOLDER.fullmatch(secret):
+        return "doc placeholder"
+    if committed(secret):
+        return "committed in the server repo"
+    return None
+
 
 # --- jq-compatible JSON handling
 # --------------------------------------------------------- The shell version ran every
@@ -424,6 +466,9 @@ class Scanner:
             "CLAUDE_TRANSCRIPT_GITLEAKS_LOKI_CONFIG",
             f"{home}/.config/gitleaks/transcript-scan-loki.toml",
         )
+        # A checkout of DanielH2018/server. Missing or unreadable, no value counts as
+        # committed, so every finding still fires.
+        self.public_repo = _env("CLAUDE_TRANSCRIPT_PUBLIC_REPO", f"{home}/server")
         # A finding outlives the process that found it, and neither unattended caller
         # keeps the verdict: session-end.sh backgrounds this with its output discarded,
         # and the timer's journal line is read by nobody. A desktop notification does
@@ -474,6 +519,8 @@ class Scanner:
         # accepted in an EARLIER run.
         self.seen = set()
         self.baselined = set()
+        # drop_reason's class -> how many matches it dropped, for the verdict line.
+        self.dropped = {}
         # This run's unbaselined fingerprints, in order, for the pending marker's dedupe
         # below.
         self.new_fps = []
@@ -613,11 +660,10 @@ class Scanner:
         # Basename for a transcript, the range itself for Loki -- both already identify
         # the finding, and the JSONL record keeps the unabridged source either way.
         tok_label = src.rsplit("/", 1)[-1]
-        # --redact keeps the finding from repeating the secret into the journal and the
-        # log file. A detector that prints what it found is a second copy of the leak.
+        # No --redact: drop_reason needs the matched value. The report reaches only this
+        # process's memory, and _value_and_match redacts before anything is written.
         args = [
             "stdin",
-            "--redact",
             "--no-banner",
             *rules,
             "--report-format",
@@ -656,6 +702,11 @@ class Scanner:
             if fp in self.baselined:
                 self.known += 1
                 continue
+            secret, match = self._value_and_match(item)
+            reason = drop_reason(rule, secret, self._in_public_repo)
+            if reason:
+                self.dropped[reason] = self.dropped.get(reason, 0) + 1
+                continue
             self.found += 1
             self.new_fps.append(fp)
             # Rule id, line, source, fingerprint and the redacted match. Enough to find
@@ -664,14 +715,12 @@ class Scanner:
             # --accept-baseline and any later triage read, so it keeps every field;
             # stdout gets a line a person can scan.
             #
-            # The match is gitleaks' own `Match` under --redact, which replaces the
-            # secret with REDACTED and leaves the framing around it, for example
-            # `API_KEY=REDACTED`.
+            # The match is gitleaks' `Match` with the secret replaced by REDACTED, which
+            # leaves the framing around it, for example `API_KEY=REDACTED`.
             # The framing is the only record of WHAT fired: the hashed line is gone once
             # the slice ages out, and #847 could not be triaged because a re-fetched
             # slice's line no longer showed what matched. Capped, since a multi-line
             # match such as a private key would otherwise copy its framing in full.
-            match = self._redacted_match(item)
             self._append(
                 self.log,
                 f'{{"ts":{_json_str(_now())},"transcript":{_json_str(src)},"rule":{_json_str(rule)},'
@@ -698,16 +747,50 @@ class Scanner:
         return parts[0], parts[1] if len(parts) > 1 else ""
 
     @staticmethod
-    def _redacted_match(item):
-        """Return gitleaks' redacted `Match` for a report entry, capped at 200 chars.
+    def _value_and_match(item):
+        """Return a report entry's (`Secret`, `Match` with that secret redacted).
 
-        Returns "" when the entry has no string `Match`. The caller must have run
-        gitleaks with --redact; this does no redaction of its own.
+        The match has every copy of the secret replaced by REDACTED, as gitleaks'
+        --redact does, and is capped at 200 chars. A field that is not a string reads as
+        "". Only the match may be written anywhere; the secret must stay in memory.
         """
-        match = item.get("Match") if isinstance(item, dict) else None
-        if not isinstance(match, str):
+
+        def field(name):
+            v = item.get(name) if isinstance(item, dict) else None
+            return v if isinstance(v, str) else ""
+
+        secret, match = field("Secret"), field("Match")
+        if secret:
+            match = match.replace(secret, "REDACTED")
+        return secret, match if len(match) <= 200 else match[:200] + "..."
+
+    def _in_public_repo(self, value):
+        """True when `value` occurs verbatim in the public server repo's checkout.
+
+        The value goes to git on stdin, never argv. `-f` reads one pattern per line, so
+        a multi-line value is never asked: its header line alone could match.
+        """
+        if not value or "\n" in value or "\r" in value:
+            return False
+        try:
+            proc = subprocess.run(
+                ["git", "-C", self.public_repo, "grep", "-q", "-F", "-f", "-",
+                 PUBLIC_REPO_REF, "--"],
+                input=value.encode("utf-8", "surrogateescape") + b"\n",
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )  # fmt: skip
+        except OSError:
+            return False
+        return proc.returncode == 0
+
+    def _dropped_note(self):
+        """The verdict's count of dropped public values, or "" when none was dropped."""
+        if not self.dropped:
             return ""
-        return match if len(match) <= 200 else match[:200] + "..."
+        classes = ", ".join(f"{n} {why}" for why, n in sorted(self.dropped.items()))
+        total = sum(self.dropped.values())
+        return f" {total} public value(s) dropped: {classes}."
 
     @staticmethod
     def _line_hash(lines, number):
@@ -950,7 +1033,7 @@ class Scanner:
             _out(
                 f"\nincomplete — nothing new in {self.scanned} source(s) scanned in "
                 f"{stores}, {self.known} baselined; {self.failed} failed: "
-                f"{failed_names}."
+                f"{failed_names}.{self._dropped_note()}"
             )
             return 3
 
@@ -961,11 +1044,14 @@ class Scanner:
         if self.known > 0:
             _out(
                 f"\nno new findings — {self.scanned} source(s) scanned in {stores}, "
-                f"{self.known} already baselined."
+                f"{self.known} already baselined.{self._dropped_note()}"
             )
             return 0
 
-        _out(f"\nclean — {self.scanned} source(s) scanned in {stores}.")
+        _out(
+            f"\nclean — {self.scanned} source(s) scanned in {stores}."
+            f"{self._dropped_note()}"
+        )
         return 0
 
     def scan_loki(self, rules):
@@ -1188,6 +1274,7 @@ class Scanner:
         _out(
             f"\n{self.found} new finding(s) — {split}. "
             f"{self.known} baselined, {self.scanned} source(s) scanned."
+            f"{self._dropped_note()}"
         )
         if partial:
             _out(f"  Not scanned: {failed_names}")

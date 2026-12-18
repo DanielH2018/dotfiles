@@ -118,6 +118,8 @@ function sandbox() {
     // ~/.claude/logs/transcript-leaks-pending, so a suite run would raise a credential
     // statusline alert for the operator out of a test fixture.
     pending: path.join(dir, 'pending.tsv'),
+    // Absent unless a test builds it. Left unset, the scanner greps the operator's ~/server.
+    publicRepo: path.join(dir, 'public-repo'),
   };
 }
 
@@ -137,6 +139,7 @@ function run(args, sb, extraEnv = {}) {
       CLAUDE_TRANSCRIPT_GITLEAKS_CONFIG: sb.glConfig,
       CLAUDE_TRANSCRIPT_GITLEAKS_LOKI_CONFIG: sb.glLokiConfig,
       CLAUDE_TRANSCRIPT_LEAK_PENDING: sb.pending,
+      CLAUDE_TRANSCRIPT_PUBLIC_REPO: sb.publicRepo,
       GITLEAKS_BIN: GITLEAKS,
       ...extraEnv,
     },
@@ -175,7 +178,8 @@ test('the finding never carries the secret itself', { skip }, () => {
   run(['--session', path.join(sb.projects, 'dirty.jsonl')], sb);
   const logged = fs.readFileSync(sb.log, 'utf8');
   // A detector that prints what it found is a second copy of the leak, in a file that is
-  // not itself scanned. --redact is what prevents that, and this is its regression guard.
+  // not itself scanned. The scanner redacts the match to prevent that, and this is its
+  // regression guard.
   assert.doesNotMatch(logged, /ghp_9tQz/, 'the log must not repeat the token');
   assert.match(logged, /"secret":"\[redacted\]"/);
   assert.match(logged, /"rule":"github-pat"/);
@@ -1013,4 +1017,146 @@ test('--through alone, or with a value that is not a marker stamp, is a usage er
   // A loose value compares as a string, so `9` would sort after every stamp and accept all.
   assert.strictEqual(run(['--accept-baseline', '--through', '9'], sb).status, 2);
   assert.strictEqual(fs.existsSync(sb.baseline), false, 'nothing is baselined');
+});
+
+// --- values public by construction -------------------------------------------------------
+// The 2026-12-18 triage found every pending finding was one of these classes. Each test
+// below scans a dropped value beside one that must still fire, and checks the verdict
+// counts the drop. Fixtures are assembled at runtime: written out, each would trip this
+// repo's own pre-commit gitleaks.
+const pemHead = (kind) => `-----BEGIN ${kind} PRIVATE KEY-----`;
+const pemFoot = (kind) => `-----END ${kind} PRIVATE KEY-----`;
+
+function findingRules(sb) {
+  return fs.readFileSync(sb.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).rule);
+}
+
+function scanText(text, env = {}) {
+  const sb = sandbox();
+  fs.writeFileSync(sb.glConfig, NARROW);
+  return { sb, r: run(['--session', writeTranscript(sb, 'case.jsonl', text)], sb, env) };
+}
+
+// A checkout of the public repo holding `text`, with the origin/master ref the scanner reads.
+function publicRepo(sb, text) {
+  const git = (...args) => execFileSync('git', ['-C', sb.publicRepo, ...args], {
+    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@t' },
+  });
+  fs.mkdirSync(sb.publicRepo);
+  git('init', '-q');
+  fs.writeFileSync(path.join(sb.publicRepo, 'fixture.py'), text);
+  git('add', '.');
+  git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'x');
+  git('update-ref', 'refs/remotes/origin/master', 'HEAD');
+}
+
+test('a renderer stub is dropped and counted; a real-shaped secret beside it fires', { skip }, () => {
+  const stub = ['stub', 'monitor', 'discord', 'webhook', 'url'].join('-');
+  const { sb, r } = scanText(`DISCORD_CLIENT_SECRET="${stub}"\nDISCORD_CLIENT_SECRET=Q${derive('discord-client-secret', 31)}`);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(findingRules(sb), ['discord-client-secret']);
+  assert.match(r.stdout, /1 public value\(s\) dropped: 1 renderer stub\./);
+});
+
+test('a private-key header with no key body is dropped and counted', { skip }, () => {
+  const text = `    secret = "${pemHead('OPENSSH')}"\n`
+    + '    with pytest.raises(ValueError, match=r"expected 7 lines from the host read") as err:\n'
+    + `${pemFoot('OPENSSH')}`;
+  const { r } = scanText(text);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /clean — 1 source\(s\) scanned in transcripts\. 1 public value\(s\) dropped: 1 key header with no body\./);
+});
+
+test('a real-shaped key body fires, even with its header line committed', { skip }, () => {
+  // git grep -f reads a pattern per line, so a multi-line value asked whole would match on
+  // its header alone.
+  const body = [1, 2, 3].map((i) => derive(`pem body ${i}`, 64)).join('\n');
+  const sb = sandbox();
+  fs.writeFileSync(sb.glConfig, NARROW);
+  publicRepo(sb, `secret = "${pemHead('RSA')}"\n`);
+  const r = run(['--session', writeTranscript(sb, 'key.jsonl', `${pemHead('RSA')}\n${body}\n${pemFoot('RSA')}`)], sb);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(findingRules(sb), ['private-key']);
+  assert.doesNotMatch(r.stdout, /dropped/);
+});
+
+test('a YOUR- documentation placeholder is dropped and counted; a real-shaped token fires', { skip }, () => {
+  const placeholder = ['YOUR', 'TOKEN'].join('-');
+  const { sb, r } = scanText(`curl -H 'Authorization: token ${placeholder}' https://api.github.com/user\n`
+    + `curl -H 'Authorization: token Q${derive('curl auth header', 39)}' https://api.github.com/user`);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(findingRules(sb), ['curl-auth-header']);
+  assert.match(r.stdout, /1 public value\(s\) dropped: 1 doc placeholder\./);
+});
+
+test('a value committed in the public repo is dropped; one character off still fires', { skip }, () => {
+  const committed = syntheticPat('committed in the public repo');
+  const last = committed.at(-1);
+  const offByOne = committed.slice(0, -1) + (last === 'Q' ? 'R' : 'Q');
+  const sb = sandbox();
+  fs.writeFileSync(sb.glConfig, NARROW);
+  publicRepo(sb, `VECTOR = "${committed}"\n`);
+  const r = run(['--session', writeTranscript(sb, 'repo.jsonl', `GITHUB_TOKEN=${committed}\nGITHUB_TOKEN=${offByOne}`)], sb);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(findingRules(sb), ['github-pat']);
+  assert.match(r.stdout, /1 public value\(s\) dropped: 1 committed in the server repo\./);
+  assert.doesNotMatch(fs.readFileSync(sb.log, 'utf8'), new RegExp(offByOne.slice(4)), 'the log must not repeat the value');
+});
+
+test('drop_reason drops exactly the four classes, over enumerated and seeded inputs', { skip: PYTHON ? false : 'python3 unavailable' }, () => {
+  // The pure core, loaded from the scanner. Each class is checked against inputs one step
+  // outside it, which must still count.
+  const out = execFileSync(PYTHON, ['-c', `
+import importlib.util, random
+from importlib.machinery import SourceFileLoader
+loader = SourceFileLoader("scan", ${JSON.stringify(SCANNER)})
+spec = importlib.util.spec_from_loader("scan", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+never = lambda v: False
+rng = random.Random(1597)
+B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+bad = []
+
+head, foot = "-----BEGIN RSA PRIV" "ATE KEY-----", "-----END RSA PRIV" "ATE KEY-----"
+for n in range(0, 81):
+    body = "".join(rng.choice(B64) for _ in range(n))
+    key = f"{head}\\n{body}\\n{foot}"
+    want = "key header with no body" if n < 64 else None
+    if m.drop_reason("private-key", key, never) != want:
+        bad.append(("private-key", n))
+    if m.drop_reason("generic-api-key", key, never) is not None:
+        bad.append(("other rule", n))
+
+for mask in range(16):
+    word = "".join(c.upper() if mask >> i & 1 else c for i, c in enumerate("your"))
+    for tail in ("-TOKEN", "_CLIENT_ID:YOUR_CLIENT_SECRET", "", "-token-here"):
+        if m.drop_reason("curl-auth-header", word + tail, never) != "doc placeholder":
+            bad.append(("placeholder", word + tail))
+        digit = word + tail + str(rng.randrange(10))
+        if m.drop_reason("curl-auth-header", digit, never) is not None:
+            bad.append(("placeholder with digit", digit))
+        if m.drop_reason("curl-auth-header", "x" + word + tail, never) is not None:
+            bad.append(("placeholder not leading", word + tail))
+
+STUB = "abcdefghijklmnopqrstuvwxyz0123456789-"
+for _ in range(500):
+    stub = "stub-" + "".join(rng.choice(STUB) for _ in range(rng.randrange(1, 40)))
+    if m.drop_reason("discord-client-secret", stub, never) != "renderer stub":
+        bad.append(("stub", stub))
+    i = rng.randrange(5, len(stub) + 1)
+    off = stub[:i] + rng.choice("ABCXYZ_./") + stub[i:]
+    if m.drop_reason("discord-client-secret", off, never) is not None:
+        bad.append(("stub with a foreign char", off))
+
+for _ in range(200):
+    value = "Q" + "".join(rng.choice(B64) for _ in range(39))
+    if m.drop_reason("github-pat", value, lambda v: v == value) != "committed in the server repo":
+        bad.append(("committed", value))
+    if m.drop_reason("github-pat", value, never) is not None:
+        bad.append(("not committed", value))
+print(bad)
+`], { encoding: 'utf8' });
+  assert.strictEqual(out.trim(), '[]');
 });
