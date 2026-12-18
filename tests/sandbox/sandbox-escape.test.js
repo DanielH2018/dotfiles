@@ -325,6 +325,25 @@ test('an arrow body wrapped at an operator keeps its parameter shadowing an oute
   });
 });
 
+test('a template literal spanning lines stays one expression', () => {
+  const TEMPLATES = [
+    '`\n${X}/x`',
+    '`text\n\nmore ${X}`',
+    '`${ { a: 1 }.a }\n${X}`',
+    '`${`\n`}\n${X}`',
+    '`${f(`\n${g}`)}\n${X}`',
+  ];
+  const lineOf = (text, needle) => text.slice(0, text.indexOf(needle)).split('\n').length;
+  for (const template of TEMPLATES) {
+    for (const semi of [';', '']) {
+      const decl = `const dir = ${template.replace('X', "srcPath('x')")}${semi}\nfs.rmSync(dir)${semi}`;
+      assert.deepStrictEqual(lines(decl), [decl.split('\n').length], decl);
+      const arrow = `const f = (dir = srcPath('x')) => ${template.replace('X', 'fs.rmSync(dir)')}${semi}`;
+      assert.deepStrictEqual(lines(arrow), [lineOf(arrow, 'fs.rmSync')], arrow);
+    }
+  }
+});
+
 test('a line break that no operator carries ends an arrow body', () => {
   const forms = {
     'plain line': 'ok\nfs.rmSync(dir);',

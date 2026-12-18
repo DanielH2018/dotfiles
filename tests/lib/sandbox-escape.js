@@ -245,16 +245,20 @@ function continuesPast(code, newline) {
 }
 
 // Where an expression that starts at `i` ends: the first unmatched closing bracket, or `,`
-// `;` or a newline outside brackets that no operator carries over. Ending too early loses a
-// parameter's binding for the lines after the cut, so a newline inside a wrapped ternary or
-// `&&` chain must not end it.
+// `;` or a newline outside brackets and template literals that no operator carries over.
+// Ending too early loses a parameter's binding for the lines after the cut, so a newline
+// inside a wrapped ternary, an `&&` chain or a multi-line template must not end it. The
+// template text is blanked, so only its backticks and `${` remain to track.
 function expressionEnd(code, i) {
-  let depth = 0;
+  const open = [];
   for (; i < code.length; i += 1) {
     const c = code[i];
-    if ('([{'.includes(c)) depth += 1;
-    else if (')]}'.includes(c)) { if (depth === 0) return i; depth -= 1; }
-    else if (depth > 0) continue;
+    if (open.at(-1) === '`') {
+      if (c === '`') open.pop();
+      else if (c === '$' && code[i + 1] === '{') { open.push('{'); i += 1; }
+    } else if ('([{`'.includes(c)) open.push(c);
+    else if (')]}'.includes(c)) { if (open.length === 0) return i; open.pop(); }
+    else if (open.length > 0) continue;
     else if (c === ',' || c === ';') return i;
     else if (c === '\n' && !continuesPast(code, i)) return i;
   }
