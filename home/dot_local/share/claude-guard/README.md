@@ -451,8 +451,9 @@ the call carries no session cwd, when a `cd` or directory option names a variabl
 `~user` or a glob, when a runner such as `bash -c '…'`, `eval` or a heredoc fed to a shell
 holds a `cd` the segment parse does not follow, or when `find` or `fd` searches
 subdirectories. A directory is also unknown when a pipeline stage that holds the name
-pipes into a later `xargs` or `parallel` stage, as in `git ls-files | grep -i Foo.SECRET
-| xargs cat`, which opens a match from any subdirectory. It is unknown, too, when the name
+pipes, with `|` or `|&`, into a later `xargs`, `parallel` or `while read` stage, as in
+`git ls-files | grep -i Foo.SECRET | xargs cat`, which opens a match from any
+subdirectory. A command substitution that feeds a reader is not covered (#1579). It is unknown, too, when the name
 runs under an executor whose own words expand, such as `chroot "$root" cat Kind.SECRET` or
 `systemd-run --working-directory "$d" …`. A variable among the read command's own
 operands, as in `grep -n Kind.SECRET "$f"`, does not count. A `cd` or `find` inside

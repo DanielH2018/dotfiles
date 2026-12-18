@@ -5113,8 +5113,9 @@ _CHDIR_OPTION = re.compile(
 _SECRET_NAME = re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Za-z0-9_]+\.secret(?![A-Za-z0-9_])")
 # Commands that match a name in every subdirectory, which one listing cannot rule out.
 _FILE_SEARCHES = frozenset({"find", "fd", "fdfind"})
-# Commands that run a command on each name a pipe feeds them.
-_NAME_FEEDS = frozenset({"xargs", "parallel"})
+# Commands that hand each name a pipe feeds them to another command: `read` is the head of
+# a `while read f; do cat "$f"; done` loop.
+_NAME_FEEDS = frozenset({"xargs", "parallel", "read"})
 
 
 class SecretNameScope(NamedTuple):
@@ -5130,8 +5131,8 @@ class SecretNameScope(NamedTuple):
             cwd, a `cd` or directory option to `-`, `~user`, a variable or a glob, a
             `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
             or a heredoc body, a `find` or `fd` that searches subdirectories, a name
-            piped into `xargs` or `parallel` (`_pipes_name_to_feed`), or a name run under
-            an executor whose own words expand (`_runs_under_expansion`). Only
+            piped into `xargs`, `parallel` or `while read` (`_pipes_name_to_feed`), or a
+            name run under an executor whose own words expand (`_runs_under_expansion`). Only
             `_runnable_text` is read for the first four, so a commit message changes no
             directory.
     """
@@ -5168,18 +5169,20 @@ def _runs_any(argv: list[str], programs: frozenset[str]) -> bool:
 
 
 def _pipes_name_to_feed(command: str, names: list[str]) -> bool:
-    """Whether a pipeline stage that holds one of `names` pipes into a later `xargs` or
-    `parallel` stage. `git ls-files | grep -i Foo.SECRET | xargs cat` opens whatever the
-    filter matches, in any subdirectory and in any case, while `git ls-files | xargs grep
-    Kind.SECRET` only searches for the name. A command the parser refuses counts when it
-    names either program anywhere."""
+    """Whether a pipeline stage that holds one of `names` pipes into a later `xargs`,
+    `parallel` or `while read` stage. `git ls-files | grep -i Foo.SECRET | xargs cat` opens
+    whatever the filter matches, in any subdirectory and in any case, while `git ls-files |
+    xargs grep Kind.SECRET` only searches for the name. A command the parser refuses counts
+    when it names one of those programs anywhere."""
     p = parse(command)
     if not p.ok:
         return any(posixpath.basename(w) in _NAME_FEEDS for w in normalize(command).split())
     fed = False
     for seg in p.segments:
         words = _words(seg.text)
-        if fed and words and _runs_any(_argv(_command_words(words)), _NAME_FEEDS):
+        if not words:  # the empty segment the parser cuts after the `|` of `|&`
+            continue
+        if fed and _runs_any(_argv(_command_words(words)), _NAME_FEEDS):
             return True
         fed = seg.sep == "|" and (fed or _mentions(seg.text, names))
     return False
@@ -5322,7 +5325,7 @@ def secret_name_on_disk(command: str, cwd: str | None, home: str) -> Verdict | N
             + ". A case-insensitive "
             "filesystem opens such a name as a *.secret file, and the guard cannot list a "
             "directory this command runs in (no session cwd, a `cd` or wrapper directory it "
-            "cannot follow, a search of subdirectories, a match piped into xargs, or a "
+            "cannot follow, a search of subdirectories, a match piped into a command, or a "
             "directory it cannot read) to rule that file out.",
         )
     return None

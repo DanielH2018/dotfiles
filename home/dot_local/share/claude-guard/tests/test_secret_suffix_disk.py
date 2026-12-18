@@ -236,17 +236,25 @@ def test_each_followed_cd_adds_its_directory():
 
 LISTERS = ["git ls-files", "rg --files", "ls -R", "fd -t f", "git ls-files -z"]
 NAME_FILTERS = ["grep -i {}", "rg -i {}", "grep -iF {}", "grep {}", "rg --ignore-case {}"]
-MIDDLES = ["", " | sort", " | head -5", " | tr -d x"]
-FEEDS = ["xargs cat", "xargs -I{} cat {}", "xargs -0 cat", "parallel cat", "nice xargs cat"]
+MIDDLES = ["", " | sort", " |& head -5", " | tr -d x"]
+FEEDS = [
+    "xargs cat",
+    "xargs -I{} cat {}",
+    "xargs -0 cat",
+    "parallel cat",
+    "nice xargs cat",
+    'while read f; do cat "$f"; done',
+    'while IFS= read -r f; do cat "$f"; done',
+]
 
 
 def test_a_name_filter_piped_into_xargs_leaves_the_directory_unknown():
     rng = random.Random(1562)
     for _ in range(300):
         name_filter = rng.choice(NAME_FILTERS).format(_exempt_name(rng))
-        command = (
-            f"{rng.choice(LISTERS)} | {name_filter}{rng.choice(MIDDLES)} | {rng.choice(FEEDS)}"
-        )
+        pipe = rng.choice(("|", "|&"))
+        feed = rng.choice(FEEDS)
+        command = f"{rng.choice(LISTERS)} | {name_filter}{rng.choice(MIDDLES)} {pipe} {feed}"
         assert d.secret_name_scope(command, "/w", HOME).unresolved, command
 
 
