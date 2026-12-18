@@ -5142,7 +5142,7 @@ class SecretNameScope(NamedTuple):
             or a heredoc body, a `find` or `fd` that searches subdirectories, a name
             piped into `xargs`, `parallel` or `while read`, or filtering a pipe inside a
             command substitution whose output a command may open or a process
-            substitution one of those reads on stdin (`_pipes_name_to_feed`),
+            substitution one of those reads (`_pipes_name_to_feed`),
             or a name run under an executor
             whose own words expand (`_runs_under_expansion`). Only `_runnable_text` is read
             for the first four, so a commit message changes no directory, even one that
@@ -5204,6 +5204,8 @@ def _pipes_name_to_feed(command: str, names: list[str], output_opened: bool = Fa
         if fed and _runs_any(_argv(_command_words(words)), _NAME_FEEDS):
             return True
         holds = _mentions(seg.text, names)
+        if (fed or holds) and _writes_to_feed(seg.text):
+            return True
         if output_opened and piped and holds:
             return True
         fed = seg.sep == "|" and (fed or holds)
@@ -5214,6 +5216,18 @@ def _pipes_name_to_feed(command: str, names: list[str], output_opened: bool = Fa
         _pipes_name_to_feed(command[s.body : s.end - 1], names, o)
         for s, o in zip(spans, opened, strict=True)
     )
+
+
+def _writes_to_feed(text: str) -> bool:
+    """Whether the segment `text` writes into a `>( )` whose body runs `xargs`, `parallel`
+    or `read`, as `tee >(xargs cat)` does."""
+    for span in substitution_spans(text) or ():
+        if span.kind != "procsub" or text[span.start] != ">":
+            continue
+        body = parse(text[span.body : span.end - 1]).segments
+        if any(_runs_any(_argv(_command_words(_words(b.text) or [])), _NAME_FEEDS) for b in body):
+            return True
+    return False
 
 
 _READ_SPANS = frozenset({"paren", "backtick", "procsub"})
@@ -5228,7 +5242,7 @@ def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -
     """For each of `spans`, whether the command around it may open what it prints.
 
     A process substitution hands its output to the command as file content, not operands,
-    so it is opened only on the stdin of `xargs`, `parallel` or `read` (`_feeds_stdin`).
+    so it is opened only when it feeds `xargs`, `parallel` or `read` (`_feeds_names`).
     `echo` and `printf` pass a command substitution on, so they open it only when
     `output_opened` says what `command` prints is opened or `_keeps_output` says the output
     goes somewhere a later command reads. The message of `git commit -m` opens nothing. Any
@@ -5250,7 +5264,7 @@ def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -
                 continue
             at = next((j for j, w in enumerate(argv) if mark in w), None)
             if span.kind == "procsub":
-                opened[i] = _feeds_stdin(pieces, k, mark)
+                opened[i] = _feeds_names(pieces, k, mark)
             elif posixpath.basename(argv[0]) in _OPERAND_ECHOES:
                 opened[i] = output_opened or _keeps_output(seg.sep, argv)
             elif argv[:2] == ["git", "commit"] and at is not None:
@@ -5259,14 +5273,23 @@ def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -
     return opened
 
 
-def _feeds_stdin(pieces: list[list[str]], k: int, mark: str) -> bool:
-    """Whether the word `mark` in the segment words `pieces[k]` is a `<` redirect's source
-    that `xargs`, `parallel` or `read` takes on stdin. A redirect on a closing word such as
-    `done`, `fi` or `}` feeds every command of the compound it closes, so `while read f; do
-    …; done < <(…)` and `{ xargs cat; } < <(…)` both read it."""
+_LIST_FEEDS = frozenset({"xargs", "parallel"})
+_ARG_FILE_OPTIONS = frozenset({"-a", "--arg-file", "::::"})
+
+
+def _feeds_names(pieces: list[list[str]], k: int, mark: str) -> bool:
+    """Whether the process substitution `mark` in the segment words `pieces[k]` hands its
+    lines to `xargs`, `parallel` or `read`: as the argument file of `xargs -a`,
+    `--arg-file` or `parallel ::::`, or on stdin through a `<` redirect. A redirect on a
+    closing word such as `done`, `fi` or `}` feeds every command of the compound it closes,
+    so `while read f; do …; done < <(…)` and `{ xargs cat; } < <(…)` both read it."""
     words = pieces[k]
-    at = words.index(mark) if mark in words else 0
-    if at == 0 or words[at - 1] != "<":
+    at = next((j for j, w in enumerate(words) if mark in w), 0)
+    word, before = words[at] if words else "", words[at - 1] if at else ""
+    glued = word in (f"-a{mark}", f"--arg-file={mark}")
+    if glued or (word == mark and before in _ARG_FILE_OPTIONS):
+        return _runs_any(_argv(_command_words(words)), _LIST_FEEDS)
+    if word != mark or before != "<":
         return False
     if words[0] not in _CLOSERS:
         return _runs_any(_argv(_command_words(words[: at - 1] + words[at + 1 :])), _NAME_FEEDS)
@@ -5324,7 +5347,7 @@ def _runs_under_expansion(command: str, names: list[str]) -> bool:
 _OPTION_LIKE_VALUES = ("-O", "O", "o")
 
 
-def _runs_no_literal_word(seg: Segment) -> bool:
+def runs_no_literal_word(seg: Segment) -> bool:
     """Whether `segment_runs_no_word` proves `seg` inert once each `$NAME` or `${NAME}`
     inside double quotes is read as a literal: the expansion is one word of data to such
     a command, as in `git commit -m "$r find Kind.SECRET"`.
@@ -5341,36 +5364,14 @@ def _runs_no_literal_word(seg: Segment) -> bool:
     )
 
 
-def expansion_may_run_program(text: str) -> bool:
-    """Whether the one segment `text` runs rg or git grep with a `$` word that may become an
-    option that runs a program, such as rg's `--pre=sh` or git grep's `-Osh`.
-
-    A guard that reads the words as typed sees `"$o"` as a pattern. So a segment holding a
-    `$` must pass `_runs_no_literal_word`, whose rg and git grep rows tell an option from an
-    operand: `rg -- "$o" x` and `rg -e "$o" x` pass, while `rg "$o" x`, `git grep -n"$o"`,
-    an unquoted `$o` and an expansion other than `$NAME` or `${NAME}` do not. A segment
-    `shlex` cannot split counts, since no guard can read it either."""
-    try:
-        argv = shlex.split(text)
-    except ValueError:
-        return True
-    if "$" not in text or not argv:
-        return False
-    name = posixpath.basename(argv[0])
-    if name != "rg" and not (name == "git" and "grep" in argv[1:]):
-        return False
-    p = parse(text)
-    return not (p.ok and len(p.segments) == 1 and _runs_no_literal_word(p.segments[0]))
-
-
 def _runnable_text(command: str) -> str:
     """The normalised text of `command` a shell may run: each segment except one
-    `_runs_no_literal_word` proves inert and that pipes into nothing, and every heredoc
+    `runs_no_literal_word` proves inert and that pipes into nothing, and every heredoc
     body. The whole command when the parse refuses it or it holds a substitution."""
     p = parse(command)
     if not p.ok or p.substitutions:
         return normalize(command)
-    kept = [s.text for s in p.segments if s.sep == "|" or not _runs_no_literal_word(s)]
+    kept = [s.text for s in p.segments if s.sep == "|" or not runs_no_literal_word(s)]
     return normalize("\n".join([*kept, *(b for s in p.segments for b in s.heredocs)]))
 
 

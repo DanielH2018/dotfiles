@@ -501,6 +501,10 @@ def test_gap_is_clean_and_is_flagged(clean, flagged, home):
         ('rg -- "$o" pattern', 'rg "$o" pattern .'),
         ('rg -e "$o" .', "rg $o pattern ."),
         ("git grep -n foo", 'git grep "$o" pattern'),
+        ("fd -t f x", 'fd "$o" sh pattern'),
+        ("find . -name x", 'find . "$o" sh {} +'),
+        ("sort -u f", 'sort "$o" out x'),
+        ("git diff --stat", 'git diff "$o"'),
     ],
 )
 def test_an_expansion_where_a_program_option_could_stand_is_flagged(clean, flagged, home):

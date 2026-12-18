@@ -288,7 +288,7 @@ def test_a_name_filter_in_a_substitution_nothing_opens_leaves_the_directory_know
         assert not d.secret_name_scope(command, "/w", HOME).unresolved, command
 
 
-STDIN_FEEDS = [
+PROCSUB_FEEDS = [
     "xargs cat < {}",
     "parallel cat < {}",
     "nice xargs -0 cat < {}",
@@ -300,6 +300,9 @@ STDIN_FEEDS = [
     "for x in 1; do xargs cat; done < {}",
     "{{ xargs cat; }} < {}",
     'if read f; then cat "$f"; fi < {}',
+    "xargs -a {} cat",
+    "xargs --arg-file={} cat",
+    "parallel cat :::: {}",
 ]
 NO_FEED = ["cat {}", "wc -l < {}", "diff {} f", "xargs cat {}", "sort < {}"]
 NO_FEED += ['for f in a; do cat "$f"; done < {}']
@@ -308,8 +311,18 @@ NO_FEED += ['for f in a; do cat "$f"; done < {}']
 def test_a_name_filter_in_a_process_substitution_a_feed_reads_leaves_the_directory_unknown():
     rng = random.Random(1604)
     for _ in range(300):
-        command = rng.choice(STDIN_FEEDS).format(f"<({_filtered_listing(rng)})")
+        command = rng.choice(PROCSUB_FEEDS).format(f"<({_filtered_listing(rng)})")
         assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+def test_a_name_filter_written_into_a_process_substitution_feed_leaves_the_directory_unknown():
+    rng = random.Random(1608)
+    for _ in range(300):
+        command = f"{_filtered_listing(rng)} | tee >({rng.choice(FEEDS)})"
+        assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+    for reader in ("wc -l", "sort", "cat"):
+        command = f"git ls-files | grep -i {_exempt_name(rng)} | tee >({reader})"
+        assert not d.secret_name_scope(command, "/w", HOME).unresolved, command
 
 
 def test_a_name_filter_in_a_process_substitution_no_feed_reads_leaves_the_directory_known():

@@ -1543,6 +1543,26 @@ def test_every_expansion_spelling_in_an_option_slot_is_not_allowed(main):
             assert not allowed(command, main), command
 
 
+GUARDED_OPTION_SLOTS = [
+    "fd {} sh pattern",
+    "find . {} sh {{}} +",
+    "sort {} out x",
+    "sed {} f",
+    "git diff {}",
+    "git show {}",
+    "git diff --stat {}",
+    "git -C /x diff {}",
+    "git ls-remote {}",
+]
+
+
+def test_every_expansion_spelling_in_a_guarded_verb_is_not_allowed(main):
+    for slot in GUARDED_OPTION_SLOTS:
+        for expansion in EXPANSIONS:
+            command = slot.format(expansion)
+            assert not allowed(command, main), command
+
+
 @pytest.mark.parametrize(
     "command",
     [

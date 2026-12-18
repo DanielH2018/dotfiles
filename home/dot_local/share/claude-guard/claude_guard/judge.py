@@ -46,8 +46,9 @@ from claude_guard.checks.worktree_scratch import (
     worktree_rm_safe,
     worktree_stash_drop_safe,
 )
-from claude_guard.deny import expansion_may_run_program, python_reads_heredoc
+from claude_guard.deny import python_reads_heredoc
 from claude_guard.gitread import git_read
+from claude_guard.readonly import option_from_expansion
 from claude_guard.rules import Rules
 from claude_guard.segment import parse
 from claude_guard.substitution import INERT_COMMANDS, PLACEHOLDER, mask
@@ -1224,7 +1225,7 @@ def judge_segment(
     # and admits only its read-only subcommands.
     if word == "git":
         try:
-            if git_readonly(shlex.split(part)) and not expansion_may_run_program(part):
+            if git_readonly(shlex.split(part)) and not option_from_expansion(part):
                 return True, "git-readonly-check"
         except ValueError:
             pass
@@ -1232,7 +1233,7 @@ def judge_segment(
         # Its argv is read off the redirect-stripped text, so a trailing `2>&1` is not
         # counted as an argument.
         try:
-            if git_read(shlex.split(redir)):
+            if git_read(shlex.split(redir)) and not option_from_expansion(redir):
                 return True, "git-read-check"
         except ValueError:
             pass

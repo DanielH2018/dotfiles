@@ -89,14 +89,15 @@ from that file plus the project's `.claude/settings.json` and `settings.local.js
 read by the verb tables. The settings therefore carry no allow rule for `ls`, `grep`,
 `find`, `sort` or any other command those tables prove, and
 `tests/test_readonly.py` fails when one is added. A guarded verb is granted only the forms
-its guard proves, so `find -fls out` and `sort -o out` reach the prompt. An `rg` or
-`git grep` segment that holds a `$` is granted only when `deny.expansion_may_run_program`
-proves the expansion cannot become rg's `--pre` or git grep's `-O`, which run a program.
-`rg "$o" x` reaches the prompt. `rg -- "$o" x` and `rg -e "$o" x` are granted (#1606).
-The PreToolUse read-only classifier and the judge's `git grep` arm make the same check.
-`xargs` adds
-arguments from stdin that no guard reads, so behind it only a `TIER1` verb is granted
-this way.
+its guard proves, so `find -fls out` and `sort -o out` reach the prompt. A guard reads
+options as typed, so an expansion could become one it refuses: `fd "$o"` with `o=-x`, or
+`git diff "$o"` with `o=--output=FILE`. `readonly.option_from_expansion` therefore holds
+a guarded verb's segment with a `$` word to the prompt. rg and git grep are held to
+`deny.runs_no_literal_word` instead, which tells an option from an operand, so
+`rg -- "$o" x` and `rg -e "$o" x` are granted. git's own global options keep their
+values, so `git -C "$d" status` is granted too (#1606). The PreToolUse read-only
+classifier and the judge's two git arms make the same check. `xargs` adds arguments from
+stdin that no guard reads, so behind it only a `TIER1` verb is granted this way.
 
 `hook.decide` is the judge's entry point for the PermissionRequest hook, the prompt
 tool, `explain` and `replay --judge`, so the two diagnostics print the verdict a session
@@ -462,9 +463,11 @@ subdirectory. The body of a `$( )` or backtick substitution is read the same way
 stage there that holds the name and reads a pipe also leaves the directory unknown when
 the command around the substitution may open what it prints, as in
 `cat $(git ls-files | grep -i Foo.SECRET)` (#1579). A `<( )` body is read the same way
-when `xargs`, `parallel` or `while read` takes it on stdin, as in
-`xargs cat < <(git ls-files | grep -i Foo.SECRET)`. `cat <( )` only prints the names, so
-it does not ask (#1604). `echo` and `printf` only pass their
+when `xargs`, `parallel` or `while read` takes it on stdin or as an argument file, as in
+`xargs cat < <(git ls-files | grep -i Foo.SECRET)` or `xargs -a <(…) cat`. `cat <( )` only
+prints the names, so it does not ask (#1604). A stage that holds the name, or reads a
+pipe from one, and writes into a `>( )` that runs one of those programs asks too, as in
+`… | tee >(xargs cat)`. `echo` and `printf` only pass their
 operands on, and a `git commit -m` message opens nothing, so
 `echo $(git log | grep Kind.SECRET)` does not ask. An `echo` or `printf` that pipes on,
 writes a file other than `/dev/null` or runs as `printf -v` still asks, since a later

@@ -11,8 +11,8 @@ Safety model (deny by default), as on the server:
   * Stages come from `claude_guard.segment`. Within a stage, shlex(punctuation_chars=True)
     makes every operator its own token, so a redirect or a paren never hides in a word.
     Backgrounding, subshells, heredocs and writes to a real file are refused.
-  * An rg or git grep stage holding a `$` passes only when `deny.expansion_may_run_program`
-    proves the expansion cannot become an option that runs a program.
+  * A guarded verb's stage with a `$` word passes only when `option_from_expansion` proves
+    the word cannot become an option the guard reads by its literal text.
   * Each stage's program is on `TIER1` (read-only under any argument) or passes a per-verb
     guard: `remote_guards.GUARDS`, the listing forms of `gitread.READ_SUBCOMMANDS`, and the
     handlers below (ssh, docker, systemctl, ip, and the local-only fd, base64, xxd,
@@ -42,7 +42,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from claude_guard.checks.remote_guards import GUARDS, flag_guard
-from claude_guard.deny import Verdict, expansion_may_run_program
+from claude_guard.deny import Verdict, runs_no_literal_word
+from claude_guard.gitargv import invocation
 from claude_guard.gitread import git_read
 from claude_guard.segment import parse
 from claude_guard.tables import SECRET_PATH_RE, TIER1, TRUSTED_SSH_HOSTS
@@ -563,6 +564,54 @@ _GIT_LOCAL_READS = frozenset(
 )
 
 
+# The verbs a guard grants by reading their options as typed. A TIER1 verb is a read under
+# any argument, so an expansion among its words changes nothing.
+_OPTION_GUARDED = frozenset(GUARDS) | frozenset(_LOCAL_FLAG_GUARDS)
+
+
+def _expands(text: str) -> bool:
+    """Whether `text` holds a `$` the shell expands: one outside single quotes and not
+    escaped, other than a `$` that ends a word or a double-quoted string."""
+    quote = ""
+    i = 0
+    while i < len(text):
+        c, nxt = text[i], text[i + 1 : i + 2]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
+        if c in "'\"" and quote in ("", c):
+            quote = "" if quote else c
+        elif c == "$" and quote != "'" and nxt not in ("", " ", "\t", "\n", quote or " "):
+            return True
+        i += 1
+    return False
+
+
+def option_from_expansion(segment: str) -> bool:
+    """Whether a `$` word in the one segment `segment` may expand to an option that its guard
+    reads only as typed, such as rg's `--pre=sh`, fd's `-x`, find's `-exec`, sort's `-o` or
+    git's `--output=FILE`. A segment `shlex` cannot split counts, since no guard reads it.
+
+    rg and git grep are held to `deny.runs_no_literal_word`, whose rows tell an option from
+    an operand, so `rg -- "$o" x` and `rg -e "$o" x` pass. For other git subcommands an
+    expansion counts anywhere but in a global option's value, as in `git -C "$d" status`.
+    For every other guarded verb it counts anywhere."""
+    try:
+        argv = shlex.split(segment)
+    except ValueError:
+        return True
+    if not argv or not _expands(segment):
+        return False
+    name = argv[0].rpartition("/")[2]
+    if name == "rg" or (name == "git" and "grep" in argv[1:]):
+        p = parse(segment)
+        return not (p.ok and len(p.segments) == 1 and runs_no_literal_word(p.segments[0]))
+    if name == "git":
+        inv = invocation(argv)
+        return inv is None or any("$" in w for w in (inv.sub, *inv.args))
+    return name in _OPTION_GUARDED
+
+
 def _argv_readonly(argv: list[str], scope: _Scope) -> str | None:
     """A reason string when one command and its arguments are read-only, else None."""
     if not argv:
@@ -610,7 +659,7 @@ def _classify(command: str, scope: _Scope) -> str | None:
         argv = _strip_redirects(stage)
         if not argv or any(_OP_TOKEN.match(tok) for tok in argv):
             return None
-        if expansion_may_run_program(seg.text):
+        if option_from_expansion(seg.text):
             return None
         reason = _argv_readonly(argv, scope)
         if not reason:
@@ -661,7 +710,7 @@ def command_reads_only(segment: str, *, unseen_arguments: bool = False) -> bool:
         return False
     if unseen_arguments and (not argv or argv[0].rpartition("/")[2] not in TIER1):
         return False
-    if expansion_may_run_program(segment):
+    if option_from_expansion(segment):
         return False
     return _argv_readonly(argv, _Scope("", None, remote=True)) is not None
 
