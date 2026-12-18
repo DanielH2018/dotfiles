@@ -478,11 +478,11 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
 // to one host and the suite runs on whichever machine pushes.
 {
   const NPMG_SRC = path.join(SCRIPTS_DIR, 'post-install', 'run_after_install-npm-globals.sh.tmpl');
-  const renderAs = (hostname) => execFileSync('chezmoi', [
+  const renderAs = (hostname, os = 'linux') => execFileSync('chezmoi', [
     '--source', REPO, 'execute-template',
-    '--override-data', JSON.stringify({ chezmoi: { hostname } }),
+    '--override-data', JSON.stringify({ chezmoi: { hostname, os } }),
   ], { input: fs.readFileSync(NPMG_SRC, 'utf8'), encoding: 'utf8' });
-  const pins = (hostname) => [...renderAs(hostname).matchAll(/npm install -g '([^']+)'/g)].map((m) => m[1]);
+  const pins = (hostname, os) => [...renderAs(hostname, os).matchAll(/npm install -g '([^']+)'/g)].map((m) => m[1]);
   const name = (pin) => pin.slice(0, pin.lastIndexOf('@'));
   const lsLine = (pin) => `/n/lib/node_modules/${name(pin)}:${pin}`;
 
@@ -542,6 +542,13 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     const other = names('some-laptop');
     assert.ok(other.includes('@vtsls/language-server'), 'an all-host global is missing off the homelab');
     assert.ok(!other.includes('happy') && !other.includes('@playwright/mcp'));
+  });
+
+  test('install-npm-globals.sh.tmpl: a Windows host installs oxlint and the all-host language servers', { skip }, () => {
+    assert.deepStrictEqual(pins('windows-pc', 'windows').map(name).sort(), [
+      '@vtsls/language-server', 'bash-language-server', 'oxlint',
+      'vscode-langservers-extracted', 'yaml-language-server',
+    ]);
   });
 }
 

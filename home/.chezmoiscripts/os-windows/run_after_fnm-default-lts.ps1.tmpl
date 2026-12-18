@@ -3,7 +3,8 @@
 # release: the Windows half of step 2 in os-unix/run_before_install-fnm.sh.tmpl, which skips
 # Windows. claude-settings-merge is a '#!/usr/bin/env node' script, and tools pin a minimum
 # Node, so a default left on the install-day LTS breaks them. fnm itself comes from winget in
-# run_onchange_install-cli-tools.ps1.tmpl.
+# run_onchange_install-cli-tools.ps1.tmpl. post-install/run_after_install-npm-globals.sh.tmpl
+# sorts after this script and reinstalls the pinned npm globals on the new default.
 #
 # `fnm install --lts` downloads a release only when it is new, and either way moves the
 # lts-latest alias to it; `fnm default lts-latest` then moves the default. A failure (offline)

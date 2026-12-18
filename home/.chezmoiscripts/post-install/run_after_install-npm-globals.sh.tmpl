@@ -9,9 +9,12 @@
 # for a tag that carries no oxlint asset. Its pin is [toolchain]'s, which CI installs too.
 #
 # run_after_: this runs on every apply, not only when a pin changes. npm keeps global packages
-# per Node version, and os-unix/run_before_install-fnm.sh.tmpl moves fnm's default to each new
-# LTS release, so after a move the default node has none of these. One `npm ls` decides which
-# pins are missing, so the converged case installs nothing.
+# per Node version, and fnm's default moves to each new LTS release, so after a move the default
+# node has none of these. One `npm ls` decides which pins are missing, so the converged case
+# installs nothing. os-unix/run_before_install-fnm.sh.tmpl moves the default on macOS and Linux.
+# On Windows, os-windows/run_after_fnm-default-lts.ps1.tmpl moves it, and this script runs after
+# it under Git Bash ([interpreters.sh] in .chezmoi.toml.tmpl). There, `fnm env --shell bash`
+# converts the node path with cygpath, so the same lines install onto the new default.
 #
 # chezmoi runs this non-interactively; ~/.local/bin (where fnm lives) is only added to PATH
 # by the interactive shell rc, so prepend it here before probing for fnm.
