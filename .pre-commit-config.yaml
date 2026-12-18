@@ -134,7 +134,7 @@ repos:
       #
       # Deliberately NOT skip-if-absent, unlike bin/lint-sh-templates: chezmoi is already a
       # hard dependency of working in this repo, but oxlint is new and installed nowhere
-      # until `chezmoi apply` runs post-install/run_onchange_after_install-js-lint.sh.tmpl.
+      # until `chezmoi apply` runs post-install/run_after_install-npm-globals.sh.tmpl.
       # A hook that quietly skips when its tool is missing would be a no-op on every machine
       # -- which is the failure this whole change exists to fix.
       - id: oxlint

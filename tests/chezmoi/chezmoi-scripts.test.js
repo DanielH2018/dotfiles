@@ -471,37 +471,77 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
   });
 }
 
-// 2e'. post-install/run_after_install-js-lint.sh.tmpl ------------------------------------------
+// 2e'. post-install/run_after_install-npm-globals.sh.tmpl ---------------------------------------
 // npm keeps global packages per Node version, so after install-fnm moves the default node, the
-// new default has no oxlint. The oxlint stub answers with the version it is given, or is absent.
+// new default has none of the pinned globals. The npm stub answers `ls` with TEST_NPM_LS and logs
+// every other call. Rendered under a named hostname, because [npm_globals] scopes some packages
+// to one host and the suite runs on whichever machine pushes.
 {
-  const JSL_SRC = path.join(SCRIPTS_DIR, 'post-install', 'run_after_install-js-lint.sh.tmpl');
-  const pin = () => /npm install -g 'oxlint@([0-9.]+)'/.exec(renderFile(JSL_SRC))[1];
+  const NPMG_SRC = path.join(SCRIPTS_DIR, 'post-install', 'run_after_install-npm-globals.sh.tmpl');
+  const renderAs = (hostname) => execFileSync('chezmoi', [
+    '--source', REPO, 'execute-template',
+    '--override-data', JSON.stringify({ chezmoi: { hostname } }),
+  ], { input: fs.readFileSync(NPMG_SRC, 'utf8'), encoding: 'utf8' });
+  const pins = (hostname) => [...renderAs(hostname).matchAll(/npm install -g '([^']+)'/g)].map((m) => m[1]);
+  const name = (pin) => pin.slice(0, pin.lastIndexOf('@'));
+  const lsLine = (pin) => `/n/lib/node_modules/${name(pin)}:${pin}`;
 
-  function jslSandbox({ oxlint }) {
-    const dir = tmpdir('install-js-lint-');
+  const NPM_STUB = [
+    '#!/bin/sh',
+    'if [ "$1" = ls ]; then printf "%s" "$TEST_NPM_LS"; exit 0; fi',
+    'echo "npm $*" >> "$STUB_LOG"',
+  ].join('\n');
+
+  function npmgSandbox(hostname, installed) {
+    const dir = tmpdir('install-npm-globals-');
     const bin = path.join(dir, '.local', 'bin');
     fs.mkdirSync(bin, { recursive: true });
     const logFile = path.join(dir, 'log.txt');
     fs.writeFileSync(logFile, '');
     fs.writeFileSync(path.join(bin, 'fnm'), '#!/bin/sh\n', { mode: 0o755 });
-    fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\necho "npm $*" >> "$STUB_LOG"\n', { mode: 0o755 });
-    if (oxlint) fs.writeFileSync(path.join(bin, 'oxlint'), `#!/bin/sh\necho 'Version: ${oxlint}'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'npm'), NPM_STUB, { mode: 0o755 });
     const scriptFile = path.join(dir, 'rendered.sh');
-    fs.writeFileSync(scriptFile, renderFile(JSL_SRC));
-    return { scriptFile, logFile, env: { PATH: '/nonexistent', HOME: dir, STUB_LOG: logFile } };
+    fs.writeFileSync(scriptFile, renderAs(hostname));
+    const ls = ['/n/lib:lib@', ...installed.map(lsLine)].join('\n') + '\n';
+    return { scriptFile, logFile, env: { PATH: '/nonexistent', HOME: dir, STUB_LOG: logFile, TEST_NPM_LS: ls } };
   }
+  const installsOf = (log) => readLog(log).split('\n').filter(Boolean);
 
-  test('install-js-lint.sh.tmpl: the default node has no oxlint -> installs the pin', { skip }, () => {
-    const { scriptFile, env, logFile } = jslSandbox({ oxlint: null });
+  test('install-npm-globals.sh.tmpl: the default node has no globals -> installs every pin', { skip }, () => {
+    const want = pins('daniel-box');
+    const { scriptFile, env, logFile } = npmgSandbox('daniel-box', []);
     assert.strictEqual(runSh(scriptFile, env).status, 0);
-    assert.strictEqual(readLog(logFile), `npm install -g oxlint@${pin()}\n`);
+    assert.deepStrictEqual(installsOf(logFile), want.map((p) => `npm install -g ${p}`));
+    for (const pkg of ['oxlint', '@vtsls/language-server', 'bash-language-server',
+      'vscode-langservers-extracted', 'yaml-language-server', '@playwright/mcp']) {
+      assert.ok(want.some((p) => name(p) === pkg), `daniel-box no longer installs ${pkg}`);
+    }
   });
 
-  test('install-js-lint.sh.tmpl: oxlint at the pin -> npm is not called', { skip }, () => {
-    const { scriptFile, env, logFile } = jslSandbox({ oxlint: pin() });
+  test('install-npm-globals.sh.tmpl: every global at its pin -> npm install is not called', { skip }, () => {
+    const { scriptFile, env, logFile } = npmgSandbox('daniel-box', pins('daniel-box'));
     assert.strictEqual(runSh(scriptFile, env).status, 0);
     assert.strictEqual(readLog(logFile), '');
+  });
+
+  test('install-npm-globals.sh.tmpl: a global at another version -> only that one is reinstalled', { skip }, () => {
+    const all = pins('daniel-box');
+    const yaml = all.find((p) => name(p) === 'yaml-language-server');
+    const installed = all.map((p) => (p === yaml ? 'yaml-language-server@0.0.1' : p));
+    const { scriptFile, env, logFile } = npmgSandbox('daniel-box', installed);
+    assert.strictEqual(runSh(scriptFile, env).status, 0);
+    assert.deepStrictEqual(installsOf(logFile), [`npm install -g ${yaml}`]);
+  });
+
+  test('install-npm-globals.sh.tmpl: a host-scoped global renders only on its host', { skip }, () => {
+    const names = (h) => pins(h).map(name);
+    assert.ok(names('daniel-box').includes('@playwright/mcp'));
+    assert.ok(!names('daniel-box').includes('happy'));
+    assert.ok(names('daniel-server').includes('happy'));
+    assert.ok(!names('daniel-server').includes('@playwright/mcp'));
+    const other = names('some-laptop');
+    assert.ok(other.includes('@vtsls/language-server'), 'an all-host global is missing off the homelab');
+    assert.ok(!other.includes('happy') && !other.includes('@playwright/mcp'));
   });
 }
 

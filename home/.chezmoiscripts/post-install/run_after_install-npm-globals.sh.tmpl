@@ -1,0 +1,37 @@
+{{ if not (includeTemplate "is-agent" .) -}}
+#!/bin/sh
+# Install the pinned npm global packages on fnm's default node: oxlint, the JavaScript linter the
+# chezmoi repo's prek hook and pre-push gate run, and the [npm_globals] table of
+# .chezmoidata/tools.toml (language servers, plus per-host tools).
+#
+# oxlint comes from npm rather than a GitHub release binary: its releases live in the oxc
+# monorepo, whose /releases/latest resolves to an oxfmt tag, so install_release would build a URL
+# for a tag that carries no oxlint asset. Its pin is [toolchain]'s, which CI installs too.
+#
+# run_after_: this runs on every apply, not only when a pin changes. npm keeps global packages
+# per Node version, and os-unix/run_before_install-fnm.sh.tmpl moves fnm's default to each new
+# LTS release, so after a move the default node has none of these. One `npm ls` decides which
+# pins are missing, so the converged case installs nothing.
+#
+# chezmoi runs this non-interactively; ~/.local/bin (where fnm lives) is only added to PATH
+# by the interactive shell rc, so prepend it here before probing for fnm.
+PATH="$HOME/.local/bin:$PATH"
+command -v fnm >/dev/null 2>&1 || { echo "install-npm-globals: fnm not on PATH; skipping (re-run 'chezmoi apply' once fnm is installed)" >&2; exit 0; }
+eval "$(fnm env --shell bash)" 2>/dev/null || true
+command -v npm >/dev/null 2>&1 || { echo "install-npm-globals: npm not on PATH after 'fnm env'; skipping" >&2; exit 0; }
+
+# Each line of `npm ls --parseable --long` ends `:<name>@<version>`, or carries a further
+# `:INVALID`/`:EXTRANEOUS` field, which counts as missing.
+nl='
+'
+installed=$(npm ls -g --depth=0 --parseable --long 2>/dev/null)
+missing() { case "$installed$nl" in *":$1$nl"*) return 1 ;; esac; }
+rc=0
+missing 'oxlint@{{ .toolchain.oxlint }}' && { npm install -g 'oxlint@{{ .toolchain.oxlint }}' || rc=1; }
+{{ range $name, $g := .npm_globals -}}
+{{ if or (not (hasKey $g "hosts")) (has $.chezmoi.hostname $g.hosts) -}}
+missing '{{ $g.package }}@{{ $g.version }}' && { npm install -g '{{ $g.package }}@{{ $g.version }}' || rc=1; }
+{{ end -}}
+{{ end -}}
+exit $rc
+{{ end -}}
