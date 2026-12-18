@@ -270,14 +270,6 @@ hosts = ["daniel-box", "daniel-server"]
 # package without it goes on every host. `version` stays last on the line: the Renovate manager
 # for this file reads the last quoted string.
 [npm_globals]
-# renovate: datasource=npm depName=@vtsls/language-server
-vtsls = { package = "@vtsls/language-server", version = "0.3.0" }
-# renovate: datasource=npm depName=bash-language-server
-bash_language_server = { package = "bash-language-server", version = "5.8.1" }
-# renovate: datasource=npm depName=vscode-langservers-extracted
-vscode_langservers_extracted = { package = "vscode-langservers-extracted", version = "4.10.0" }
-# renovate: datasource=npm depName=yaml-language-server
-yaml_language_server = { package = "yaml-language-server", version = "1.25.0" }
 # renovate: datasource=npm depName=@playwright/mcp
 playwright_mcp = { package = "@playwright/mcp", hosts = ["daniel-box"], version = "0.0.79" }
 # renovate: datasource=npm depName=happy

@@ -512,8 +512,7 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     const { scriptFile, env, logFile } = npmgSandbox('daniel-box', []);
     assert.strictEqual(runSh(scriptFile, env).status, 0);
     assert.deepStrictEqual(installsOf(logFile), want.map((p) => `npm install -g ${p}`));
-    for (const pkg of ['oxlint', '@vtsls/language-server', 'bash-language-server',
-      'vscode-langservers-extracted', 'yaml-language-server', '@playwright/mcp']) {
+    for (const pkg of ['oxlint', '@playwright/mcp']) {
       assert.ok(want.some((p) => name(p) === pkg), `daniel-box no longer installs ${pkg}`);
     }
   });
@@ -526,11 +525,11 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
 
   test('install-npm-globals.sh.tmpl: a global at another version -> only that one is reinstalled', { skip }, () => {
     const all = pins('daniel-box');
-    const yaml = all.find((p) => name(p) === 'yaml-language-server');
-    const installed = all.map((p) => (p === yaml ? 'yaml-language-server@0.0.1' : p));
+    const stale = all.find((p) => name(p) === '@playwright/mcp');
+    const installed = all.map((p) => (p === stale ? '@playwright/mcp@0.0.1' : p));
     const { scriptFile, env, logFile } = npmgSandbox('daniel-box', installed);
     assert.strictEqual(runSh(scriptFile, env).status, 0);
-    assert.deepStrictEqual(installsOf(logFile), [`npm install -g ${yaml}`]);
+    assert.deepStrictEqual(installsOf(logFile), [`npm install -g ${stale}`]);
   });
 
   test('install-npm-globals.sh.tmpl: a host-scoped global renders only on its host', { skip }, () => {
@@ -540,15 +539,12 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     assert.ok(names('daniel-server').includes('happy'));
     assert.ok(!names('daniel-server').includes('@playwright/mcp'));
     const other = names('some-laptop');
-    assert.ok(other.includes('@vtsls/language-server'), 'an all-host global is missing off the homelab');
+    assert.ok(other.includes('oxlint'), 'an all-host global is missing off the homelab');
     assert.ok(!other.includes('happy') && !other.includes('@playwright/mcp'));
   });
 
-  test('install-npm-globals.sh.tmpl: a Windows host installs oxlint and the all-host language servers', { skip }, () => {
-    assert.deepStrictEqual(pins('windows-pc', 'windows').map(name).sort(), [
-      '@vtsls/language-server', 'bash-language-server', 'oxlint',
-      'vscode-langservers-extracted', 'yaml-language-server',
-    ]);
+  test('install-npm-globals.sh.tmpl: a Windows host installs only oxlint', { skip }, () => {
+    assert.deepStrictEqual(pins('windows-pc', 'windows').map(name), ['oxlint']);
   });
 }
 
