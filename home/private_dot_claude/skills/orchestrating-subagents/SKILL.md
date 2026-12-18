@@ -11,10 +11,10 @@ Distilled from Anthropic's *Building Effective Agents* and the multi-agent resea
 **When to delegate at all.** The trigger is countable, because the judgment-call version of this rule
 measurably did not fire — across five real sessions it ran 710 inline Bash calls to 19 delegations.
 With this trigger deployed on Opus 5.5, in the 7 days to 2026-12-18, 47 of 664 sessions delegated at
-all. Across all 664, the main context made 144.5 Read, Grep, Glob and read-only Bash calls per delegation, or 55.6 in
-interactive sessions. That count includes targeted reads, which the rule exempts. It is not comparable
-to the Bash-only 710:19 figure. No trigger-absent run on Opus 5.5 exists yet, so these numbers do not
-show what the trigger changes.
+all. Across all 664, the main context made 144.5 Read, Grep, Glob and read-only Bash calls per
+delegation, or 55.6 in interactive sessions. That count includes targeted reads, which the rule exempts.
+It is not comparable to the Bash-only 710:19 figure. On that date no trigger-absent run on Opus 5.5
+existed, so these numbers do not show what the trigger changes.
 **If answering a question would take 3+ exploratory calls — searching for something whose location you
 don't already know — dispatch a subagent and keep only its findings.** Exploratory search is precisely
 the work whose tool output *and* reasoning should never have entered the main context; a subagent pays
