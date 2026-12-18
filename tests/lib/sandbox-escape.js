@@ -231,34 +231,52 @@ const skipSpace = (code, i) => {
   return i;
 };
 
-// Where an expression-bodied arrow ends: the first `,` or `;` or unmatched closing bracket.
+// Where an expression-bodied arrow ends: the first unmatched closing bracket, or `,` `;` or
+// newline outside brackets. Ending early only widens the outer scope, which cannot hide a write.
 function expressionEnd(code, i) {
   let depth = 0;
   for (; i < code.length; i += 1) {
     const c = code[i];
     if ('([{'.includes(c)) depth += 1;
     else if (')]}'.includes(c)) { if (depth === 0) return i; depth -= 1; }
-    else if ((c === ',' || c === ';') && depth === 0) return i;
+    else if (',;\n'.includes(c) && depth === 0) return i;
   }
   return i;
 }
 
-// A `(...)` before a `{` declares parameters unless one of these keywords opens it.
-const CONDITION = new Set(['if', 'while', 'switch', 'with']);
+// What a `(...)` followed by a `{` opens, from the code before the `(`: a parameter list
+// (function, method or catch clause), a loop head, or neither — a condition, a call or
+// a class heritage, none of which binds a name.
+const NOT_METHOD = new Set(['if', 'while', 'switch', 'with', 'for', 'catch']);
+function headBefore(code, open) {
+  const prefix = code.slice(Math.max(0, open - 200), open);
+  if (/\bfor\s*(?:await\s*)?$/.test(prefix)) return 'loop';
+  if (/\bcatch\s*$/.test(prefix)) return 'params';
+  if (/\bfunction\s*\*?\s*(?:[A-Za-z_$][\w$]*\s*)?$/.test(prefix)) return 'params';
+  const method = /[{,;}]\s*(?:(?:static|async|get|set)\s+)*\*?\s*([A-Za-z_$][\w$]*)\s*$/
+    .exec(prefix);
+  return method && !NOT_METHOD.has(method[1]) ? 'params' : null;
+}
 
 // The names a parameter binds, and its default value if it has one. A destructuring key
-// (`{ key: name }`) is a property, not a binding, so it is skipped.
+// (`{ key: name }`) is a property and a nested default (`{ d = x }`) a value; neither binds.
 function paramBindings({ text, at }) {
   let depth = 0;
   let eq = -1;
-  for (let i = 0; i < text.length && eq < 0; i += 1) {
+  let skipFrom = -1;
+  let pattern = '';
+  for (let i = 0; i < text.length; i += 1) {
     const c = text[i];
     if ('([{'.includes(c)) depth += 1;
     else if (')]}'.includes(c)) depth -= 1;
-    else if (c === '=' && depth === 0 && text[i + 1] !== '>') eq = i;
+    if (skipFrom >= 0 && (depth < skipFrom || (c === ',' && depth === skipFrom))) skipFrom = -1;
+    if (skipFrom < 0 && c === '=' && text[i + 1] !== '>') {
+      if (depth === 0) { eq = i; break; }
+      skipFrom = depth;
+    }
+    pattern += skipFrom < 0 ? c : ' ';
   }
-  const pattern = eq < 0 ? text : text.slice(0, eq);
-  const names = [...pattern.matchAll(/[A-Za-z_$][\w$]*(?!\s*:)/g)].map((m) => m[0]);
+  const names = [...pattern.matchAll(/[A-Za-z_$][\w$]*(?![\w$])(?!\s*:)/g)].map((m) => m[0]);
   const fallback = eq < 0 ? null : { expr: text.slice(eq + 1), at: at + eq + 1 };
   return names.map((name) => ({ name, fallback }));
 }
@@ -278,15 +296,15 @@ function scopes(code) {
 
   for (const [close, open] of parenStart) {
     const after = skipSpace(code, close + 1);
-    const word = trailingWord(code, open);
+    const head = code[after] === '{' ? headBefore(code, open) : null;
     if (code.startsWith('=>', after)) {
       params.push({ scope: body(after + 2), heads: splitArgs(code, open) });
-    } else if (code[after] === '{' && word === 'for') {
+    } else if (head === 'loop') {
       const m = /^(\s*(?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s+(?:of|in)\b/
         .exec(code.slice(open + 1, close));
       if (m) params.push({ scope: after, heads: [{ text: m[2], at: open + 1 + m[1].length }] });
-    } else if (code[after] === '{' && !CONDITION.has(word)) {
-      params.push({ scope: after, heads: splitArgs(code, open) }); // function, method or catch
+    } else if (head === 'params') {
+      params.push({ scope: after, heads: splitArgs(code, open) });
     }
   }
   for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*=>/g)) {

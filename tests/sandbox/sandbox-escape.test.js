@@ -249,7 +249,10 @@ test('a parameter, catch or loop binding shadows an outer name bound to the chec
     'arrow without parentheses': `const host = dir => ${inner};`,
     'arrow with a block': `const host = async (dir) => { ${inner}; };`,
     'method': `const o = { host(dir) { ${inner}; } };`,
+    'generator parameter': `function* host(dir) { ${inner}; }`,
+    'static method': `class A { static host(dir) { ${inner}; } }`,
     'for...of': `for (const dir of dirs()) { ${inner}; }`,
+    'for await...of': `async function f() { for await (const dir of dirs()) { ${inner}; } }`,
     'catch': `try { go(); } catch (dir) { ${inner}; }`,
   };
   for (const [form, line] of Object.entries(forms)) {
@@ -258,9 +261,21 @@ test('a parameter, catch or loop binding shadows an outer name bound to the chec
   }
 });
 
-test('a condition is not a parameter list, and a parameter defaulting to the checkout is one', () => {
-  const condition = "const dir = srcPath('home');\nif (dir) { fs.rmSync(dir); }";
-  assert.deepStrictEqual(findEscapes(condition).map((e) => e.line), [2]);
+test('a name that only appears in a head or a default binds nothing', () => {
+  const forms = {
+    'if condition': 'if (dir) { fs.rmSync(dir); }',
+    'while condition': 'while (dir) { fs.rmSync(dir); }',
+    'for await iterable': 'async function f() { for await (const d of walk(dir)) { fs.rmSync(dir); } }',
+    'class heritage': 'class A extends mix(dir) { m() { fs.rmSync(dir); } }',
+    'destructuring default': 'function f({ d = dir }) { fs.rmSync(dir); }',
+    'destructuring key that extends the name': 'function f({ dirs: x }) { fs.rmSync(dir); }',
+    'line after an expression-bodied arrow': 'const f = dir => dir\nfs.rmSync(dir);',
+  };
+  for (const [form, body] of Object.entries(forms)) {
+    const text = `const dir = srcPath('home');\n${body}`;
+    const lines = findEscapes(text).map((e) => e.line);
+    assert.deepStrictEqual(lines, [text.split('\n').length], form);
+  }
   const fallback = "function host(t, dir = srcPath('home')) { fs.rmSync(dir); }";
   assert.deepStrictEqual(findEscapes(fallback).map((e) => e.line), [1]);
 });
