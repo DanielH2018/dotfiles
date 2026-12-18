@@ -5293,13 +5293,24 @@ def _runs_under_expansion(command: str, names: list[str]) -> bool:
     return False
 
 
+_OPTION_LIKE_VALUES = ("-O", "O", "o")
+
+
 def _runs_no_literal_word(seg: Segment) -> bool:
     """Whether `segment_runs_no_word` proves `seg` inert once each `$NAME` or `${NAME}`
     inside double quotes is read as a literal: the expansion is one word of data to such
-    a command, as in `git commit -m "$r find Kind.SECRET"`."""
+    a command, as in `git commit -m "$r find Kind.SECRET"`.
+
+    An expansion may also be an option that runs a program, such as rg's `--pre=sh` or
+    `git grep -O<pager>`. So the segment must stay inert when the expansion reads as each of
+    `_OPTION_LIKE_VALUES`, a whole option, a short-option cluster and a long-option name."""
     names = {m.group(1) or m.group(2) for m in _VAR_REF.finditer(seg.text)}
-    masked = _substitute(seg.text, dict.fromkeys(names, (0, "x")), bare=False)
-    return segment_runs_no_word(replace(seg, text=masked))
+    return all(
+        segment_runs_no_word(
+            replace(seg, text=_substitute(seg.text, dict.fromkeys(names, (0, value)), bare=False))
+        )
+        for value in _OPTION_LIKE_VALUES
+    )
 
 
 def _runnable_text(command: str) -> str:
