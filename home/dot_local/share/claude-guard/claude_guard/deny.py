@@ -5225,8 +5225,9 @@ def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -
     """For each of `spans`, whether the command around it may open what it prints.
 
     `echo` and `printf` pass it on, so they open it only when `output_opened` says what
-    `command` prints is opened. The message of `git commit -m` opens nothing. Any other
-    command may, and so may an assignment, whose value a later `cat "$f"` reads."""
+    `command` prints is opened or `_keeps_output` says the output goes somewhere a later
+    command reads. The message of `git commit -m` opens nothing. Any other command may, and
+    so may an assignment, whose value a later `cat "$f"` reads."""
     out: list[str] = []
     last = 0
     for i, span in enumerate(spans):
@@ -5242,11 +5243,29 @@ def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -
                 continue
             at = next((j for j, w in enumerate(argv) if mark in w), None)
             if posixpath.basename(argv[0]) in _OPERAND_ECHOES:
-                opened[i] = output_opened
+                opened[i] = output_opened or _keeps_output(seg.sep, argv)
             elif argv[:2] == ["git", "commit"] and at is not None:
                 glued = _MESSAGE_GLUED.match(argv[at])
                 opened[i] = not (glued or (at > 2 and _MESSAGE_OPTION.fullmatch(argv[at - 1])))
     return opened
+
+
+_FILE_REDIRECTS = frozenset({">", ">>", ">|", "&>", "&>>"})
+
+
+def _keeps_output(sep: str, argv: list[str]) -> bool:
+    """Whether the `echo` or `printf` segment `argv`, ended by `sep`, hands what it prints
+    to a later command: through a pipe, such as `echo cat $(…) | sh`, into a variable with
+    `printf -v`, or into a file other than `/dev/null`."""
+    after = [*argv[1:], ""]
+    assigns = posixpath.basename(argv[0]) == "printf" and after[0].startswith("-v")
+    return (
+        sep == "|"
+        or assigns
+        or any(
+            w in _FILE_REDIRECTS and nxt != "/dev/null" for w, nxt in zip(argv, after, strict=True)
+        )
+    )
 
 
 def _wrapper_expands(argv: list[str]) -> bool:

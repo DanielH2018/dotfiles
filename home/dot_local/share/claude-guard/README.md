@@ -458,7 +458,9 @@ stage there that holds the name and reads a pipe also leaves the directory unkno
 the command around the substitution may open what it prints, as in
 `cat $(git ls-files | grep -i Foo.SECRET)` (#1579). `echo` and `printf` only pass their
 operands on, and a `git commit -m` message opens nothing, so
-`echo $(git log | grep Kind.SECRET)` does not ask. An assignment does, since a later
+`echo $(git log | grep Kind.SECRET)` does not ask. An `echo` or `printf` that pipes on,
+writes a file other than `/dev/null` or runs as `printf -v` still asks, since a later
+command reads what it wrote. An assignment asks too, since a later
 `cat "$f"` may read its value. `echo $(cat Kind.SECRET)` opens the name itself, in a
 directory the check lists. It is unknown, too, when the name
 runs under an executor whose own words expand, such as `chroot "$root" cat Kind.SECRET` or

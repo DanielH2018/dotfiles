@@ -261,8 +261,10 @@ def test_a_name_filter_piped_into_xargs_leaves_the_directory_unknown():
 
 SUBSTITUTIONS = ["$({})", "`{}`", "$(echo $({}))"]
 OPERAND_READERS = ["cat {}", "head -n 3 {}", "python3 x.py {}", "cp {} /tmp/x", 'f={}; cat "$f"']
+OPERAND_READERS += ["echo cat {} | sh", 'printf "cat %s\\n" {} | bash', 'printf -v f %s "{}"']
+OPERAND_READERS += ["echo {} > list; xargs cat < list", "echo {} >> list"]
 PASSERS = ["echo {}", "printf '%s\\n' {}", 'git commit -m "{}"', 'git commit -am "fix: {}"']
-PASSERS += ["git commit --message={}", 'git commit -m"{}"']
+PASSERS += ["git commit --message={}", 'git commit -m"{}"', "echo {} 2>/dev/null"]
 
 
 def _filtered_listing(rng: random.Random) -> str:
