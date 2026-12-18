@@ -329,7 +329,7 @@ test('a line break that no operator carries ends an arrow body', () => {
   const forms = {
     'plain line': 'ok\nfs.rmSync(dir);',
     'postfix increment': 'i++\nfs.rmSync(dir);',
-    'prefix increment on the next line': 'ok\n++i; fs.rmSync(dir);',
+    'prefix increment on the next line': 'ok\n++seen[fs.rmSync(dir)];',
   };
   for (const [form, body] of Object.entries(forms)) {
     assert.deepStrictEqual(lines(`const f = (dir = srcPath('x')) => ${body}`), [], form);
