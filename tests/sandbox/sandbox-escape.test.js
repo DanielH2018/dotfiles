@@ -3,8 +3,8 @@
 // incidents this generalises from.
 //
 // Every fixture below is a string literal, which is how this file can state the bug shape
-// without tripping its own guard — findEscapes blanks string contents before scanning, so
-// the walker sees these as inert text while the checker sees them as source. Nothing here
+// without tripping its own guard — findEscapes parses its input, so to the scan of this file
+// a fixture is string data, while to the call that receives it the fixture is source. Nothing here
 // touches the filesystem except reading the files under test.
 //
 // There is deliberately no allowlist, unlike tests/managed-test-drift.test.js. That one
@@ -17,7 +17,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { findEscapes, blankLiterals } = require('../lib/sandbox-escape');
+const { findEscapes } = require('../lib/sandbox-escape');
 
 const REPO = path.join(__dirname, '..', '..');
 
@@ -49,27 +49,26 @@ const sources = () => SCANNED.flatMap(([dir, pattern, recurse]) => {
   return fs.readdirSync(abs).filter((f) => pattern.test(f)).map((f) => path.join(abs, f));
 });
 
+// The gate's report for one file. A file the parser cannot read is an offender, never
+// skipped: skipping it would be a silent hole in the guard that looks exactly like a pass.
+function offendersIn(rel, text) {
+  let escapes;
+  try {
+    escapes = findEscapes(text);
+  } catch (e) {
+    return [`  ${rel}: ${e.message}`];
+  }
+  return escapes.map((e) => `  ${rel}:${e.line}  fs.${e.api} writes into ${e.root.what}\n`
+    + `      target: ${e.arg}\n`
+    + `      fix:    ${e.root.fix}`);
+}
+
 test('no test writes outside its own scratch directory', () => {
   const files = sources();
   assert.ok(files.length > 50, `sanity: expected to find the suite, got ${files.length} files`);
 
-  const offenders = [];
-  for (const file of files) {
-    const rel = path.relative(REPO, file);
-    let escapes;
-    try {
-      escapes = findEscapes(fs.readFileSync(file, 'utf8'));
-    } catch (e) {
-      // A file the lexer cannot read is reported, never skipped: skipping it would be a
-      // silent hole in the guard that looks exactly like a pass.
-      assert.fail(`${rel}: ${e.message}`);
-    }
-    for (const e of escapes) {
-      offenders.push(`  ${rel}:${e.line}  fs.${e.api} writes into ${e.root.what}\n`
-        + `      target: ${e.arg}\n`
-        + `      fix:    ${e.root.fix}`);
-    }
-  }
+  const offenders = files.flatMap((file) =>
+    offendersIn(path.relative(REPO, file), fs.readFileSync(file, 'utf8')));
 
   assert.deepStrictEqual(offenders, [],
     'these writes land in live state that outlives the run:\n' + offenders.join('\n'));
@@ -168,8 +167,14 @@ test('a regex literal after a keyword is not read as division', () => {
   assert.strictEqual(found[0].line, 3);
 });
 
-test('refuses to report a clean file it could not lex', () => {
-  assert.throws(() => blankLiterals('const s = "never closed;\n'), /could not lex/);
+test('refuses to report a clean file it could not parse', () => {
+  assert.throws(() => findEscapes('const s = "never closed;\n'), /could not parse/);
+});
+
+test('a file that does not parse fails the gate under its own name', () => {
+  const [offender, ...rest] = offendersIn('tests/broken.test.js', 'function (\n');
+  assert.deepStrictEqual(rest, []);
+  assert.match(offender, /^ {2}tests\/broken\.test\.js: could not parse the file: .*\(1:9\)$/);
 });
 
 test('a destination built through tests/lib/paths.js is a write into the checkout', () => {
@@ -282,7 +287,7 @@ test('a name that only appears in a head or a default binds nothing', () => {
 
 // Every operator, at the end of the first line or the start of the second, with and without
 // a closing semicolon: `check(wrap, semi, label)` runs once per arrangement.
-const OPS = ['&&', '||', '??', '+', '-', '*', '%', '<', '>', '===', '!==', '|', '&', '^', '.', '?:'];
+const OPS = ['&&', '||', '??', '+', '-', '*', '/', '%', '<', '>', '===', '!==', '|', '&', '^', '.', '?:'];
 const eachWrap = (check) => {
   for (const op of OPS) {
     for (const leading of [true, false]) {
@@ -352,5 +357,73 @@ test('a line break that no operator carries ends an arrow body', () => {
   };
   for (const [form, body] of Object.entries(forms)) {
     assert.deepStrictEqual(lines(`const f = (dir = srcPath('x')) => ${body}`), [], form);
+  }
+});
+
+test('a division wrapped across lines keeps a parameter default to the checkout', () => {
+  assert.deepStrictEqual(lines("const f = (dir = srcPath('x')) => total\n  / fs.rmSync(dir);"), [2]);
+});
+
+// Draws programs from a fixed seed: a value that holds a root or does not, hidden inside
+// wrapped operators, regex literals, templates and calls, bound through one of the ways a
+// name gets a value. Only `fs.rmSync` may be reported, and only when the value holds a root;
+// `fs.rmdirSync` marks a write whose `dir` never resolves to the root.
+test('a root reaches a write through every binding and expression shape', () => {
+  let seed = 1578;
+  const random = () => { // mulberry32
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = (list) => list[Math.floor(random() * list.length)];
+
+  const ROOTED = ["srcPath('x')", "repoPath('bin')", '__dirname', 'process.cwd()', 'os.homedir()',
+    'process.env.HOME'];
+  const SCRATCH = ['scratch()', 'os.tmpdir()', 'process.env.TMPDIR', 't.dir'];
+  const BINARY = ['&&', '||', '+', '-', '*', '/', '%', '**', '<', '>', '<=', '>=', '==', '!=',
+    '===', '!==', '|', '&', '^', '<<', '>>', '>>>', 'in', 'instanceof'];
+  const WRAPS = [
+    (e) => `ok ${pick(BINARY)}\n  ${e}`,
+    (e) => `ok\n  ${pick(BINARY)} ${e}`,
+    (e) => `${e}\n  ${pick(BINARY)} ok`,
+    (e) => `(ok ??\n  (${e}))`,
+    (e) => `cond\n  ? ${e}\n  : null`,
+    (e) => `(\n  ${e}\n)`,
+    (e) => `f(\n  1,\n  ${e},\n)`,
+    (e) => `[${e}][0]`,
+    (e) => `\`\n\${${e}}/x\``,
+    (e) => `/a\\/b'/.test(s) &&\n  ${e}`,
+    (e) => `${e} &&\n  /"\\//.test(s)`,
+  ];
+  const wrap = (e) => {
+    for (let depth = Math.floor(random() * 3); depth > 0; depth -= 1) e = pick(WRAPS)(e);
+    return e;
+  };
+
+  const SHAPES = [
+    (v, end) => `${pick(['const', 'let', 'var'])} dir = ${v}${end}fs.rmSync(dir)${end}`,
+    (v, end) => `let dir${end}dir = ${v}${end}fs.rmSync(dir)${end}`,
+    (v, end) => `const { a, dir } = { a: 1, dir: ${v} }${end}fs.rmSync(dir)${end}`,
+    (v, end) => `function f(t, dir = ${v}) {\n  fs.rmSync(dir)${end}}`,
+    (v, end) => `const f = (dir = ${v}) => ${wrap('fs.rmSync(dir)')}${end}`,
+    (v, end) => `function g() {\n  if (x) {\n    var dir = ${v}${end}  }\n  fs.rmSync(dir)${end}}`,
+    (v, end) => `const dir = ${v}${end}const f = (dir) => ${wrap('fs.rmdirSync(dir)')}${end}`
+      + `fs.rmSync(dir)${end}`,
+    (v, end) => `try { go() } catch (dir) { fs.rmdirSync(dir) }\nconst dir = ${v}${end}`
+      + `fs.rmSync(dir)${end}`,
+    (v, end) => `{\n  let dir = ${v}${end}}\nfs.rmdirSync(dir)${end}`,
+  ];
+  const lineOf = (text, needle) => text.slice(0, text.indexOf(needle)).split('\n').length;
+
+  for (let n = 0; n < 2000; n += 1) {
+    const rooted = random() < 0.5;
+    const shape = pick(SHAPES);
+    const text = shape(wrap(pick(rooted ? ROOTED : SCRATCH)), pick([';\n', '\n']));
+    const expected = rooted && text.includes('fs.rmSync(')
+      ? [[lineOf(text, 'fs.rmSync('), 'rmSync']]
+      : [];
+    const actual = findEscapes(text).map((e) => [e.line, e.api]);
+    assert.deepStrictEqual(actual, expected, `case ${n}:\n${text}`);
   }
 });

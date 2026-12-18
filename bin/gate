@@ -2,9 +2,9 @@
 #
 # gate — the repo's full offline check suite: what the required CI `gate` job runs.
 #
-# Runs fast, offline checks: no network, no LLM, no token spend. The slow,
-# non-deterministic LLM eval suite is deliberately NOT here — run it by hand
-# when you actually change an agent definition:
+# Runs fast, offline checks: no network except the npm ci in step 4, no LLM, no token
+# spend. The slow, non-deterministic LLM eval suite is deliberately NOT here — run it by
+# hand when you actually change an agent definition:
 #
 #     node evals/run-evals.mjs --agent <name>      # scoped
 #     node evals/run-evals.mjs                      # full k=5 soak
@@ -22,7 +22,9 @@
 #                             default 52 — raise it as the files improve).
 #   3. lint                 — every hook in .pre-commit-config.yaml, through prek.
 #   4. unit tests           — the deterministic `node --test` suite; offline, self-skips the
-#                             chezmoi-template tests when chezmoi isn't installed.
+#                             chezmoi-template tests when chezmoi isn't installed. Its npm
+#                             dev dependencies (package.json) are installed first when
+#                             node_modules does not match: the gate's one network access.
 #
 # The test step prints a tq digest rather than the runner's own log — see
 # tq_node below. TQ_OFF=1 bin/gate restores the raw output.
@@ -195,6 +197,13 @@ fi
 #    suite added under any future dot-directory — home/.chezmoiscripts/, .chezmoitemplates/,
 #    .chezmoidata/ are all invisible to node's walk — is picked up by construction rather
 #    than by remembering this constraint.
+#
+#    npm ls exits non-zero when node_modules is absent or no longer matches package.json, so
+#    a fresh clone, a new worktree and a Renovate bump install, and every other run stays
+#    offline. tests/lib/sandbox-escape.js parses the suite with these packages.
+if ! npm ls --all >/dev/null 2>&1; then
+  run "dev dependencies (npm ci)" npm ci --no-audit --no-fund
+fi
 TEST_FILES=$(git ls-files '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.ts')
 if [ -z "$TEST_FILES" ]; then
   # Bare `node --test` would silently fall back to its own discovery, i.e. the bug above.

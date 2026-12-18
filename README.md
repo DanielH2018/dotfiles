@@ -38,7 +38,9 @@ without them):
   CI on drift or on a template the manifest does not list). The schema is at the top of
   `bin/gen-launchd-lib.js`, and work-laptop-config's `launchd.json` shares it.
 - `tests/` — unit tests (not deployed); run the full suite with `node --test`, which
-  discovers them recursively. Grouped by subject (`agentview/`, `sandbox/`, `hooks/`,
+  discovers them recursively. The suite's npm dev dependencies are pinned in the root
+  `package.json`; to install them, run `npm ci` at the repo root (`bin/gate` runs it when
+  `node_modules` is missing or out of date). Grouped by subject (`agentview/`, `sandbox/`, `hooks/`,
   `install/`, `chezmoi/`, `terminal/`, `shell/`, `tmux/`, `tq/`, `evals/`,
   `bin/`, `settings/`), with shared helpers in `lib/`. A suite one level down reaches the
   repo with `path.join(__dirname, '..', '..')`; the files still at the root use a single

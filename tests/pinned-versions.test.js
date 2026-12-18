@@ -108,6 +108,28 @@ test('a push run gets a concurrency group to itself', () => {
     'a push run grouped by ref can be cancelled, which drops its commits out of the signature check');
 });
 
+// --- The suite's npm dev dependencies ---------------------------------------------------------
+
+const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+const lock = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package-lock.json'), 'utf8'));
+
+test('each npm dev dependency is an exact version, and the lockfile holds that version', () => {
+  const deps = Object.entries(pkg.devDependencies || {});
+  assert.ok(deps.length > 0, 'package.json declares no devDependencies');
+  for (const [name, version] of deps) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, `${name} is a range, so two installs can differ`);
+    assert.strictEqual(lock.packages[`node_modules/${name}`]?.version, version,
+      `package-lock.json disagrees with package.json on ${name}`);
+  }
+});
+
+test('bin/gate installs the npm dev dependencies before the unit suite runs', () => {
+  const gate = fs.readFileSync(path.join(repoRoot, 'bin', 'gate'), 'utf8');
+  const install = gate.indexOf('npm ci');
+  assert.ok(install >= 0, 'bin/gate never installs node_modules, so a fresh clone fails the suite');
+  assert.ok(install < gate.indexOf('tq_node unit'), 'the install must come before the suite');
+});
+
 // --- The machine installers ------------------------------------------------------------------
 
 // The census runs over the RENDERED scripts, not the template sources — a `{{ .toolchain.ruff }}`

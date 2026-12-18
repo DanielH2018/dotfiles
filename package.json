@@ -1,0 +1,10 @@
+{
+  "name": "dotfiles-dev",
+  "private": true,
+  "description": "Development dependencies of the node --test suite. bin/gate installs them with npm ci. Versions are exact; Renovate's npm manager bumps them.",
+  "devDependencies": {
+    "acorn": "8.19.2",
+    "acorn-walk": "8.3.5",
+    "eslint-scope": "9.1.3"
+  }
+}
