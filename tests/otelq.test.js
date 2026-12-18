@@ -91,6 +91,14 @@ elif verb == "logslimit":
     with contextlib.redirect_stderr(err):
         m.cmd_logs(ns, 1700000000)
     print(err.getvalue(), end="")
+elif verb == "logsinstant":
+    import argparse
+    seen = {}
+    m._get = lambda base, path, params, timeout: seen.update(params) or {}
+    ns = argparse.Namespace(stream=False, since="1h", until=sys.argv[2] if sys.argv[2] != "-" else None,
+                            query="q", timeout=1)
+    m.cmd_logs(ns, 1700000000)
+    print(seen["time"])
 elif verb == "prog":
     print(m.program_of(sys.argv[2]))
 elif verb == "prompts":
@@ -273,6 +281,11 @@ test('--until moves the window back without changing its width', { skip }, () =>
   const [s1, e1] = JSON.parse(drive(['win', '1h', '10000', '2h']));
   assert.strictEqual(e1, 10000 - 7200, 'the end moves back by --until');
   assert.strictEqual(e1 - s1, e0 - s0, 'and the width is still --since');
+});
+
+test('an instant logs query is evaluated at now minus --until', { skip }, () => {
+  assert.strictEqual(drive(['logsinstant', '-']), '1700000000');
+  assert.strictEqual(drive(['logsinstant', '24h']), String(1700000000 - 86400));
 });
 
 // Loki stops at --limit without saying so, and a 250-entry query once read as the whole week.

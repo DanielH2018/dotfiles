@@ -354,8 +354,9 @@ def cmd_logs(ns, now):
         if warning:
             print(f"{PROG}: {warning}", file=sys.stderr)
         return result
+    _, end = _window(ns.since, now, ns.until)
     return _get(LOKI, "/loki/api/v1/query",
-                {"query": ns.query, "time": str(int(now))}, ns.timeout)
+                {"query": ns.query, "time": str(int(end))}, ns.timeout)
 
 
 def cmd_metric(ns, now):
@@ -1167,7 +1168,8 @@ def main(argv=None):
             # cmd_metric ignores.
             p.add_argument("--until", default=None,
                            help="end the window this long ago instead of now; "
-                                "with --since this selects one slice")
+                                "with --since this selects one slice. An "
+                                "instant query is evaluated at that time")
         p.add_argument("--direction", choices=("backward", "forward"),
                        default="backward")
         p.add_argument("--step", default="60",
