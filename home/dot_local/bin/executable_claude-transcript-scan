@@ -118,13 +118,13 @@ PROG = "claude-transcript-scan"
 # counted as a failure rather than silently under-scanned, because under-reporting is
 # the one failure this tool cannot recover from.
 LOKI_LIMIT = 5000
-# Every host's collector forwards into one cluster Loki, so an unscoped query rescans the
-# other host's events and one finding raises a verdict on each host. `node=""` keeps a
-# store whose events carry no node, such as a local stack, scanned in full.
+# Every host's collector forwards into one cluster Loki, so an unscoped query rescans
+# the other host's events and one finding raises a verdict on each host. `node=""`
+# keeps a store whose events carry no node, such as a local stack, scanned in full.
 LOKI_QUERY = (
     '{service_name=~"claude-code.*"} | event_name=~`tool_result|user_prompt` '
-    '| node="" or node=`%s` | keep tool_input, tool_parameters, prompt'
-    % os.uname().nodename
+    f'| node="" or node=`{os.uname().nodename}` '
+    "| keep tool_input, tool_parameters, prompt"
 )
 NOTIFY_TITLE = "Credential in a Claude transcript"
 OSASCRIPT = (
