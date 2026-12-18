@@ -182,6 +182,67 @@ def test_the_same_allow_rules_approve_a_command_nothing_asks_about(tmp_path):
     assert hook.decide("claude mcp list", str(tmp_path), env).allow
 
 
+CHECK_ASK_COVERED_PERMS = {
+    "allow": [
+        "Bash(gh workflow run:*)",
+        "Bash(hosts/bootstrap-host.sh:*)",
+        "Bash(chezmoi apply:*)",
+        "Bash(runlog:*)",
+        "Bash(gh api:*)",
+    ],
+    "deny": [],
+    "ask": [],
+}
+
+# One command per PreToolUse-only check that asks, each one an allow rule above would approve.
+CHECK_ASKS = [
+    ("gh workflow run promote.yml -f sha=abc123", "homelab-deploy"),
+    ("hosts/bootstrap-host.sh daniel-pi", "homelab-deploy"),
+    ("chezmoi apply", "chezmoi-apply-guard"),
+    ("runlog x -- gh api -X POST repos/a/b/issues/1/comments -f body=x", "gh-api-method"),
+]
+
+
+def check_env(tmp_path: Path) -> dict[str, str]:
+    """An environment whose `chezmoi` never answers in time, so the apply guard asks."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    chezmoi = bin_dir / "chezmoi"
+    chezmoi.write_text("#!/bin/sh\nsleep 5\n")
+    chezmoi.chmod(0o755)
+    return {
+        "HOME": str(home_with(tmp_path, CHECK_ASK_COVERED_PERMS)),
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "CHEZMOI_APPLY_GUARD_TIMEOUT_S": "0",
+    }
+
+
+@pytest.mark.parametrize(("command", "rule"), CHECK_ASKS)
+def test_the_judge_never_allows_a_command_a_pre_tool_use_only_check_asks_about(
+    tmp_path, command, rule
+):
+    env = check_env(tmp_path)
+    stdin = json.dumps(
+        {"tool_input": {"command": command}, "cwd": str(tmp_path), "permission_mode": "default"}
+    )
+    assert json.loads(pre_tool_use(stdin, env))["hookSpecificOutput"]["permissionDecision"] == "ask"
+    decision = hook.decide(command, str(tmp_path), env)
+    assert not decision.allow
+    assert decision.rule == f"ask-rule:{rule}"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh workflow run ci.yml",
+        "chezmoi apply --dry-run",
+        "runlog x -- gh api repos/a/b/issues/1/comments",
+    ],
+)
+def test_the_same_allow_rules_approve_a_command_no_check_asks_about(tmp_path, command):
+    assert hook.decide(command, str(tmp_path), check_env(tmp_path)).allow
+
+
 # --- the shim, driven as the harness drives it ---------------------------------------------
 
 SHIM = HOOKS / "executable_guard-permission-request.sh"

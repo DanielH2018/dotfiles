@@ -59,8 +59,8 @@ ALLOW_JSON = (
 def decide(
     command: str, cwd: str | None, env: Mapping[str, str], agent_id: str | None = None
 ) -> Decision:
-    """The judge's decision for `command`, never an allow where the deny rules or the git
-    conventions deny it or ask about it.
+    """The judge's decision for `command`, never an allow where a PreToolUse check denies it
+    or asks about it (`refused_rule`).
 
     `cwd` is None when the payload names no session directory; the judge then refuses
     every check that needs one. `agent_id` is None for the main session.
@@ -74,9 +74,9 @@ def decide(
     answers: the headless prompt tool is consulted for a hook's ask
     (claude_guard.prompt_tool), and the PermissionRequest hook answers the interactive
     dialog. An allow here would answer the ask before anyone saw it."""
-    refused = combine_conventions(deny(command, cwd, env), conventions(command, cwd))
-    if refused.kind in ("deny", "ask"):
-        return Decision(False, f"{refused.kind}-rule:{refused.rule}", ())
+    refused = refused_rule(command, cwd, env)
+    if refused is not None:
+        return Decision(False, refused, ())
     rules = load_rules(env=env)
     roots = scratch_roots(env.get("HOME", ""), env.get("TMPDIR"))
     return judge(
@@ -88,6 +88,31 @@ def decide(
         env.get("CLAUDE_JOB_DIR", ""),
         agent_id or "",
     )
+
+
+def refused_rule(command: str, cwd: str | None, env: Mapping[str, str]) -> str | None:
+    """`<kind>-rule:<rule>` for the PreToolUse check that denies or asks about `command`, or
+    None when no check `decide` can run does.
+
+    Two checks are read without the payload field they gate on, so they refuse more here
+    than they ask in pre_tool_use. The homelab-deploy check refuses in every permission
+    mode, and the chezmoi apply guard refuses every apply that writes, without the chezmoi
+    calls that decide whether the apply reverts anything. A native allow rule approves a
+    call before any prompt, so the wider refusal takes away no allow that rule grants.
+
+    The read-only-agent and hand-wait checks are not read. They only deny, and a PreToolUse
+    deny ends the call before any prompt."""
+    v = merge(
+        combine_conventions(deny(command, cwd, env), conventions(command, cwd)),
+        wrapped_verdict(command, cwd, env),
+    )
+    if v.kind in ("deny", "ask"):
+        return f"{v.kind}-rule:{v.rule}"
+    if homelab_deploy.route(command):
+        return f"ask-rule:{homelab_deploy.RULE}"
+    if apply_guard.decide(command).writes:
+        return "ask-rule:chezmoi-apply-guard"
+    return None
 
 
 def permission_request(stdin_text: str, env: Mapping[str, str]) -> str | None:

@@ -95,10 +95,13 @@ this way.
 
 `hook.decide` is the judge's entry point for the PermissionRequest hook, the prompt
 tool, `explain` and `replay --judge`, so the two diagnostics print the verdict a session
-gets. Before it reads a rule, it refuses a command that `deny()` or the git conventions
-deny or ask about. The PreToolUse hook denies a denied command before any prompt, so for
-a deny this gate decides only when that hook could not run. A PreToolUse ask raises the
-prompt this gate answers, so an allow there would answer the ask before the user saw it. The settings carry no deny rule for `find -exec`, an
+gets. Before it reads a rule, it refuses a command that `deny()`, the git conventions or
+the runlog and redproof wrapper check deny or ask about. It also refuses a command the
+homelab-deploy check matches, in every permission mode, and a `chezmoi apply` that writes,
+which the apply guard may ask about. The PreToolUse hook denies a denied command before any
+prompt, so for a deny this gate decides only when that hook could not run. A PreToolUse ask
+raises the prompt this gate answers, so an allow there would answer the ask before the user
+saw it. The read-only-agent and hand-wait checks never ask, so the gate does not read them. The settings carry no deny rule for `find -exec`, an
 awk `system()` or the terraform verbs that change state, because a check denies each.
 They keep the force-push and `--no-verify` rules, because Claude Code's own matcher reads
 them when the hook is killed at its timeout and `git push:*` is an allow rule.
@@ -386,8 +389,9 @@ nothing to bound its work. It asks only when the payload's
 `permission_mode` is `default`, `manual`, `acceptEdits` or `plan`. Auto mode is left to the
 `soft_deny` prose, which clears the dispatch the server repo's post-merge procedure prints.
 A settings `ask` rule cannot make that split, because Claude Code honours an ask rule in
-auto mode too. The judge's trusted-host arm does not allow an ssh payload the check matches,
-so a PermissionRequest allow cannot answer the ask before the user sees it.
+auto mode too. `hook.decide` refuses any command the check matches, and so does the judge's
+trusted-host arm for an ssh payload, so a PermissionRequest allow cannot answer the ask
+before the user sees it.
 
 Three rules read text that no command runs, and they skip it only where that is provable.
 `rm_root` matches each segment, substitution and heredoc body on its own. It leaves out a
