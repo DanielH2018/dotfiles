@@ -650,3 +650,25 @@ def test_a_clearly_non_read_only_payload_on_a_trusted_host_is_allowed():
 
 def test_under_three_tokens_is_refused():
     assert trusted_host_safe("ssh daniel-server") is False
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ssh daniel-server -oProxyCommand=id true",
+        "ssh daniel-server '-oProxyCommand=id' true",
+    ],
+)
+def test_an_ssh_option_after_the_trusted_host_is_refused(command):
+    # ssh reads its options up to the first word of the payload.
+    assert trusted_host_safe("ssh daniel-server ls *.log -oProxyCommand=id") is True
+    assert trusted_host_safe(command) is False
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["ssh $h uptime", 'ssh "$h" uptime', "ssh $'-oProxyCommand=id' host x", "ssh -O check $h"],
+)
+def test_an_expansion_where_ssh_reads_its_options_and_host_is_refused(command):
+    assert readonly_remote_safe("ssh somehost uptime") is True
+    assert readonly_remote_safe(command) is False

@@ -14,6 +14,7 @@ import shlex
 from claude_guard.checks.remote_guards import GUARDS
 from claude_guard.segment import parse
 from claude_guard.tables import REMOTE_READONLY_VERBS, SECRET_PATH_RE, TRUSTED_SSH_HOSTS
+from claude_guard.words import bash_words
 
 # :47-64. Out of cmd_parse's scope by design ("this slice deliberately stops at
 # segmentation"): redirection (an unquoted `<`/`>` is consumed by the LOCAL shell, not
@@ -126,12 +127,10 @@ def readonly_remote_safe(command: str) -> bool:
     # re-tokenized from the joined text further down, as the far shell does. cmd_parse
     # confirmed the quoting balances and `_RAW_BAN` refused every backslash, so shlex's POSIX
     # mode reads the same words bash would.
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
+    words = bash_words(command)
+    if not words:
         return False
-    if not tokens:
-        return False
+    tokens = [w.text for w in words]
 
     bin_name = tokens[0].rsplit("/", 1)[-1]  # :79. basename, so an absolute path still matches
     if bin_name == "hl":
@@ -140,7 +139,12 @@ def readonly_remote_safe(command: str) -> bool:
         if len(tokens) > 1 and tokens[1] == "-O":
             # :83-90. `-O check` probes the local multiplexer and runs nothing remote. Only
             # the bare 4-token form; a trailing remote command is a different call.
-            return len(tokens) == 4 and tokens[2] == "check" and not tokens[3].startswith("-")
+            return (
+                len(tokens) == 4
+                and tokens[2] == "check"
+                and not tokens[3].startswith("-")
+                and all(w.literal for w in words)
+            )
         # :91-104. BatchMode=yes only stops ssh asking for a password; every other option
         # bails, so an option value is never mistaken for the remote verb.
         start = 1
@@ -162,6 +166,11 @@ def readonly_remote_safe(command: str) -> bool:
 
     # :108-109. No remote command means an interactive shell — not read-only.
     if len(tokens) <= start:
+        return False
+    # The local shell expands the words before the remote command, and ssh reads what they
+    # become: `ssh $h uptime` and `ssh $'-oProxyCommand=…' host x` can each set an option
+    # that runs a program on this machine.
+    if not all(w.literal for w in words[:start]):
         return False
     # ssh joins its remaining argv with single spaces and hands that string to the remote
     # shell, which tokenizes it from scratch — so `rest` is exactly the far side's input.
@@ -306,6 +315,13 @@ def trusted_host_safe(command: str) -> bool:
     # `daniel-server-backup` and `notdaniel-server` must both refuse.
     host = tokens[1].split("@", 1)[-1]
     if host not in TRUSTED_SSH_HOSTS:
+        return False
+
+    # ssh reads options after the host too, up to the first word of the payload, and
+    # `-oProxyCommand=…` runs a program on this machine. That word must be one word that
+    # cannot start with `-`, as bash expands it.
+    words = bash_words(command)
+    if words is None or len(words) < 3 or words[2].dash or not words[2].single:
         return False
 
     # :97-110. Every token from index 2 onward, basename-matched — not just TOK[2] — since a
