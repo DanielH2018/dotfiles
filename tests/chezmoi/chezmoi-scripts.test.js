@@ -478,9 +478,9 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
 // to one host and the suite runs on whichever machine pushes.
 {
   const NPMG_SRC = path.join(SCRIPTS_DIR, 'post-install', 'run_after_install-npm-globals.sh.tmpl');
-  const renderAs = (hostname, os = 'linux') => execFileSync('chezmoi', [
+  const renderAs = (hostname, os = 'linux', extra = {}) => execFileSync('chezmoi', [
     '--source', REPO, 'execute-template',
-    '--override-data', JSON.stringify({ chezmoi: { hostname, os } }),
+    '--override-data', JSON.stringify({ chezmoi: { hostname, os }, ...extra }),
   ], { input: fs.readFileSync(NPMG_SRC, 'utf8'), encoding: 'utf8' });
   const pins = (hostname, os) => [...renderAs(hostname, os).matchAll(/npm install -g '([^']+)'/g)].map((m) => m[1]);
   const name = (pin) => pin.slice(0, pin.lastIndexOf('@'));
@@ -539,8 +539,13 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     assert.ok(names('daniel-server').includes('happy'));
     assert.ok(!names('daniel-server').includes('@playwright/mcp'));
     const other = names('some-laptop');
-    assert.ok(other.includes('oxlint'), 'an all-host global is missing off the homelab');
     assert.ok(!other.includes('happy') && !other.includes('@playwright/mcp'));
+  });
+
+  test('install-npm-globals.sh.tmpl: a global without hosts renders on every host', { skip }, () => {
+    const extra = { npm_globals: { everywhere: { package: 'all-host-fixture', version: '1.0.0' } } };
+    const rendered = renderAs('some-laptop', 'linux', extra);
+    assert.match(rendered, /npm install -g 'all-host-fixture@1\.0\.0'/);
   });
 
   test('install-npm-globals.sh.tmpl: a Windows host installs only oxlint', { skip }, () => {
