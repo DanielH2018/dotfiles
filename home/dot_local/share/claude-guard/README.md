@@ -89,14 +89,32 @@ from that file plus the project's `.claude/settings.json` and `settings.local.js
 read by the verb tables. The settings therefore carry no allow rule for `ls`, `grep`,
 `find`, `sort` or any other command those tables prove, and
 `tests/test_readonly.py` fails when one is added. A guarded verb is granted only the forms
-its guard proves, so `find -fls out` and `sort -o out` reach the prompt. A guard reads
-options as typed, so an expansion could become one it refuses: `fd "$o"` with `o=-x`, or
-`git diff "$o"` with `o=--output=FILE`. `readonly.option_from_expansion` therefore
-holds a segment with an expansion to the prompt when a guard or handler grants its
-verb. rg and git grep are held to `deny.runs_no_literal_word` instead, which tells an
-option from an operand, so `rg -- "$o" x` and `rg -e "$o" x` are granted. git's own
-global options keep their values, so `git -C "$d" status` is granted too (#1606). The
-PreToolUse read-only classifier and the judge's two git arms make the same check.
+its guard proves, so `find -fls out` and `sort -o out` reach the prompt.
+
+A guard reads its words as `shlex` splits them, with every expansion left as typed, and
+bash expands them afterwards. `claude_guard/words.py` models what bash can make of each
+word: whether it stays one word, and whether a word it becomes can start with `-`.
+`readonly.guard_misreads` holds a guarded verb's segment to the prompt when bash may pass
+a word that changes the guard's answer.
+
+- A guard that refuses only options is held to one rule. These are rg, fd, find, sort,
+  journalctl, ss, sensors, dmesg, base64 and git's read-only subcommands. A word that may
+  start with `-` after expansion counts as an option: `"$o"`, `$o`, `{-x,y}` and `*` all
+  do. A word with a fixed first character other than `-` does not, so `./*`, `src/*.py`
+  and `"origin/$b"` are granted. So is any word after a `--` that ends the options.
+- The value of a git global option must be exactly one word. `git -C "$d" status` is
+  granted, and `git -C $d status` is not, because `$d` can add `-c core.fsmonitor=sh`.
+- rg's option grammar is known (`deny.runs_no_literal_word`), so `rg -e "$o" x` and
+  `rg -i -- "$o" x` are granted too.
+- Every other guard matches a word by its value, counts the operands or scans a program
+  text. It is granted only when bash passes every word as typed, so `uniq ./*`,
+  `systemctl s* nginx` and `git branch x # --list` reach the prompt.
+
+The same model reads the words a wrapper consumes (`timeout 5$x ls`), a `runlog` or
+`redproof` call, the ref of `git merge --ff-only`, and the words ssh reads before the
+remote command. `tests/test_expansion_options.py` crosses every expansion with every
+guarded tool's refused word, and `tests/test_words.py` checks the model against bash.
+The PreToolUse read-only classifier and the judge's two git arms make the same check.
 `xargs` adds arguments from stdin that no guard reads, so behind it only a `TIER1` verb
 is granted this way.
 

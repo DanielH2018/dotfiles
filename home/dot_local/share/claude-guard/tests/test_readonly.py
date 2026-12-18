@@ -517,6 +517,24 @@ def test_an_expansion_where_a_program_option_could_stand_is_flagged(clean, flagg
     assert ro(flagged, home) is None, flagged
 
 
+@pytest.mark.parametrize(
+    ("clean", "flagged"),
+    [
+        # a `#` inside a word starts no comment, so bash passes the words after it
+        ("rg foo#bar x", "rg foo#bar --pre=sh x"),
+        ("sort x#y", "sort x#y -o out"),
+        ("xxd in#x", "xxd in#x out"),
+        # a backslash-newline is no word: `-c` is the value of `-s`, and `out` a second file
+        ("xxd -s 4 in", "xxd -s \\\n -c in out"),
+        # bash passes none of a comment's words
+        ("uniq a", "uniq a # b"),
+    ],
+)
+def test_a_word_bash_reads_otherwise_than_the_guard_is_flagged(clean, flagged, home):
+    assert ro(clean, home), clean
+    assert ro(flagged, home) is None, flagged
+
+
 def test_git_grep_pager_cannot_hide_behind_a_dir_option(home):
     assert ro(f"git -C {home}/server grep -Ocat foo", home) is None
 

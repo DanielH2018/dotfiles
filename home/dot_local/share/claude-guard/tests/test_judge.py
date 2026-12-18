@@ -1520,52 +1520,84 @@ def test_an_expansion_where_a_program_option_could_stand_is_not_allowed(main, co
     assert not allowed(command, main)
 
 
-EXPANSIONS = ['"$o"', "$o", '"${o}"', "${o}", '"$1"', '"$@"', '"${o:---pre=sh}"', "$'--pre=sh'"]
-EXPANSIONS += ["{-O,x}", "{--pre=sh,}", "x{1..2}"]
-OPTION_SLOTS = [
-    "rg {} pattern .",
-    "rg -n {} pattern",
-    "rg pattern . {}",
-    "rg --{} pattern",
-    "rg -e -- {} pattern",
-    "timeout 5 rg {} pattern",
-    "git grep {} pattern",
-    "git grep -n{} pattern",
-    "git grep --{} pattern",
-    "git grep pattern {}",
-    "nice git grep {} pattern",
-]
+@pytest.mark.parametrize(
+    "command",
+    [
+        # a global option's value that is not one word moves every word after it
+        "git --git-dir $d status",
+        "git -C {.,-c,core.fsmonitor=sh} status",
+        "git --work-tree ./* status",
+        'git --git-dir="$d" status',
+        # a glob may match a file named for an option
+        "rg pattern *",
+        "rg pattern *.py",
+        "git status *",
+        "git diff --stat -- *",
+        # a `--` straight after an option may be that option's value
+        'git log --grep -- "$f"',
+        # the read subcommands count words and match them by value
+        "git symbolic-ref r*/h*/*",
+        "git branch --list feat/*",
+        # bash passes none of a comment's words
+        "git branch x # --list",
+        "git tag v1 # -l",
+        # a backslash-newline is no word, so `-C` is the value of `--namespace`
+        "git --namespace \\\n -C --config-env=core.fsmonitor=X status",
+    ],
+)
+def test_a_word_bash_may_turn_into_an_option_is_not_allowed(real, command):
+    assert not allowed(command, real)
 
 
-def test_every_expansion_spelling_in_an_option_slot_is_not_allowed(main):
-    for slot in OPTION_SLOTS:
-        for expansion in EXPANSIONS:
-            command = slot.format(expansion)
-            assert not allowed(command, main), command
+@pytest.mark.parametrize(
+    "command",
+    [
+        'git -C "$d" status',
+        'git --work-tree "$d" status',
+        "rg pattern -- *",
+        "rg pattern ./*",
+        'rg -- "$o" x',
+        "git grep pattern -- *",
+        "git diff -- *.py",
+        'git log -- "$f"',
+        'git log --format=%h -- "$f"',
+        'git show "HEAD:$f"',
+        'git diff "origin/$b"...HEAD',
+        "git log -5 \\\n --oneline",
+        "git status # after the rebase",
+        'find "./$d" -name "*.$ext"',
+        'cat "$f"',
+        'ls "$d"',
+    ],
+)
+def test_a_word_that_cannot_become_an_option_stays_allowed(real, command):
+    assert allowed(command, real)
 
 
-GUARDED_OPTION_SLOTS = [
-    "fd {} sh pattern",
-    "find . {} sh {{}} +",
-    "sort {} out x",
-    "sed {} f",
-    "git diff {}",
-    "git show {}",
-    "git diff --stat {}",
-    "git -C /x diff {}",
-    "git ls-remote {}",
-    "systemctl {} nginx",
-    "ip link {} eth0 down",
-    "xxd {}",
-    "docker exec c sort {} out x",
-]
+@pytest.mark.parametrize(
+    "command",
+    [
+        "timeout 5$x ls",
+        "timeout 5{,sh} ls",
+        "timeout -s $x 5 ls",
+        "nice -n $x ls",
+        "stdbuf -o$x ls",
+        "xargs -n $x ls",
+        # the command it runs is read as typed too
+        'timeout 5 rg "$o" x',
+    ],
+)
+def test_an_expansion_in_a_wrapper_or_in_the_command_it_runs_is_not_allowed(real, command):
+    assert allowed("timeout 5 ls", real) and allowed("xargs -I{} ls", real)
+    assert not allowed(command, real)
 
 
-def test_every_expansion_spelling_in_a_guarded_verb_is_not_allowed(main):
-    for slot in GUARDED_OPTION_SLOTS:
-        for expansion in EXPANSIONS:
-            command = slot.format(expansion)
-            assert not allowed(command, main), command
+@pytest.mark.parametrize(
+    "ref", ["$r", '"$r"', "{a,-sx}", "*", "x*", "$'--abort'", "#x", "-\\\n-abort"]
+)
+def test_ff_only_takes_one_ref_that_cannot_become_an_option(main, ref):
+    assert allowed('git merge --ff-only "origin/$b"', main)
+    assert not allowed(f"git merge --ff-only {ref}", main)
 
 
 @pytest.mark.parametrize(

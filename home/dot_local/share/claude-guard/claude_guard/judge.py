@@ -48,14 +48,15 @@ from claude_guard.checks.worktree_scratch import (
 )
 from claude_guard.deny import python_reads_heredoc
 from claude_guard.gitread import git_read
-from claude_guard.readonly import option_from_expansion
+from claude_guard.readonly import guard_misreads
 from claude_guard.rules import Rules
 from claude_guard.segment import parse
 from claude_guard.substitution import INERT_COMMANDS, PLACEHOLDER, mask
 from claude_guard.tables import POSIX_SPACE, WS
 from claude_guard.winpath import DRIVE_ROOT, is_drive_abs, opaque_component
+from claude_guard.words import bash_words
 from claude_guard.wrapped import TOOLS as WRAPPED_TOOLS
-from claude_guard.wrapped import inner_command as wrapped_inner
+from claude_guard.wrapped import inner_as_typed as wrapped_inner
 
 # :191. Wrapper commands take another command as an ARGUMENT and exec it.
 WRAPPERS = frozenset({"timeout", "env", "nice", "nohup", "setsid", "stdbuf", "xargs"})
@@ -731,6 +732,12 @@ def _basename(word: str) -> str:
     return word.rsplit("/", 1)[-1]
 
 
+def _passed_as_typed(token: str) -> bool:
+    """Whether bash passes the whitespace-free `token` as that one word, unchanged."""
+    words = bash_words(token) or []
+    return len(words) == 1 and words[0].literal and words[0].text == token
+
+
 def unwrap_wrapper(segment: str) -> str | None:
     """:181-270. Resolve a segment to the command that will actually execute.
 
@@ -907,7 +914,9 @@ def unwrap_wrapper(segment: str) -> str | None:
             return None
         # :262-266. Word splitting above is naive, so a quote among the consumed tokens
         # means the real boundaries are not where they appear. Refuse rather than guess.
-        if any("'" in tok or '"' in tok for tok in t[:i]):
+        # An expansion among them refuses too: `timeout 5$x ls` can run
+        # `timeout 5 sh -c … ls`.
+        if not all(_passed_as_typed(tok) for tok in t[:i]):
             return None
         s = " ".join(t[i:])
     return None
@@ -1095,9 +1104,14 @@ def judge_segment(
     # would admit), so the failure mode if it slipped through would be git refusing an
     # unresolvable ref name, not a hidden command — but there is no correctness reason to
     # take even that on, so this one keeps the wider, more-conservative `\s`.
+    #
+    # The ref is read as bash expands it: `$r`, `"$r"`, `{a,-sx}` and `*` can each put an
+    # option such as `--abort` or `-s<strategy>` where the one ref stands.
     if part.startswith("git merge --ff-only "):
         ffref = _trim(redir.removeprefix("git merge --ff-only "))
-        if ffref and not ffref.startswith("-") and not re.search(r"\s", ffref):
+        ref = bash_words(ffref) or []
+        one_ref = len(ref) == 1 and ref[0].single and not ref[0].dash
+        if one_ref and not re.search(r"\s", ffref):
             return True, "ff-only"
 
     # :343-348,:353. A provably-safe curl or a confined rm each resolve their own ask
@@ -1114,7 +1128,8 @@ def judge_segment(
 
     # `runlog NAME -- COMMAND` and `redproof REF PATH -- COMMAND` run COMMAND and add one
     # bounded side effect of their own, so each is judged as exactly COMMAND, the way `git -C`
-    # is judged as `git` (claude_guard.wrapped). A call that does not parse gets no opinion.
+    # is judged as `git` (claude_guard.wrapped). A call that does not parse gets no opinion,
+    # and neither does one whose own words bash may change.
     if word in WRAPPED_TOOLS:
         inner = wrapped_inner(part)
         if inner is None:
@@ -1225,7 +1240,7 @@ def judge_segment(
     # and admits only its read-only subcommands.
     if word == "git":
         try:
-            if git_readonly(shlex.split(part)) and not option_from_expansion(part):
+            if git_readonly(shlex.split(part)) and not guard_misreads(part):
                 return True, "git-readonly-check"
         except ValueError:
             pass
@@ -1233,7 +1248,7 @@ def judge_segment(
         # Its argv is read off the redirect-stripped text, so a trailing `2>&1` is not
         # counted as an argument.
         try:
-            if git_read(shlex.split(redir)) and not option_from_expansion(redir):
+            if git_read(shlex.split(redir)) and not guard_misreads(redir):
                 return True, "git-read-check"
         except ValueError:
             pass

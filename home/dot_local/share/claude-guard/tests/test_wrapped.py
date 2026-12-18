@@ -63,6 +63,25 @@ def test_the_judge_grants_a_wrapper_exactly_when_it_grants_the_inner_command(hom
         assert not _judge(command, home, cwd).allow, command
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        # requoted, the inner `"$o"` would read as the literal operand '$o'
+        'runlog k -- git grep "$o" x',
+        "runlog k -- git diff *",
+        # the wrapper's own words: `$r` can bring a `--` and a command of its own
+        "redproof $r src/x.py -- ls",
+        "redproof origin/main src/* -- ls",
+        "runlog k --tail 5 # -- ls",
+    ],
+)
+def test_the_judge_reads_an_expansion_in_a_wrapper_call_as_typed(home, tmp_path, command):
+    cwd = str(tmp_path)
+    assert _judge('runlog k -- ls "$d" src/*', home, cwd).allow
+    assert _judge("runlog k -- git grep -n x", home, cwd).allow
+    assert not _judge(command, home, cwd).allow
+
+
 def _pre(command: str, home: Path, cwd: str | None = None) -> str | None:
     env = {
         **os.environ,

@@ -6,7 +6,7 @@ COMMAND in a temporary worktree it creates and removes. Two places have to see t
 or wrapping a command would change how it is judged:
 
   - judge_segment judges the inner command in full, deny and ask rules and every check
-    included (`inner_command`).
+    included (`inner_as_typed`).
   - Claude Code matches permissions.deny and permissions.ask prefixes against the command as
     typed, so `runlog x -- kubectl delete pod` matches neither. The PreToolUse hook re-applies
     claude-guard's deny rules and both settings lists to every inner command (`verdict`).
@@ -23,6 +23,7 @@ from collections.abc import Callable, Mapping
 from claude_guard.deny import deny
 from claude_guard.rules import load_rules
 from claude_guard.segment import parse
+from claude_guard.words import bash_words
 
 TOOLS = ("runlog", "redproof")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -82,6 +83,25 @@ def inner_command(text: str) -> str | None:
     except ValueError:
         return None
     return shlex.join(argv) if argv else None
+
+
+def inner_as_typed(text: str) -> str | None:
+    """The inner command of a wrapper segment exactly as typed, or None when the segment
+    does not parse as a wrapper call or bash may change one of the wrapper's own words:
+    `redproof $r a -- ls` can run as `redproof x y -- sh a -- ls`.
+
+    The allow side judges this text. `inner_command` requotes each word, which turns
+    `rg "$o" x` into `rg '$o' x` and hides the expansion from the check that judges it."""
+    words = bash_words(text)
+    if words is None:
+        return None
+    inner = inner_argv([w.text for w in words])
+    if not inner:
+        return None
+    own = len(words) - len(inner)
+    if not all(w.literal for w in words[:own]):
+        return None
+    return text[words[own].start :]
 
 
 def verdict(

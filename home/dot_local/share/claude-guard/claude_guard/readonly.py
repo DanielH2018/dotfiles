@@ -11,8 +11,9 @@ Safety model (deny by default), as on the server:
   * Stages come from `claude_guard.segment`. Within a stage, shlex(punctuation_chars=True)
     makes every operator its own token, so a redirect or a paren never hides in a word.
     Backgrounding, subshells, heredocs and writes to a real file are refused.
-  * A guarded verb's stage with a `$` word passes only when `option_from_expansion` proves
-    the word cannot become an option the guard reads by its literal text.
+  * Bash expands a stage's words after this module reads them. A guarded verb's stage
+    passes only when `guard_misreads` finds no word that bash may turn into something
+    its guard decides on: an option, a subcommand, an extra operand or a program text.
   * Each stage's program is on `TIER1` (read-only under any argument) or passes a per-verb
     guard: `remote_guards.GUARDS`, the listing forms of `gitread.READ_SUBCOMMANDS`, and the
     handlers below (ssh, docker, systemctl, ip, and the local-only fd, base64, xxd,
@@ -41,13 +42,14 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from claude_guard.checks.remote_guards import GUARDS, flag_guard
+from claude_guard.checks.remote_guards import GIT_READONLY, GUARDS, flag_guard
 from claude_guard.deny import Verdict, runs_no_literal_word
-from claude_guard.gitargv import invocation
+from claude_guard.gitargv import GLOBAL_WITH_ARG
 from claude_guard.gitread import git_read
 from claude_guard.segment import parse
 from claude_guard.tables import SECRET_PATH_RE, TIER1, TRUSTED_SSH_HOSTS
 from claude_guard.winpath import is_drive_abs, opaque_component
+from claude_guard.words import Word, bash_words
 
 # Repos under $HOME whose own git config is ours. Their worktrees sit inside them
 # (`.claude/worktrees/`), so a prefix match covers those too. `$HOME` itself is trusted only
@@ -568,64 +570,96 @@ _GIT_LOCAL_READS = frozenset(
 # read under any argument, so an expansion among its words changes nothing.
 _OPTION_GUARDED = frozenset(GUARDS) | frozenset(_HANDLERS)
 
+# The guarded verbs whose guard refuses a word that starts with `-`, wherever it sits, and
+# does nothing else. Every other guard or handler also matches a word by its value, counts
+# the operands, scans a program text or needs an option to be present, as dpkg's does, so
+# it needs every word exactly as bash passes it.
+_REFUSED_BY_OPTION = frozenset(
+    {"git", "rg", "fd", "find", "sort", "journalctl", "ss", "sensors", "dmesg", "base64"}
+)
 
-def _expands(text: str) -> bool:
-    """Whether `text` holds an expansion the shell makes before the command reads its words:
-    a `$` outside single quotes, other than one that ends a word or a double-quoted string,
-    or an unquoted brace list or sequence such as `{a,b}` or `{1..3}`."""
-    quote = ""
-    braces = 0
-    listed = False
-    i = 0
-    while i < len(text):
-        c, nxt = text[i], text[i + 1 : i + 2]
-        if c == "\\" and quote != "'":
-            i += 2
-            continue
-        if c in "'\"" and quote in ("", c):
-            quote = "" if quote else c
-        elif c == "$" and quote != "'" and nxt not in ("", " ", "\t", "\n", quote or " "):
-            return True
-        elif quote:
-            pass
-        elif c in " \t\n":
-            braces, listed = 0, False
-        elif c == "{":
-            braces += 1
-        elif braces and (c == "," or (c == "." and nxt == ".")):
-            listed = True
-        elif c == "}" and braces:
-            if listed:
+
+def _option_may_follow(words: list[Word], *, ends_options: bool = True) -> bool:
+    """Whether a word of `words` that bash expands may reach the command as an option.
+
+    A word that cannot start with `-` is an operand however many words it becomes. Nothing
+    after a `--` is an option, when `ends_options` says the command stops reading options
+    there. A `--` straight after an option may be that option's value, as in `rg -e --`,
+    so it ends nothing. An option written `--name=value` already has its value."""
+    value_may_follow = False
+    for w in words:
+        if not w.literal:
+            if w.dash:
                 return True
-            braces -= 1
-        i += 1
+            value_may_follow = value_may_follow and not w.single
+        elif w.text == "--" and ends_options and not value_may_follow:
+            return False
+        else:
+            value_may_follow = w.text.startswith("-") and "=" not in w.text
     return False
 
 
-def option_from_expansion(segment: str) -> bool:
-    """Whether an expansion (`_expands`) in the one segment `segment` may become a word its
-    guard or handler reads only as typed, such as rg's `--pre=sh`, fd's `-x`, find's
-    `-exec`, sort's `-o`, git's `--output=FILE` or systemctl's `stop`. A segment `shlex`
-    cannot split counts, since no guard reads it.
+def _git_misreads(words: list[Word]) -> bool:
+    """`guard_misreads` for a git command. The value of a global option such as `-C` must be
+    exactly one word, or the words after it move: `git -C $d status` can run as
+    `git -C . -c core.fsmonitor=sh status`. The arguments of a `GIT_READONLY` subcommand are
+    held to `_option_may_follow`, and every other subcommand's to their typed text, since
+    `gitread` tells its reads from its writes by a word's value or by a count."""
+    i = 1
+    while i < len(words) and words[i].text.startswith("-"):
+        if not words[i].literal:
+            return True
+        if words[i].text in GLOBAL_WITH_ARG:
+            if i + 1 < len(words) and not words[i + 1].single:
+                return True
+            i += 1
+        i += 1
+    rest = words[i:]
+    if rest and rest[0].literal and rest[0].text in GIT_READONLY:
+        return _option_may_follow(rest[1:])
+    return not all(w.literal for w in rest)
 
-    rg and git grep are held to `deny.runs_no_literal_word`, whose rows tell an option from
-    an operand, so `rg -- "$o" x` and `rg -e "$o" x` pass. For other git subcommands an
-    expansion counts anywhere but in a global option's value, as in `git -C "$d" status`.
-    For every other guarded or handled verb it counts anywhere."""
+
+def guard_misreads(segment: str) -> bool:
+    """Whether bash may pass the one command in `segment` words that change what its guard
+    or handler decides from the typed text (`claude_guard.words`).
+
+    A guard in `_REFUSED_BY_OPTION` refuses only an option, such as rg's `--pre=sh`, fd's
+    `-x`, find's `-exec`, sort's `-o` or git's `--output=FILE`. It misreads a word that may
+    become one: an expansion that may start with `-`, such as `$o`, `"$o"`, `{-x,y}` or
+    `*`. A word with a fixed first character other than `-` cannot, so `./*`, `src/*` and
+    `x"$o"` pass, and so does any word after a `--` that ends the options.
+
+    rg's option grammar is known (`deny.runs_no_literal_word`), so for rg a quoted expansion
+    also passes as an option's value or behind a `--` that follows a flag: `rg -e "$o" x`
+    and `rg -i -- "$o" x`.
+
+    Every other guard and handler matches words by value, counts them or scans a program,
+    as systemctl's `stop`, uniq's second operand and a sed script are read. It misreads any
+    word bash does not pass exactly as typed.
+
+    A segment `shlex` cannot split counts, and so does one it splits into other words than
+    bash does, since no guard reads either."""
     try:
         argv = shlex.split(segment)
     except ValueError:
         return True
-    if not argv or not _expands(segment):
+    name = argv[0].rpartition("/")[2] if argv else ""
+    if name not in _OPTION_GUARDED:
         return False
-    name = argv[0].rpartition("/")[2]
-    if name == "rg" or (name == "git" and "grep" in argv[1:]):
+    words = bash_words(segment)
+    if words is None:
+        return True
+    if all(w.literal for w in words):
+        return False
+    if name not in _REFUSED_BY_OPTION:
+        return True
+    if name == "git":
+        return _git_misreads(words)
+    if name == "rg" and any(w.dash and not w.literal for w in words):
         p = parse(segment)
         return not (p.ok and len(p.segments) == 1 and runs_no_literal_word(p.segments[0]))
-    if name == "git":
-        inv = invocation(argv)
-        return inv is None or any("$" in w or "{" in w for w in (inv.sub, *inv.args))
-    return name in _OPTION_GUARDED
+    return _option_may_follow(words[1:], ends_options=name != "find")
 
 
 def _argv_readonly(argv: list[str], scope: _Scope) -> str | None:
@@ -667,6 +701,8 @@ def _classify(command: str, scope: _Scope) -> str | None:
         try:
             lex = shlex.shlex(_mark_fd_numbers(seg.text), posix=True, punctuation_chars=True)
             lex.whitespace_split = True
+            # shlex's default reads a `#` inside a word as a comment, which bash does not.
+            lex.commenters = ""
             stage = list(lex)
         except ValueError:
             return None
@@ -675,7 +711,7 @@ def _classify(command: str, scope: _Scope) -> str | None:
         argv = _strip_redirects(stage)
         if not argv or any(_OP_TOKEN.match(tok) for tok in argv):
             return None
-        if option_from_expansion(seg.text):
+        if guard_misreads(seg.text):
             return None
         reason = _argv_readonly(argv, scope)
         if not reason:
@@ -726,7 +762,7 @@ def command_reads_only(segment: str, *, unseen_arguments: bool = False) -> bool:
         return False
     if unseen_arguments and (not argv or argv[0].rpartition("/")[2] not in TIER1):
         return False
-    if option_from_expansion(segment):
+    if guard_misreads(segment):
         return False
     return _argv_readonly(argv, _Scope("", None, remote=True)) is not None
 
