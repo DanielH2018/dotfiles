@@ -98,14 +98,19 @@ WHY SOME MATCHES ARE DROPPED. The triage of 2026-12-18 read 34 pending findings,
 one was a value that is public by construction. drop_reason drops a match, before it counts,
 when it falls in one of four classes:
 
-  committed in the server repo  the value occurs verbatim in ~/server at origin/master; a
-                                secret committed to a public repo is already spent
+  committed in the server repo  the value has 20 or more characters and occurs as a whole
+                                token in ~/server at origin/master; a secret committed
+                                to a public repo is already spent
   renderer stub                 `stub-<key>`, the renderer's stand-in for a secret
   key header with no body       a private-key match holding no 64-character base64 run
   doc placeholder               starts with `your` in any case and holds no digit
 
 Every run states the count of each class in its verdict line, so a dropped class stays
 visible. A real-shaped key body, or a value one character off a committed one, still fires.
+A value shorter than 20 characters never counts as committed, and a value that occurs in
+the repo only inside a longer token still fires. When a value of 20 or more characters
+reaches the committed check and ~/server has no readable origin/master, the verdict line
+says the check was off. The sentence is absent when no such value reached the check.
 --paranoid drops them too: the classes are about the value, not about the ruleset.
 """  # noqa: E501
 
@@ -150,6 +155,9 @@ OSASCRIPT = (
 # The public server repo's ref that the committed-value check reads. The scan never
 # fetches, so it reads whatever the checkout last fetched.
 PUBLIC_REPO_REF = "origin/master"
+# A shorter value is never asked of the committed-value check. Matched anywhere in a
+# repo's text, a short value would also match inside unrelated words and numbers.
+COMMITTED_MIN_LEN = 20
 _RENDERER_STUB = re.compile(r"stub-[a-z0-9-]+")
 # A PEM body line is 64 base64 characters; no header or footer holds such a run.
 _KEY_BODY = re.compile(r"[A-Za-z0-9+/=]{64,}")
@@ -161,8 +169,8 @@ def drop_reason(rule, secret, committed):
 
     A value in one of these classes was never a credential, or was public before any
     transcript held it, so it pages nobody. `committed(secret)` answers whether the
-    value occurs verbatim in the public server repo; it is asked last, since it runs
-    git.
+    value occurs as a whole token in the public server repo. It is asked last, since it
+    runs git, and only for a value of COMMITTED_MIN_LEN characters or more.
     """
     if _RENDERER_STUB.fullmatch(secret):
         return "renderer stub"
@@ -170,7 +178,7 @@ def drop_reason(rule, secret, committed):
         return "key header with no body"
     if _PLACEHOLDER.fullmatch(secret):
         return "doc placeholder"
-    if committed(secret):
+    if len(secret) >= COMMITTED_MIN_LEN and committed(secret):
         return "committed in the server repo"
     return None
 
@@ -469,6 +477,9 @@ class Scanner:
         # A checkout of DanielH2018/server. Missing or unreadable, no value counts as
         # committed, so every finding still fires.
         self.public_repo = _env("CLAUDE_TRANSCRIPT_PUBLIC_REPO", f"{home}/server")
+        # Whether public_repo holds a readable PUBLIC_REPO_REF: None until the first
+        # committed-value check asks, then the cached answer.
+        self.public_ref_readable = None
         # A finding outlives the process that found it, and neither unattended caller
         # keeps the verdict: session-end.sh backgrounds this with its output discarded,
         # and the timer's journal line is read by nobody. A desktop notification does
@@ -771,17 +782,35 @@ class Scanner:
             match = match.replace(secret, "REDACTED")
         return secret, match if len(match) <= 200 else match[:200] + "..."
 
+    def _public_ref_present(self):
+        """True when public_repo has a readable PUBLIC_REPO_REF. Asks git once."""
+        if self.public_ref_readable is None:
+            try:
+                proc = subprocess.run(
+                    ["git", "-C", self.public_repo, "rev-parse", "--verify", "-q",
+                     f"{PUBLIC_REPO_REF}^{{commit}}"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )  # fmt: skip
+                self.public_ref_readable = proc.returncode == 0
+            except OSError:
+                self.public_ref_readable = False
+        return self.public_ref_readable
+
     def _in_public_repo(self, value):
-        """True when `value` occurs verbatim in the public server repo's checkout.
+        """True when `value` occurs as a whole token in the public server repo.
 
         The value goes to git on stdin, never argv. `-f` reads one pattern per line, so
-        a multi-line value is never asked: its header line alone could match.
+        a multi-line value is never asked: its header line alone could match. `-w`
+        requires a non-word character or a line edge on each side of the match.
         """
+        if not self._public_ref_present():
+            return False
         if not value or "\n" in value or "\r" in value:
             return False
         try:
             proc = subprocess.run(
-                ["git", "-C", self.public_repo, "grep", "-q", "-F", "-f", "-",
+                ["git", "-C", self.public_repo, "grep", "-q", "-F", "-w", "-f", "-",
                  PUBLIC_REPO_REF, "--"],
                 input=value.encode("utf-8", "surrogateescape") + b"\n",
                 stdout=subprocess.DEVNULL,
@@ -792,12 +821,22 @@ class Scanner:
         return proc.returncode == 0
 
     def _dropped_note(self):
-        """The verdict's count of dropped public values, or "" when none was dropped."""
-        if not self.dropped:
-            return ""
-        classes = ", ".join(f"{n} {why}" for why, n in sorted(self.dropped.items()))
-        total = sum(self.dropped.values())
-        return f" {total} public value(s) dropped: {classes}."
+        """The verdict's dropped-value count, then the off notice, each when it applies.
+
+        Each part is "" when it does not apply. The off notice applies when the
+        committed-value check was consulted and public_repo had no readable ref.
+        """
+        note = ""
+        if self.dropped:
+            classes = ", ".join(f"{n} {why}" for why, n in sorted(self.dropped.items()))
+            total = sum(self.dropped.values())
+            note = f" {total} public value(s) dropped: {classes}."
+        if self.public_ref_readable is False:
+            note += (
+                f" The committed-value check was off: {self.public_repo} has no "
+                f"{PUBLIC_REPO_REF}."
+            )
+        return note
 
     @staticmethod
     def _line_hash(lines, number):

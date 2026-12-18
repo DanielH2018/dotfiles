@@ -1105,6 +1105,29 @@ test('a value committed in the public repo is dropped; one character off still f
   assert.doesNotMatch(fs.readFileSync(sb.log, 'utf8'), new RegExp(offByOne.slice(4)), 'the log must not repeat the value');
 });
 
+test('a value that occurs in the public repo only inside a longer token still fires', { skip }, () => {
+  const committed = syntheticPat('inside a longer token');
+  const sb = sandbox();
+  fs.writeFileSync(sb.glConfig, NARROW);
+  publicRepo(sb, `VECTOR = "${committed}extra"\n`);
+  const r = run(['--session', writeTranscript(sb, 'longer.jsonl', `GITHUB_TOKEN=${committed}`)], sb);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(findingRules(sb), ['github-pat']);
+  assert.doesNotMatch(r.stdout, /dropped/);
+});
+
+test('the verdict says the committed-value check was off only when a value reached it', { skip }, () => {
+  const off = /The committed-value check was off: \S+ has no origin\/master\./;
+  const noRepo = scanText(`GITHUB_TOKEN=${syntheticPat('no public repo')}`);
+  assert.strictEqual(noRepo.r.status, 1, `${noRepo.r.stdout}${noRepo.r.stderr}`);
+  assert.deepStrictEqual(findingRules(noRepo.sb), ['github-pat']);
+  assert.match(noRepo.r.stdout, off);
+  // A key header with no body is dropped before the committed check, so nothing reached it.
+  const unasked = scanText(`secret = "${pemHead('OPENSSH')}"\n${pemFoot('OPENSSH')}`);
+  assert.strictEqual(unasked.r.status, 0, `${unasked.r.stdout}${unasked.r.stderr}`);
+  assert.doesNotMatch(unasked.r.stdout, off);
+});
+
 test('drop_reason drops exactly the four classes, over enumerated and seeded inputs', { skip: PYTHON ? false : 'python3 unavailable' }, () => {
   // The pure core, loaded from the scanner. Each class is checked against inputs one step
   // outside it, which must still count.
@@ -1157,6 +1180,13 @@ for _ in range(200):
         bad.append(("committed", value))
     if m.drop_reason("github-pat", value, never) is not None:
         bad.append(("not committed", value))
+
+always = lambda v: True
+for n in range(1, 41):
+    value = "Q" + "".join(rng.choice(B64) for _ in range(n - 1))
+    want = "committed in the server repo" if n >= 20 else None
+    if m.drop_reason("github-pat", value, always) != want:
+        bad.append(("committed floor", n))
 print(bad)
 `], { encoding: 'utf8' });
   assert.strictEqual(out.trim(), '[]');
