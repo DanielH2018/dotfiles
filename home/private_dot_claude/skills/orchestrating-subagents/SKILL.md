@@ -8,18 +8,14 @@ description: Use when about to spawn subagents or fan out parallel work — how 
 Conventions for spawning subagents (Agent tool) and orchestrating fan-out (Workflow tool).
 Distilled from Anthropic's *Building Effective Agents* and the multi-agent research-system prompts.
 
-**When to delegate at all.** The trigger is countable, because the judgment-call version of this rule
-measurably did not fire — across five real sessions it ran 710 inline Bash calls to 19 delegations.
-With this trigger deployed on Opus 5.5, in the 7 days to 2026-12-18, 47 of 664 sessions delegated at
-all. Across all 664, the main context made 144.5 Read, Grep, Glob and read-only Bash calls per
-delegation, or 55.6 in interactive sessions. That count includes targeted reads, which the rule exempts.
-It is not comparable to the Bash-only 710:19 figure. On that date no trigger-absent run on Opus 5.5
-existed, so these numbers do not show what the trigger changes.
-**If answering a question would take 3+ exploratory calls — searching for something whose location you
-don't already know — dispatch a subagent and keep only its findings.** Exploratory search is precisely
-the work whose tool output *and* reasoning should never have entered the main context; a subagent pays
-both costs in its own window and returns a conclusion. The exception is the targeted read: when you
-already know the file and the symbol, just read it, however many calls that takes.
+**When to delegate at all.** Exploratory search output should not enter the main context. When a
+search is wide or open-ended and would flood the context, dispatch a subagent and keep only its
+findings. A subagent pays the tool output and the reasoning in its own window and returns a conclusion.
+The exception is the targeted read: when you already know the file and the symbol, just read it, however
+many calls that takes.
+
+A countable trigger ("3+ exploratory calls") was tried and dropped. With it deployed on Opus 5.5, only
+47 of 664 sessions delegated, and interactive sessions made 55.6 exploratory calls per delegation.
 
 Beyond that trigger, delegate work that is genuinely independent and sizeable — a wide multi-file
 investigation, a broad gather across distinct sub-topics. Don't spawn a subagent on your own

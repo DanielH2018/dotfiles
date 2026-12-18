@@ -137,7 +137,7 @@ prints its flags with `--help`.
 
 ## Delegating to subagents
 
-Delegate a search that would take 3+ exploratory calls, and keep only the findings. Load the `orchestrating-subagents` skill before fanning out subagents or building a Workflow.
+Exploratory search output should not enter the main context, so delegate a wide or open-ended search to a subagent and keep only its findings. Load the `orchestrating-subagents` skill before fanning out subagents or building a Workflow.
 
 ## Compaction policy
 
