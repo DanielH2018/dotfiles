@@ -173,6 +173,18 @@ brew = ""
 apt = ""
 dnf = "util-linux-script"
 
+[[tools]]
+name = "gitleaks"
+cmd = "gitleaks"
+# claude-transcript-scan exits 3 without it. Linux installs the [releases] pin with
+# os-linux/run_onchange_after_install-gitleaks.sh.tmpl, so the agent user gets it too. macOS takes
+# brew's build, which floats off that pin; a build that lacks a rule the scan's ruleset names makes
+# the scan exit 3 loudly rather than report clean. Windows runs no scan.
+winget = ""
+brew = "gitleaks"
+apt = ""
+dnf = ""
+
 # --- Pinned upstream versions ---------------------------------------------------------------
 # Everything below is a version this repo used to resolve at install time. A laptop provisioned
 # today, CI running today and a machine provisioned last month all took whatever was current on

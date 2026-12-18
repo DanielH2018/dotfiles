@@ -83,6 +83,11 @@ test('the Brewfile installs 1Password on every profile, other GUI apps on a work
   assert.match(workstation, /^vscode "/m);
 });
 
+// The launchd transcript-scan job and the SessionEnd hook exit 3 without a gitleaks binary.
+test('the Brewfile installs gitleaks for the macOS transcript scan', { skip: chezmoiAvailable ? false : 'chezmoi not on PATH' }, () => {
+  assert.match(renderFile(srcPath('Brewfile.tmpl'), { profile: 'server' }), /^brew "gitleaks"$/m);
+});
+
 // The ruleset and bin/land wait on the `gate` check alone, so a job outside its `needs:` cannot
 // stop a landing. A skipped required check counts as passing, hence `always()` plus a result read.
 test('the required gate check waits on render and every bootstrap job', () => {
