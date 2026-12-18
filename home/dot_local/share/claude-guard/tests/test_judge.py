@@ -1520,10 +1520,6 @@ def test_an_expansion_where_a_program_option_could_stand_is_not_allowed(main, co
     assert not allowed(command, main)
 
 
-def test_an_expansion_after_the_end_of_options_is_allowed(main):
-    assert allowed('rg -- "$o" pattern', main)
-
-
 EXPANSIONS = ['"$o"', "$o", '"${o}"', "${o}", '"$1"', '"$@"', '"${o:---pre=sh}"', "$'--pre=sh'"]
 OPTION_SLOTS = [
     "rg {} pattern .",
@@ -1549,7 +1545,14 @@ def test_every_expansion_spelling_in_an_option_slot_is_not_allowed(main):
 
 @pytest.mark.parametrize(
     "command",
-    ['rg -i -- "$o" pattern', 'rg -e "$o" .', "rg '$o' .", "rg 'end$' .", 'rg "end$" .'],
+    [
+        'rg -- "$o" pattern',
+        'rg -i -- "$o" pattern',
+        'rg -e "$o" .',
+        "rg '$o' .",
+        "rg 'end$' .",
+        'rg "end$" .',
+    ],
 )
 def test_an_expansion_rg_reads_as_an_operand_and_a_literal_dollar_are_allowed(main, command):
     assert allowed(command, main)
