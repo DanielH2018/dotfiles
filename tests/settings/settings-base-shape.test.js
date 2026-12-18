@@ -133,9 +133,6 @@ test('fallbackModel is an array, not a string', { skip }, () => {
 test('outputStyle names a style file that exists and keeps the coding instructions', { skip }, () => {
   const name = JSON.parse(render()).outputStyle;
   if (!name) return;
-  // Not `dir`/`tmp`: tests/sandbox/sandbox-escape.test.js tracks bindings by name across the
-  // whole file, so reusing a name the merge test above binds to a temp dir makes its
-  // fs.writeFileSync/fs.rmSync calls resolve to the checkout and read as escapes.
   const stylesDir = srcPath('private_dot_claude', 'output-styles');
   const match = fs.readdirSync(stylesDir)
     .filter((f) => f.endsWith('.md'))

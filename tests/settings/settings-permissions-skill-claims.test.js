@@ -47,10 +47,6 @@ function xdgDataHome(dir) {
 
 // A HOME whose ~/.claude/settings.json IS the rendered permission model, which is where
 // claude_guard reads its rules from.
-// `box` rather than `home` on purpose: tests/lib/sandbox-escape.js binds taint by NAME across
-// the whole file, and the callers below hold their result in a `home` built from the rendered
-// template -- which is the checkout by another name. Sharing the identifier would make these
-// two writes read as writes into the checkout.
 function homeWith(dir, permissions) {
   const box = path.join(dir, 'home');
   fs.mkdirSync(path.join(box, '.claude'), { recursive: true });

@@ -186,3 +186,56 @@ test('a destination built through tests/lib/paths.js is a write into the checkou
   assert.deepStrictEqual(found.map((e) => [e.line, e.api]), [[3, 'writeFileSync'], [4, 'mkdirSync']]);
   assert.strictEqual(found[0].root.what, 'the repo checkout');
 });
+
+test('a name bound to the checkout in one function does not taint a sibling with the same name', () => {
+  const good = [
+    "const { srcPath } = require('../lib/paths');",
+    'function host() {',
+    '  const dir = scratch();',
+    "  fs.writeFileSync(path.join(dir, 'unit'), '');",
+    '}',
+    "test('reads the units', () => {",
+    "  const dir = srcPath('dot_config', 'systemd', 'user');",
+    '  return fs.readdirSync(dir);',
+    '});',
+  ].join('\n');
+
+  assert.deepStrictEqual(findEscapes(good), []);
+});
+
+test('every write resolves `dir` to the innermost declaration in scope', () => {
+  // Four nested-or-sibling scopes, each declaring `dir` as absent, scratch or checkout, with
+  // a write in every scope: all 81 arrangements, against a plain lexical lookup.
+  const SCOPES = ['top', 'a', 'b', 'inB'];
+  const CHAIN = { top: ['top'], a: ['a', 'top'], b: ['b', 'top'], inB: ['inB', 'b', 'top'] };
+  const DECL = {
+    scratch: 'const dir = scratch();',
+    checkout: "const dir = srcPath('home');",
+  };
+  const write = "fs.writeFileSync(path.join(dir, 'f'), '');";
+  const choices = [null, 'scratch', 'checkout'];
+
+  for (let n = 0; n < 3 ** SCOPES.length; n += 1) {
+    const kind = Object.fromEntries(
+      SCOPES.map((s, i) => [s, choices[Math.floor(n / 3 ** i) % 3]]));
+    const lines = [];
+    const writeLine = {};
+    const body = (scope) => {
+      if (kind[scope]) lines.push(DECL[kind[scope]]);
+      lines.push(write);
+      writeLine[scope] = lines.length;
+    };
+    body('top');
+    lines.push('function a() {'); body('a'); lines.push('}');
+    lines.push('function b() {'); body('b');
+    lines.push('  if (x) {'); body('inB'); lines.push('  }');
+    lines.push('}');
+
+    const expected = SCOPES
+      .filter((s) => CHAIN[s].map((c) => kind[c]).find(Boolean) === 'checkout')
+      .map((s) => writeLine[s])
+      .sort((x, y) => x - y);
+    const actual = findEscapes(lines.join('\n')).map((e) => e.line);
+    assert.deepStrictEqual(actual, expected, `${JSON.stringify(kind)}\n${lines.join('\n')}`);
+  }
+});

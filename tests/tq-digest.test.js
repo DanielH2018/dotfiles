@@ -48,10 +48,6 @@ test('python: tq adapters + digest unit tests', { skip }, () => {
   // glob). What it does NOT catch, also verified: renaming a method off its `test_`
   // prefix, which lowers the ran count and the declared count together. Guarding that
   // needs a floor, and a floor is a ratchet someone has to maintain.
-  //
-  // Not named `dir`: staged() below binds that to a mkdtemp path, and
-  // sandbox-escape.test.js reads the two as one variable and calls the repo path a write
-  // target.
   const suiteDir = path.join(__dirname, 'tq');
   const r = spawnSync('python3', [path.join(suiteDir, 'run.py')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `tq unit tests failed:\n${r.stderr}`);

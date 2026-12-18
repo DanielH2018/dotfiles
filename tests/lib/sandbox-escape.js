@@ -189,7 +189,8 @@ function blankLiterals(src) {
 
 // Splits a call's argument list at top level, starting from the index of its `(`. The
 // destination is positional and is routinely a nested call, so `path.join(SOURCE, 'x')`
-// has to come back as one argument rather than two.
+// has to come back as one argument rather than two. Each argument keeps its offset so the
+// names in it resolve in the scope where the call sits.
 function splitArgs(code, open) {
   const args = [];
   let depth = 0;
@@ -199,44 +200,80 @@ function splitArgs(code, open) {
     if (c === '(' || c === '[' || c === '{') depth += 1;
     else if (c === ']' || c === '}') depth -= 1;
     else if (c === ')') {
-      if (depth === 0) { args.push(code.slice(start, i)); return args; }
+      if (depth === 0) { args.push({ text: code.slice(start, i), at: start }); return args; }
       depth -= 1;
-    } else if (c === ',' && depth === 0) { args.push(code.slice(start, i)); start = i + 1; }
+    } else if (c === ',' && depth === 0) {
+      args.push({ text: code.slice(start, i), at: start });
+      start = i + 1;
+    }
   }
   return args; // unbalanced: the caller treats a missing argument as nothing to check
 }
 
-// Which root, if any, an expression resolves to — directly, or through a name already
-// known to hold one.
-function rootOf(expr, bound) {
+// The innermost `{` enclosing each offset (-1 at top level), and the `{` enclosing each
+// block. Every brace counts as a scope, object literals included: a declaration can only
+// sit inside one through a function body, which is a scope anyway.
+function blocks(code) {
+  const inner = new Int32Array(code.length);
+  const parent = new Map();
+  const open = [];
+  for (let i = 0; i < code.length; i += 1) {
+    inner[i] = open.length ? open[open.length - 1] : -1;
+    if (code[i] === '{') { parent.set(i, inner[i]); open.push(i); }
+    else if (code[i] === '}' && open.length) open.pop();
+  }
+  return { inner, parent };
+}
+
+// Resolves names the way the language does: the declaration in the innermost enclosing
+// block wins, so a `dir` bound to the checkout in one test cannot taint a sibling
+// function's own `dir`. Every declaration is treated as block-scoped, `var` included.
+function scopedNames(code) {
+  const { inner, parent } = blocks(code);
+  const declared = new Set();
+  const decls = [];
+  const decl = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([\s\S]{0,400}?);/g;
+  for (let m = decl.exec(code); m; m = decl.exec(code)) {
+    const key = `${inner[m.index]}:${m[1]}`;
+    declared.add(key);
+    decls.push({ key, expr: m[2], at: m.index + m[0].length - m[2].length - 1 });
+  }
+  const resolve = (name, at) => {
+    for (let s = inner[at]; ; s = parent.get(s)) {
+      if (declared.has(`${s}:${name}`)) return `${s}:${name}`;
+      if (s === -1) return null;
+    }
+  };
+  return { decls, resolve };
+}
+
+// Which root, if any, the expression at offset `at` resolves to — directly, or through a
+// name in scope there that is already known to hold one.
+function rootOf(expr, at, bound, resolve) {
   for (const root of ROOTS) if (root.re.test(expr)) return root;
-  for (const id of expr.match(/[A-Za-z_$][\w$]*/g) || []) {
-    if (bound.has(id)) return bound.get(id);
+  for (const id of expr.matchAll(/[A-Za-z_$][\w$]*/g)) {
+    const key = resolve(id[0], at + id.index);
+    if (key && bound.has(key)) return bound.get(key);
   }
   return null;
 }
 
-// Names bound to one of the roots, to a fixpoint so `REPO` -> `SOURCE` -> `LIB` all carry
-// the taint. Bounded at 400 characters past the `=` so a declaration missing its
+// Bindings that hold one of the roots, to a fixpoint so `REPO` -> `SOURCE` -> `LIB` all
+// carry the taint. Bounded at 400 characters past the `=` so a declaration missing its
 // semicolon cannot swallow the rest of the file.
 function boundNames(code) {
+  const { decls, resolve } = scopedNames(code);
   const bound = new Map();
-  const decl = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([\s\S]{0,400}?);/g;
   let changed = true;
   while (changed) {
     changed = false;
-    decl.lastIndex = 0;
-    let m = decl.exec(code);
-    while (m) {
-      const [, name, expr] = m;
-      if (!bound.has(name)) {
-        const root = rootOf(expr, bound);
-        if (root) { bound.set(name, root); changed = true; }
-      }
-      m = decl.exec(code);
+    for (const { key, expr, at } of decls) {
+      if (bound.has(key)) continue;
+      const root = rootOf(expr, at, bound, resolve);
+      if (root) { bound.set(key, root); changed = true; }
     }
   }
-  return bound;
+  return { bound, resolve };
 }
 
 /**
@@ -247,7 +284,7 @@ function boundNames(code) {
  */
 function findEscapes(text) {
   const code = blankLiterals(text);
-  const bound = boundNames(code);
+  const { bound, resolve } = boundNames(code);
   const found = [];
   const call = /\bfs\.([A-Za-z]+)\s*\(/g;
 
@@ -258,12 +295,12 @@ function findEscapes(text) {
       const args = splitArgs(code, m.index + m[0].length - 1);
       for (const p of positions) {
         const arg = args[p];
-        const root = arg === undefined ? null : rootOf(arg, bound);
+        const root = arg === undefined ? null : rootOf(arg.text, arg.at, bound, resolve);
         if (root) {
           found.push({
             line: code.slice(0, m.index).split('\n').length,
             api: m[1],
-            arg: arg.trim(),
+            arg: arg.text.trim(),
             root,
           });
         }
