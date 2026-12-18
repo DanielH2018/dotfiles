@@ -314,10 +314,13 @@ def _iterate(value):
 
 
 def _decoded(text):
-    """`text`'s string leaves joined by newlines when it is a JSON object or array.
+    """`text` as one line per string leaf when it is a JSON object or array.
 
-    Any other text comes back unchanged. Loki stores tool_input as JSON, so a quote in
-    a command arrives as `\\"`, and a rule framed on the quote cannot match it there.
+    A leaf under an object key reads `"<key>": "<leaf>"`, unescaped, so a rule framed
+    on a keyword such as generic-api-key still sees the key beside the value. A leaf in
+    an array reads as itself. Any other text comes back unchanged. Loki stores
+    tool_input as JSON, so a quote in a command arrives as `\\"`, and a rule framed on
+    the quote cannot match it there.
     """
     try:
         value = json.loads(text)
@@ -325,7 +328,17 @@ def _decoded(text):
         return text
     if not isinstance(value, (dict, list)):
         return text
-    return _strings_text(value)
+    lines = []
+    stack = [(None, value)]
+    while stack:
+        key, v = stack.pop()
+        if isinstance(v, str):
+            lines.append(v if key is None else f'"{key}": "{v}"')
+        elif isinstance(v, dict):
+            stack.extend(reversed(list(v.items())))
+        elif isinstance(v, list):
+            stack.extend((None, item) for item in reversed(v))
+    return "\n".join(lines)
 
 
 def _loki_text(value):
@@ -1047,7 +1060,8 @@ class Scanner:
         #  * The extraction is NARROW -- three named fields, not every string leaf. A
         #    Loki payload is mostly trace_id/span_id/session_id/user_id: high-entropy
         #    hex, which is exactly what generic-api-key matches on. Inside tool_input
-        #    and tool_parameters, which hold JSON, every decoded string leaf is read.
+        #    and tool_parameters, which hold JSON, every decoded string leaf is read
+        #    beside its key; see _decoded.
         #  * The ruleset is therefore the FULL default set, never the transcript one.
         #    generic-api-key is disabled for the daily transcript run because it
         #    produced 45 false positives there, and it is the only rule that catches an

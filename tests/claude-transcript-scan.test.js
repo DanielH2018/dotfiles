@@ -445,6 +445,17 @@ test('a quote-framed credential in a JSON-encoded tool_input is flagged', { skip
   assert.match(r.stdout, /curl-auth-header/);
 });
 
+test('a keyword-framed credential held as a JSON value in tool_parameters is flagged', { skip }, () => {
+  const sb = sandbox();
+  fs.copyFileSync(SHIPPED_LOKI, sb.glLokiConfig);
+  const env = stubOtelq(sb, lokiPayload({
+    tool_parameters: JSON.stringify({ mcp_server_name: 'sonarr', api_key: derive('keyed api_key', 32) }),
+  }));
+  const r = run(['--loki', '--since', '1'], sb, env);
+  assert.strictEqual(r.status, 1, `expected exit 1, got ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /generic-api-key/);
+});
+
 test('a clean Loki slice raises nothing', { skip }, () => {
   const sb = sandbox();
   const env = stubOtelq(sb, lokiPayload({ prompt: 'deploy the monitor-bridge role please' }));
@@ -1216,7 +1227,7 @@ print(bad)
   assert.strictEqual(out.trim(), '[]');
 });
 
-test('_loki_text reads every string leaf of a JSON tool field and leaves other text alone', { skip: PYTHON ? false : 'python3 unavailable' }, () => {
+test('_loki_text reads every string leaf of a JSON tool field beside its key and leaves other text alone', { skip: PYTHON ? false : 'python3 unavailable' }, () => {
   const out = execFileSync(PYTHON, ['-c', `
 import importlib.util, json, random
 from importlib.machinery import SourceFileLoader
@@ -1233,10 +1244,14 @@ def slice_of(stream):
 bad = []
 for _ in range(500):
     leaves = [word() for _ in range(rng.randrange(1, 4))]
-    doc = {f"k{i}": v for i, v in enumerate(leaves)} if rng.random() < 0.5 else leaves
+    if rng.random() < 0.5:
+        doc = {f"k{i}": v for i, v in enumerate(leaves)}
+        want = "\\n".join(f'"k{i}": "{v}"' for i, v in enumerate(leaves))
+    else:
+        doc, want = leaves, "\\n".join(leaves)
     for field in ("tool_input", "tool_parameters"):
         got = m._loki_text(slice_of({field: json.dumps(doc)}))
-        if got != "\\n".join(leaves):
+        if got != want:
             bad.append((field, doc, got))
     plain = word()
     try:
