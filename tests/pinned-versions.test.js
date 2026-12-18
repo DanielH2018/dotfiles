@@ -125,9 +125,11 @@ test('each npm dev dependency is an exact version, and the lockfile holds that v
 
 test('bin/gate installs the npm dev dependencies before the unit suite runs', () => {
   const gate = fs.readFileSync(path.join(repoRoot, 'bin', 'gate'), 'utf8');
-  const install = gate.indexOf('npm ci');
-  assert.ok(install >= 0, 'bin/gate never installs node_modules, so a fresh clone fails the suite');
-  assert.ok(install < gate.indexOf('tq_node unit'), 'the install must come before the suite');
+  const install = /^if ! npm ls --all\b.*\n\s+run "[^"]+" npm ci\b/m.exec(gate);
+  assert.ok(install, 'bin/gate never installs node_modules, so a fresh clone fails the suite');
+  const suite = gate.indexOf('run "unit tests');
+  assert.ok(suite >= 0, 'bin/gate no longer runs the unit suite under this label');
+  assert.ok(install.index < suite, 'the install must come before the suite');
 });
 
 // --- The machine installers ------------------------------------------------------------------
