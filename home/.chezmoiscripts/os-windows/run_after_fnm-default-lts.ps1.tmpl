@@ -1,0 +1,20 @@
+{{- if eq .chezmoi.os "windows" -}}
+# Managed by chezmoi (run_after, every apply). Points fnm's default Node at the newest LTS
+# release: the Windows half of step 2 in os-unix/run_before_install-fnm.sh.tmpl, which skips
+# Windows. claude-settings-merge is a '#!/usr/bin/env node' script, and tools pin a minimum
+# Node, so a default left on the install-day LTS breaks them. fnm itself comes from winget in
+# run_onchange_install-cli-tools.ps1.tmpl.
+#
+# `fnm install --lts` downloads a release only when it is new, and either way moves the
+# lts-latest alias to it; `fnm default lts-latest` then moves the default. A failure (offline)
+# keeps the current default and does not stop the apply.
+{{ includeTemplate "refresh-path.ps1" . }}
+$fnm = Get-Command fnm -ErrorAction SilentlyContinue
+if (-not $fnm) {
+    Write-Warning "fnm not on PATH - re-run 'chezmoi apply' once install-cli-tools has installed it."
+    exit 0
+}
+& $fnm.Source install --lts
+if ($LASTEXITCODE -eq 0) { & $fnm.Source default lts-latest }
+if ($LASTEXITCODE -ne 0) { Write-Warning "fnm could not move the default Node to the newest LTS (keeping the current default)." }
+{{ end -}}

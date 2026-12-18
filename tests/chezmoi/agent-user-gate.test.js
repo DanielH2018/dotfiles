@@ -145,7 +145,7 @@ test('the agent skips the scripts that need sudo, a tty or a toolchain its host 
     ['.chezmoiscripts', 'os-unix', 'run_once_after_set-default-shell.sh.tmpl'],
     ['.chezmoiscripts', 'os-linux', 'run_onchange_after_install-cli-tools.sh.tmpl'],
     ['.chezmoiscripts', 'os-linux', 'run_onchange_after_install-tmux.sh.tmpl'],
-    ['.chezmoiscripts', 'post-install', 'run_onchange_after_install-js-lint.sh.tmpl'],
+    ['.chezmoiscripts', 'post-install', 'run_after_install-js-lint.sh.tmpl'],
   ]) {
     const file = srcPath(...rel);
     assert.strictEqual(onBox(file, true).trim(), '', `${rel.at(-1)} runs for the agent`);

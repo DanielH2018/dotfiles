@@ -402,24 +402,25 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
   });
 }
 
-// 2e. os-unix/run_once_before_install-fnm.sh.tmpl ----------------------------------------------
-// fnm and a default node are already present, so only the libatomic step runs. ldconfig's
-// stubbed cache decides whether libatomic.so.1 is installed.
+// 2e. os-unix/run_before_install-fnm.sh.tmpl --------------------------------------------------
+// fnm is already on PATH, so the download step is skipped. The fnm stub logs its argv and exits
+// FNM_EXIT, and ldconfig's stubbed cache decides whether libatomic.so.1 is installed.
 {
-  const FNM_SRC = path.join(SCRIPTS_DIR, 'os-unix', 'run_once_before_install-fnm.sh.tmpl');
+  const FNM_SRC = path.join(SCRIPTS_DIR, 'os-unix', 'run_before_install-fnm.sh.tmpl');
 
-  function fnmSandbox({ libatomic }) {
+  function fnmSandbox({ libatomic = true, defaultNode = true } = {}) {
     const dir = tmpdir('install-fnm-');
     const logFile = path.join(dir, 'log.txt');
     fs.writeFileSync(logFile, '');
     fs.writeFileSync(path.join(dir, 'sudo'), SUDO_STUB, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'uname'), '#!/bin/sh\necho Linux\n', { mode: 0o755 });
-    fs.writeFileSync(path.join(dir, 'fnm'), '#!/bin/sh\necho "fnm $*" >> "$STUB_LOG"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'fnm'), '#!/bin/sh\necho "fnm $*" >> "$STUB_LOG"\nexit "${FNM_EXIT:-0}"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'apt-get'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const cache = libatomic ? '\tlibatomic.so.1 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libatomic.so.1\n' : '';
     fs.writeFileSync(path.join(dir, 'ldconfig'), `#!/bin/sh\nprintf '1 libs found in cache\\n${cache}'\n`, { mode: 0o755 });
     for (const b of ['grep', 'sh']) fs.symlinkSync(realBin(b), path.join(dir, b));
-    fs.mkdirSync(path.join(dir, 'fnm-home', 'aliases', 'default'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'fnm-home', 'aliases'), { recursive: true });
+    if (defaultNode) fs.mkdirSync(path.join(dir, 'fnm-home', 'aliases', 'default'));
     const scriptFile = path.join(dir, 'rendered.sh');
     fs.writeFileSync(scriptFile, renderFile(FNM_SRC));
     const env = { PATH: dir, HOME: dir, FNM_DIR: path.join(dir, 'fnm-home'), STUB_LOG: logFile };
@@ -440,6 +441,67 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
     const log = readLog(logFile);
     assert.strictEqual(status, 0, `expected success, log:\n${log}`);
     assert.ok(!log.includes('sudo'), `nothing should be installed when the library is there:\n${log}`);
+  });
+
+  // The script runs on every apply, so a host whose default is an older LTS is moved to the newest.
+  test('install-fnm.sh.tmpl: a default node already set -> re-points it at the newest LTS', { skip }, () => {
+    const { scriptFile, env, logFile } = fnmSandbox();
+    const { status } = runSh(scriptFile, env);
+    const log = readLog(logFile);
+    assert.strictEqual(status, 0, log);
+    const install = log.indexOf('fnm install --lts\n');
+    assert.ok(install >= 0 && install < log.indexOf('fnm default lts-latest\n'), log);
+  });
+
+  test('install-fnm.sh.tmpl: fnm fails with a default set -> keeps it, the apply goes on', { skip }, () => {
+    const { scriptFile, env, logFile } = fnmSandbox();
+    env.FNM_EXIT = '1';
+    const { status, stderr } = runSh(scriptFile, env);
+    assert.strictEqual(status, 0, stderr);
+    assert.match(stderr, /keeping the current default/);
+    assert.ok(!readLog(logFile).includes('fnm default'), readLog(logFile));
+  });
+
+  test('install-fnm.sh.tmpl: fnm fails with no default node -> exit 1', { skip }, () => {
+    const { scriptFile, env } = fnmSandbox({ defaultNode: false });
+    env.FNM_EXIT = '1';
+    const { status, stderr } = runSh(scriptFile, env);
+    assert.strictEqual(status, 1);
+    assert.match(stderr, /could not install a default node/);
+  });
+}
+
+// 2e'. post-install/run_after_install-js-lint.sh.tmpl ------------------------------------------
+// npm keeps global packages per Node version, so after install-fnm moves the default node, the
+// new default has no oxlint. The oxlint stub answers with the version it is given, or is absent.
+{
+  const JSL_SRC = path.join(SCRIPTS_DIR, 'post-install', 'run_after_install-js-lint.sh.tmpl');
+  const pin = () => /npm install -g 'oxlint@([0-9.]+)'/.exec(renderFile(JSL_SRC))[1];
+
+  function jslSandbox({ oxlint }) {
+    const dir = tmpdir('install-js-lint-');
+    const bin = path.join(dir, '.local', 'bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const logFile = path.join(dir, 'log.txt');
+    fs.writeFileSync(logFile, '');
+    fs.writeFileSync(path.join(bin, 'fnm'), '#!/bin/sh\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\necho "npm $*" >> "$STUB_LOG"\n', { mode: 0o755 });
+    if (oxlint) fs.writeFileSync(path.join(bin, 'oxlint'), `#!/bin/sh\necho 'Version: ${oxlint}'\n`, { mode: 0o755 });
+    const scriptFile = path.join(dir, 'rendered.sh');
+    fs.writeFileSync(scriptFile, renderFile(JSL_SRC));
+    return { scriptFile, logFile, env: { PATH: '/nonexistent', HOME: dir, STUB_LOG: logFile } };
+  }
+
+  test('install-js-lint.sh.tmpl: the default node has no oxlint -> installs the pin', { skip }, () => {
+    const { scriptFile, env, logFile } = jslSandbox({ oxlint: null });
+    assert.strictEqual(runSh(scriptFile, env).status, 0);
+    assert.strictEqual(readLog(logFile), `npm install -g oxlint@${pin()}\n`);
+  });
+
+  test('install-js-lint.sh.tmpl: oxlint at the pin -> npm is not called', { skip }, () => {
+    const { scriptFile, env, logFile } = jslSandbox({ oxlint: pin() });
+    assert.strictEqual(runSh(scriptFile, env).status, 0);
+    assert.strictEqual(readLog(logFile), '');
   });
 }
 

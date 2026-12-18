@@ -31,7 +31,7 @@
 # is why uv has no [[tools]] entry in .chezmoidata/tools.toml (its VERSION is pinned there,
 # under [toolchain]). macOS takes it from the Brewfile and Windows from winget; same split as
 # fnm. Step 3 below then runs on every non-Windows OS, mirroring
-# run_once_before_install-fnm.sh.tmpl's shape. The Windows counterpart lives in
+# run_before_install-fnm.sh.tmpl's shape. The Windows counterpart lives in
 # os-windows/run_onchange_install-cli-tools.ps1.tmpl.
 #
 # run_onchange_after_: runs AFTER file targets, so a failure here (no network, brew not bundled

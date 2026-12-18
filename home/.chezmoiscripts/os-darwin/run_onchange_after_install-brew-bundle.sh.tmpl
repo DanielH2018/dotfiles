@@ -69,9 +69,11 @@ if ! brew bundle --file="$BREWFILE"; then
   exit 1
 fi
 
-# The default LTS Node under fnm. os-unix/run_once_before_install-fnm.sh.tmpl does this on Linux,
-# but it runs before this script installs fnm, so on a fresh Mac it finds no fnm and is recorded
-# done. FNM_DIR is the directory install-fnm and modify_settings.json.sh.tmpl read.
+# The first default LTS Node under fnm on a fresh Mac. os-unix/run_before_install-fnm.sh.tmpl
+# owns the default node on every apply, but it runs before this script installs fnm, so on the
+# first apply it finds no fnm; this block fills that one gap, and install-fnm moves the default
+# to each newer LTS from the next apply on. FNM_DIR is the directory install-fnm and
+# modify_settings.json.sh.tmpl read.
 FNM_DIR="${FNM_DIR:-$HOME/.local/share/fnm}"
 export FNM_DIR
 if command -v fnm >/dev/null 2>&1 && [ ! -e "$FNM_DIR/aliases/default" ]; then

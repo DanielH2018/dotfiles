@@ -2,7 +2,8 @@
 # Managed by chezmoi (run_onchange). Installs the modern CLI toolchain via winget so
 # Git Bash gets the same experience as the macOS/Linux zsh setup (see dot_bashrc):
 # starship prompt, zoxide, fzf, eza, fd, ripgrep, bat, fastfetch, uv. Also installs fnm -
-# the Windows counterpart to run_once_before_install-fnm.sh.tmpl, which skips Windows.
+# the Windows counterpart to run_before_install-fnm.sh.tmpl, which skips Windows. Its default
+# Node comes from run_after_fnm-default-lts.ps1.tmpl, which runs on every apply.
 # Idempotent: skips anything already on PATH or already reported installed by winget.
 # Re-runs only when this file changes.
 # bump-to-reinstall: cli-tools v2
@@ -27,30 +28,11 @@ foreach ($p in $packages) {
     Install-WingetPackage $p.id
 }
 
-# winget writes the new tools' directories to the registry PATH only, so without this a first
-# apply finds neither fnm nor uv below and leaves Node, Python, ruff and prek for a second run.
-$known = $env:Path -split ';'
-foreach ($scope in 'Machine', 'User') {
-    foreach ($d in [Environment]::GetEnvironmentVariable('Path', $scope) -split ';') {
-        if ($d -and $known -notcontains $d) { $env:Path += ";$d"; $known += $d }
-    }
-}
-
-# fnm installs only the version manager, not a Node runtime. claude-settings-merge is a
-# '#!/usr/bin/env node' script, so install a default LTS Node here (mirrors step 2 of
-# run_once_before_install-fnm.sh.tmpl). Idempotent: fnm skips an already-installed version.
-$fnm = Get-Command fnm -ErrorAction SilentlyContinue
-if ($fnm) {
-    Write-Host "[install] default LTS node via fnm ..."
-    & $fnm.Source install --lts
-    & $fnm.Source default lts-latest
-} else {
-    Write-Warning "fnm not on PATH yet - open a new shell and re-run 'chezmoi apply' to install a default Node."
-}
-
+# Without this a first apply finds no uv below and leaves Python, ruff and prek for a second run.
+{{ includeTemplate "refresh-path.ps1" . }}
 # uv manages its own CPython, so provision a default interpreter here (mirrors the fnm
-# node step above). The vault-tooling under ~/.claude/vault-tooling (config-map,
-# vault-index) targets Python >=3.11; 3.12 has the widest wheel coverage for
+# node step in run_after_fnm-default-lts.ps1.tmpl). The vault-tooling under
+# ~/.claude/vault-tooling (config-map, vault-index) targets Python >=3.11; 3.12 has the widest wheel coverage for
 # vault-index's fastembed/duckdb deps (the system 'python' may be newer). Idempotent:
 # uv skips an already-installed version. The "minor version link" warning on Windows
 # without Developer Mode is benign - `uv run --python 3.12` still resolves the interpreter.

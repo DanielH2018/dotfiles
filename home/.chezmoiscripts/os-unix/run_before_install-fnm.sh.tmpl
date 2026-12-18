@@ -2,13 +2,14 @@
 #!/bin/sh
 # Installs fnm (Fast Node Manager) + a default LTS node, mirroring the macOS Brewfile's
 # `brew "fnm"` so a fresh Linux machine has node for the modify_settings.json merge and
-# other node tooling. run_once_before_: runs before file targets and only re-runs when
-# this script's contents change. Bump the marker below to force a refresh.
-# fnm-bump: v2
+# other node tooling. run_before_: runs before file targets, on every apply, so fnm's default
+# follows each new LTS release instead of staying on the one current at install. Every step
+# is a no-op when its work is already done.
 set -eu
 
 BIN_DIR="$HOME/.local/bin"                       # already on PATH via dot_zshrc.tmpl
 FNM_DIR="${FNM_DIR:-$HOME/.local/share/fnm}"
+export FNM_DIR
 
 # 1. Install the fnm binary if missing — Linux only (macOS gets it from the Brewfile, and its
 #    default node from os-darwin/run_onchange_after_install-brew-bundle.sh.tmpl).
@@ -44,13 +45,21 @@ if ! command -v fnm >/dev/null 2>&1 && [ ! -x "$BIN_DIR/fnm" ] && [ "$(uname -s)
   install -m 0755 "$tmp/fnm" "$BIN_DIR/fnm"
 fi
 
-# 2. Ensure a default LTS node exists (idempotent; any non-Windows OS).
+# 2. Point fnm's default at the newest LTS node (any non-Windows OS). `fnm install --lts`
+#    downloads a release only when it is new, and either way moves the lts-latest alias to
+#    it; `fnm default lts-latest` then moves the default. Tools pin a minimum Node (renovate
+#    needs ^24.22.3 || ^26.13.1), so a default left on the install-day LTS breaks them.
+#    Offline, the step fails: a host that has a default keeps it and the apply goes on, and
+#    a host with no node at all stops here, because the settings.json merge needs node.
 FNM="$(command -v fnm 2>/dev/null || echo "$BIN_DIR/fnm")"
-if [ -x "$FNM" ] || command -v fnm >/dev/null 2>&1; then
-  if [ ! -e "$FNM_DIR/aliases/default" ]; then
-    echo "install-fnm: installing latest LTS node ..." >&2
-    "$FNM" install --lts
-    "$FNM" default lts-latest
+if [ -x "$FNM" ]; then
+  if ! { "$FNM" install --lts && "$FNM" default lts-latest; }; then
+    if [ -e "$FNM_DIR/aliases/default" ]; then
+      echo "install-fnm: could not move fnm's default node to the newest LTS; keeping the current default" >&2
+    else
+      echo "install-fnm: fnm could not install a default node" >&2
+      exit 1
+    fi
   fi
 fi
 

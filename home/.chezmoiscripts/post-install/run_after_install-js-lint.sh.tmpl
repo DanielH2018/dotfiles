@@ -7,11 +7,14 @@
 # carries no oxlint asset. The npm package pulls the right platform binary through optional deps
 # and puts `oxlint` on PATH.
 #
-# The version is the pin in .chezmoidata/tools.toml, and rendering it here is also what re-runs
-# this script: a bump changes the text below, which is what run_onchange_ triggers on. The
-# hand-bumped `js-lint-bump: v1` marker did that job and nothing else, so it is gone. CI
-# installed `oxlint@1` while a machine installed a bare `oxlint`, so the one prek hook that
-# declares `language: system` ran different linters in the two places.
+# The version is the pin in .chezmoidata/tools.toml. CI installed `oxlint@1` while a machine
+# installed a bare `oxlint`, so the one prek hook that declares `language: system` ran
+# different linters in the two places.
+#
+# run_after_: this runs on every apply, not only when the pin changes. npm keeps global packages
+# per Node version, and os-unix/run_before_install-fnm.sh.tmpl moves fnm's default to each new
+# LTS release, so after a move the default node has no oxlint. The version check below makes
+# the converged case cost one `oxlint --version`.
 #
 # chezmoi runs this non-interactively; ~/.local/bin (where fnm lives) is only added to PATH
 # by the interactive shell rc, so prepend it here before probing for fnm.
@@ -19,5 +22,6 @@ PATH="$HOME/.local/bin:$PATH"
 command -v fnm >/dev/null 2>&1 || { echo "install-js-lint: fnm not on PATH; skipping (re-run 'chezmoi apply' once fnm is installed)" >&2; exit 0; }
 eval "$(fnm env --shell bash)" 2>/dev/null || true
 command -v npm >/dev/null 2>&1 || { echo "install-js-lint: npm not on PATH after 'fnm env'; skipping" >&2; exit 0; }
+[ "$(oxlint --version 2>/dev/null)" = 'Version: {{ .toolchain.oxlint }}' ] && exit 0
 npm install -g 'oxlint@{{ .toolchain.oxlint }}'
 {{ end -}}
