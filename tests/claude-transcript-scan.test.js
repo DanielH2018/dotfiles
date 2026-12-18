@@ -216,7 +216,8 @@ test('gitleaks is found in $HOME/.local/bin when PATH lacks it', { skip }, () =>
   fs.symlinkSync(GITLEAKS, path.join(bin, 'gitleaks'));
   const r = run(['--session', path.join(sb.projects, 'clean.jsonl')], sb,
     { GITLEAKS_BIN: '', PATH: '/usr/bin:/bin', HOME: home });
-  assert.notStrictEqual(r.status, 3, `scanner did not find gitleaks: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.status, 0, `scanner did not find gitleaks: ${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /1 source\(s\) scanned/);
 });
 
 // The baseline exists because the first real sweep returned 52 findings across 82
