@@ -47,6 +47,16 @@ test('a check that fails at the base is RED, and the checkout is left exactly as
   assert.strictEqual(git(dir, 'worktree', 'list').trim().split('\n').length, 1);
 });
 
+test('a runner that exits with a no-test code is NOT RUN, never RED', { skip }, (t) => {
+  const { dir, base } = repo(t);
+  for (const [command, code] of [[['sh', '-c', 'no-such-runner'], 127], [['python3', '-c', 'raise SystemExit(2)'], 2]]) {
+    const r = run(dir, [base, 'mod.py', '--', ...command]);
+    assert.strictEqual(r.status, 4, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stdout, /redproof: RED/);
+    assert.match(r.stdout, new RegExp(`redproof: NOT RUN: the command exited ${code}, `));
+  }
+});
+
 test('a check that still passes at the base is NOT RED', { skip }, (t) => {
   const { dir, base } = repo(t);
   const r = run(dir, [base, 'README', '--', 'python3', 'check.py']);
