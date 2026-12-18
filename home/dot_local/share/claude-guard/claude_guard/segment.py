@@ -42,8 +42,8 @@ the comment's text as it reads any other text, so a separator in it still cuts. 
 things inside a comment would hide the newline from that reading, and each is handled. A
 backslash before the newline does not escape it, so the newline cuts. A heredoc opened in
 the comment, or a frame opened in it that is still open at its newline, is refused as
-`unreadable:comment`. So is a `)` that would close the `$( )` or `<( )` the comment sits
-in: bash reads that `)` as comment text, so the parser cannot tell where the comment ends.
+`unreadable:comment`. So is a `(` or `)` in a comment that sits directly in a `$( )` or
+`<( )`: bash reads it as comment text, but the parser counts it toward closing the frame.
 The parser opens a comment wherever bash might, `(( 1 + #x ))` included, because a comment
 it opens in error can only add a cut or a refusal.
 """
@@ -252,6 +252,8 @@ def _parse(command: str, spans: list[Span] | None) -> Parsed:
             continue
 
         if top in _SUB_FRAMES:
+            if c in "()" and comment == depth:
+                return _unreadable("comment")
             if c == "(":
                 cnt[-1] += 1
                 i += 1
@@ -261,8 +263,6 @@ def _parse(command: str, spans: list[Span] | None) -> Parsed:
                     cnt[-1] -= 1
                     i += 1
                     continue
-                if comment == depth:
-                    return _unreadable("comment")
                 if top != "dparen":
                     subs.append(s[seg_start[depth] : i])
                 close_span(i, 2)
