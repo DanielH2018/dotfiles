@@ -208,6 +208,17 @@ test('a missing gitleaks reports could-not-evaluate, never clean', { skip: PYTHO
   assert.doesNotMatch(r.stdout, /clean/);
 });
 
+test('gitleaks is found in $HOME/.local/bin when PATH lacks it', { skip }, () => {
+  const sb = sandbox();
+  const home = path.join(sb.dir, 'home');
+  const bin = path.join(home, '.local', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.symlinkSync(GITLEAKS, path.join(bin, 'gitleaks'));
+  const r = run(['--session', path.join(sb.projects, 'clean.jsonl')], sb,
+    { GITLEAKS_BIN: '', PATH: '/usr/bin:/bin', HOME: home });
+  assert.notStrictEqual(r.status, 3, `scanner did not find gitleaks: ${r.stdout}${r.stderr}`);
+});
+
 // The baseline exists because the first real sweep returned 52 findings across 82
 // transcripts, 45 of them gitleaks' `generic-api-key` firing on a k8s `secretKeyRef:` field
 // name. A daily unit that goes red every day on noise gets muted, and then it caps nothing.

@@ -668,20 +668,23 @@ class Scanner:
         return (128 - rc if rc < 0 else rc), proc.stdout
 
     def find_gitleaks(self):
-        # install-gitleaks puts the pinned build in ~/.local/bin, on PATH. A prek hook
-        # cache is the fallback for a host that install skips, and with neither the scan
-        # refuses rather than skips.
+        # install-gitleaks puts the pinned build in ~/.local/bin. An interactive run
+        # through a privilege wrapper resets PATH and omits that directory, so the home
+        # and scanner directories are searched explicitly. A prek hook cache is the last
+        # fallback, and with nothing found the scan refuses rather than skips.
         gl = os.environ.get("GITLEAKS_BIN") or ""
         if not gl:
             gl = shutil.which("gitleaks") or ""
         if not gl:
-            cache = os.path.join(
+            prek = os.path.join(
                 glob.escape(self.home), ".cache/prek/hooks/golang-*/bin/gitleaks"
             )
-            for candidate in sorted(glob.glob(cache)):
-                if os.access(candidate, os.X_OK):
-                    gl = candidate
-                    break
+            candidates = [
+                os.path.join(self.home, ".local/bin/gitleaks"),
+                os.path.join(os.path.dirname(os.path.realpath(__file__)), "gitleaks"),
+                *sorted(glob.glob(prek)),
+            ]
+            gl = next((c for c in candidates if os.access(c, os.X_OK)), "")
         self.gitleaks = gl
 
     # gitleaks exits 1 both for "leaks found" and for a ruleset it cannot load, and only
@@ -960,7 +963,8 @@ class Scanner:
         self.find_gitleaks()
         if not self.gitleaks or not os.access(self.gitleaks, os.X_OK):
             _err(
-                f"{PROG}: no gitleaks binary (PATH, $GITLEAKS_BIN, or the prek cache) "
+                f"{PROG}: no gitleaks binary (searched $GITLEAKS_BIN, PATH, "
+                f"{self.home}/.local/bin, the scanner's own directory, and the prek cache) "
                 "— did not scan"
             )
             self.mark_unavailable("no gitleaks binary")
