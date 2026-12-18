@@ -1051,9 +1051,10 @@ function publicRepo(sb, text) {
   git('update-ref', 'refs/remotes/origin/master', 'HEAD');
 }
 
-test('a renderer stub is dropped and counted; a real-shaped secret beside it fires', { skip }, () => {
+test('a renderer stub is dropped and counted; a real-shaped secret after it on the same line fires', { skip }, () => {
+  // One line gives both matches one fingerprint, so the drop must not claim it first.
   const stub = ['stub', 'monitor', 'discord', 'webhook', 'url'].join('-');
-  const { sb, r } = scanText(`DISCORD_CLIENT_SECRET="${stub}"\nDISCORD_CLIENT_SECRET=Q${derive('discord-client-secret', 31)}`);
+  const { sb, r } = scanText(`DISCORD_CLIENT_SECRET="${stub}" DISCORD_CLIENT_SECRET=Q${derive('discord-client-secret', 31)}`);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
   assert.deepStrictEqual(findingRules(sb), ['discord-client-secret']);
   assert.match(r.stdout, /1 public value\(s\) dropped: 1 renderer stub\./);

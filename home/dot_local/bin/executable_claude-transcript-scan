@@ -521,6 +521,8 @@ class Scanner:
         self.baselined = set()
         # drop_reason's class -> how many matches it dropped, for the verdict line.
         self.dropped = {}
+        # (fingerprint, value) per dropped match, so overlapping slices count it once.
+        self.dropped_seen = set()
         # This run's unbaselined fingerprints, in order, for the pending marker's dedupe
         # below.
         self.new_fps = []
@@ -698,15 +700,20 @@ class Scanner:
             fp = f"{rule}:{tok}:{digest}"
             if fp in self.seen:
                 continue
-            self.seen.add(fp)
             if fp in self.baselined:
+                self.seen.add(fp)
                 self.known += 1
                 continue
             secret, match = self._value_and_match(item)
             reason = drop_reason(rule, secret, self._in_public_repo)
+            # A dropped match must not claim `fp`: a real match of the same rule on the
+            # same line shares it.
             if reason:
-                self.dropped[reason] = self.dropped.get(reason, 0) + 1
+                if (fp, secret) not in self.dropped_seen:
+                    self.dropped_seen.add((fp, secret))
+                    self.dropped[reason] = self.dropped.get(reason, 0) + 1
                 continue
+            self.seen.add(fp)
             self.found += 1
             self.new_fps.append(fp)
             # Rule id, line, source, fingerprint and the redacted match. Enough to find
