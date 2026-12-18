@@ -164,8 +164,8 @@ DEFER = [
     "hl cd /tmp",
 ]
 # server #1898: the thirteen argv guards ported from the server's classifier, one
-# `_is_clean` / `_is_flagged` pair per rule, plus (server #2078) the five flag guards that
-# were regex arms of `readonly_remote_safe` before. The replay corpus cannot see a remote
+# `_is_clean` / `_is_flagged` pair per rule, plus one pair per verb of
+# `remote_guards.FLAG_MUTATES`. The replay corpus cannot see a remote
 # fail-open (4 of 1058 prompted records touch ssh), so these pairs are the evidence.
 GUARDED_ALLOW = [
     "hl git status",
@@ -202,6 +202,12 @@ GUARDED_ALLOW = [
     "hl sensors -f",
     "hl dmesg -T --level=err",
     "hl nvidia-smi --query-gpu=name,memory.used --format=csv",
+    "hl tree -L 2 /srv",
+    "hl sar -u 1 1",
+    "hl file /etc/hosts",
+    "hl blkid -o value -s TYPE /dev/sda1",
+    "hl lastlog -u ubuntu",
+    "hl apt-cache policy docker-ce",
 ]
 
 GUARDED_DEFER = [
@@ -256,6 +262,15 @@ GUARDED_DEFER = [
     "hl dmesg -c",
     "hl dmesg -n 1",
     "hl nvidia-smi -pm 1",
+    "hl tree -o /tmp/out /srv",
+    "hl tree -R -L 2 /srv",
+    "hl sar -o /tmp/out 1 1",
+    "hl file -C -m /tmp/magic",
+    "hl blkid -c /tmp/cache",
+    "hl blkid --garbage-collect",
+    "hl lastlog -C -u ubuntu",
+    "hl apt-cache -p /tmp/out policy",
+    "hl apt-cache -o Dir::Cache::pkgcache=/tmp/out policy",
 ]
 
 
@@ -306,6 +321,12 @@ def test_every_ported_guard_has_a_clean_and_a_flagged_vector():
         "ss",
         "sensors",
         "dmesg",
+        "tree",
+        "sar",
+        "file",
+        "blkid",
+        "lastlog",
+        "apt-cache",
         "nvidia-smi",
     }
 

@@ -67,7 +67,7 @@ TRUSTED_SSH_HOSTS: frozenset[str] = frozenset({"daniel-server", "daniel-pi"})
 # (remote.py), not flat names here — each takes a subcommand argument this table can't
 # express. env/printenv are deliberately absent (:149-151): they print every exported
 # variable, including API tokens. A verb that reads under most arguments but writes under a
-# few (`journalctl`, `dmesg`, `ss`, `rg`, `sensors`) is a `remote_guards.GUARDS` entry, not a
+# few (`journalctl`, `dmesg`, `tree`, `file`, `rg`) is a `remote_guards.GUARDS` entry, not a
 # name here: the table wins in `remote_argv_readonly`, so a guard on a bare-listed verb is
 # dead code.
 READONLY_BASE: frozenset[str] = frozenset(
@@ -105,8 +105,6 @@ READONLY_BASE: frozenset[str] = frozenset(
         "tail",
         "wc",
         "stat",
-        "file",
-        "tree",
         "readlink",
         "realpath",
         "basename",
@@ -141,9 +139,7 @@ READONLY_BASE: frozenset[str] = frozenset(
         # `apt`, `dpkg`, `crontab`, `pipx`, ...) — a guarded verb moves only WITH its
         # guard, ported into checks/remote_guards.py, because the replay gate cannot see
         # a remote fail-open (4 of 1058 prompted records touch ssh).
-        "apt-cache",
         "b2sum",
-        "blkid",
         "column",
         "comm",
         "dpkg-query",
@@ -152,7 +148,6 @@ READONLY_BASE: frozenset[str] = frozenset(
         "getconf",
         "groups",
         "hexdump",
-        "lastlog",
         "locale",
         "lsattr",
         "lsb_release",
@@ -163,7 +158,6 @@ READONLY_BASE: frozenset[str] = frozenset(
         "nl",
         "nproc",
         "rev",
-        "sar",
         "seq",
         "sha512sum",
         "strings",

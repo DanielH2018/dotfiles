@@ -42,7 +42,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from claude_guard.checks.remote_guards import GIT_READONLY, GUARDS, flag_guard
+from claude_guard.checks.remote_guards import FLAG_MUTATES, GIT_READONLY, GUARDS, flag_guard
 from claude_guard.deny import Verdict, runs_no_literal_word
 from claude_guard.gitargv import GLOBAL_WITH_ARG
 from claude_guard.gitread import git_read
@@ -575,8 +575,8 @@ _OPTION_GUARDED = frozenset(GUARDS) | frozenset(_HANDLERS)
 # the operands, scans a program text or needs an option to be present, as dpkg's does, so
 # it needs every word exactly as bash passes it.
 _REFUSED_BY_OPTION = frozenset(
-    {"git", "rg", "fd", "find", "sort", "journalctl", "ss", "sensors", "dmesg", "base64"}
-)
+    {"git", "rg", "fd", "find", "sort", "journalctl", "base64"}
+) | frozenset(FLAG_MUTATES)
 
 
 def _option_may_follow(words: list[Word], *, ends_options: bool = True) -> bool:

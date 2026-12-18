@@ -18,7 +18,9 @@ write one in place.
 DECIDED: the rule refuses by default instead of listing write verbs. A command that names
 a protected path as a word passes only when it cannot write the path:
 
-  * `readonly.command_reads_only` proves it a read, or it is one of `_READ_TOOLS`;
+  * `readonly.command_reads_only` proves it a read from its words as typed, or it is one
+    of `_READ_TOOLS`. `$HOME`, `$PWD` and a `$NAME` the command binds are read as their
+    values, and any other expansion as a word that may start with `-`;
   * the path is the program being run (`~/.local/bin/ghread pr view 1`);
   * it is `cp` and the path is one of its sources, or `ln -s` and the path is what the
     link points at. A later word of the same command that goes through the link is
@@ -75,6 +77,7 @@ there, so only a read passes until the command changes directory.
 """
 
 import fnmatch
+import io
 import os
 import posixpath
 import re
@@ -280,9 +283,40 @@ def _expand_braces(word: str) -> list[str]:
     return words
 
 
-def _simple_commands(words: list[str]) -> tuple[list[list[str]], list[str]]:
-    """The simple commands in a segment's `words`, and the words a redirect writes to."""
-    commands: list[list[str]] = [[]]
+def _typed_words(text: str) -> tuple[list[str], list[str]] | None:
+    """The words of `text` as `deny._words` reads them, and each word's text as typed.
+
+    A guard reads the typed text, since quoting decides what bash may expand: `"$o"` and
+    `'$o'` read as the same word. None when a word's typed text does not read back as it."""
+    lex = shlex.shlex(io.StringIO(text), posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    words: list[str] = []
+    typed: list[str] = []
+    end = 0
+    try:
+        while (word := lex.get_token()) is not None:
+            start = end
+            while text[start] in lex.whitespace:
+                start += 1
+            # The character that ended the word is either pushed back or, when it is a
+            # space, consumed.
+            end = lex.instream.tell() - len(lex._pushback_chars)
+            if lex.state == " " and not lex._pushback_chars:
+                end -= 1
+            if d._words(text[start:end]) != [word]:
+                return None
+            words.append(word)
+            typed.append(text[start:end])
+    except ValueError:
+        return None
+    return words, typed
+
+
+def _simple_commands(words: list[str]) -> tuple[list[list[int]], list[str]]:
+    """The simple commands in a segment's `words`, each as the indices of its words, and the
+    words a redirect writes to."""
+    commands: list[list[int]] = [[]]
     written: list[str] = []
     i = 0
     while i < len(words):
@@ -292,14 +326,14 @@ def _simple_commands(words: list[str]) -> tuple[list[list[str]], list[str]]:
             if not set(w) & set("<>"):
                 commands.append([])
                 continue
-            if commands[-1] and commands[-1][-1].isdigit():
+            if commands[-1] and words[commands[-1][-1]].isdigit():
                 commands[-1].pop()
             if i < len(words):
                 if ">" in w and not _DESCRIPTOR.fullmatch(words[i]):
                     written.append(words[i])
                 i += 1
             continue
-        commands[-1].append(w)
+        commands[-1].append(i - 1)
     return [c for c in commands if c], written
 
 
@@ -346,12 +380,12 @@ def _lands_in_set(argv: list[str], protected: _Set, cwd: str | None) -> bool:
     return False
 
 
-def _reads_only(argv: list[str]) -> bool:
-    """Whether `argv` cannot write the words it names: a read the verb tables prove, a
-    test, the header of a loop, or a builtin that only binds a name."""
+def _reads_only(argv: list[str], typed: list[str]) -> bool:
+    """Whether `argv`, typed as `typed`, cannot write the words it names: a read the verb
+    tables prove, a test, the header of a loop, or a builtin that only binds a name."""
     if argv[0] in _BINDERS or argv[0] in d._EXPORTERS or argv[0] in _READ_TOOLS:
         return True
-    return command_reads_only(shlex.join(argv))
+    return command_reads_only(" ".join(typed))
 
 
 def _unreadable_program(argv: list[str]) -> bool:
@@ -374,8 +408,8 @@ def _unreadable_program(argv: list[str]) -> bool:
     return d._is_interpreter(name) and len(argv) > 1 and not argv[1].startswith("-")
 
 
-def _cannot_write(argv: list[str]) -> bool:
-    return _unreadable_program(argv) or _reads_only(argv)
+def _cannot_write(argv: list[str], typed: list[str]) -> bool:
+    return _unreadable_program(argv) or _reads_only(argv, typed)
 
 
 def _inline_programs(argv: list[str]) -> list[str] | None:
@@ -412,10 +446,10 @@ def _remote_payloads(argv: list[str]) -> list[str]:
 
 
 def _command_writes(
-    argv: list[str], protected: _Set, cwd: str | None, fed: bool, depth: int
+    argv: list[str], typed: list[str], protected: _Set, cwd: str | None, fed: bool, depth: int
 ) -> bool:
-    """Whether the simple command `argv` may change a protected path. `fed` says that data
-    naming one reaches this command where the guard cannot follow it."""
+    """Whether the simple command `argv`, typed as `typed`, may change a protected path.
+    `fed` says that data naming one reaches this command where the guard cannot follow it."""
     if not argv:
         return False
     name = posixpath.basename(argv[0])
@@ -431,14 +465,15 @@ def _command_writes(
     if tails:
         for tail in tails:
             leader = argv[: len(argv) - len(tail)]
+            typed_tail = typed[len(leader) :]
             unseen = fed and name in _UNSEEN_ARGUMENTS
             where = cwd
             for option, value in zip(leader, leader[1:], strict=False):
                 if option in _CHDIR_OPTS and len(protected.paths(value, cwd)) == 1:
                     where = protected.paths(value, cwd)[0]
-            if unseen and not command_reads_only(shlex.join(tail), unseen_arguments=True):
+            if unseen and not command_reads_only(" ".join(typed_tail), unseen_arguments=True):
                 return True
-            if _command_writes(tail, protected, where, fed, depth):
+            if _command_writes(tail, typed_tail, protected, where, fed, depth):
                 return True
         return False
     relations = [protected.relation(w, cwd) for w in argv]
@@ -450,7 +485,7 @@ def _command_writes(
             unproven = any(not d.read_only(text) for text in programs)
         else:
             unproven = len(argv) > 1 and argv[1].startswith("-")
-        if unproven and "inside" in relations[1:] and not _reads_only(argv):
+        if unproven and "inside" in relations[1:] and not _reads_only(argv, typed):
             return True
     if name in sed.SED_NAMES:
         script = "\n".join(sed.scripts(argv[1:]) or [])
@@ -464,9 +499,10 @@ def _command_writes(
     if name == "cp" or linking:
         inside &= {dest}
     judged = [name, *argv[1:]] if run else argv
+    judged_typed = [name, *typed[1:]] if run else typed
     written = [argv[dest]] if (name == "cp" or linking) and dest is not None else argv[1:]
     expands = fed and any("$" in a for a in written)
-    if (inside or expands) and name != "chezmoi" and not _cannot_write(judged):
+    if (inside or expands) and name != "chezmoi" and not _cannot_write(judged, judged_typed):
         return True
     if linking:
         protected.link(argv, cwd)
@@ -506,43 +542,48 @@ def _bind(words: list[str], bound: dict[str, str], protected: _Set, cwd: str | N
             bound[name] = protected.paths(value, cwd)[0]
 
 
+def _substituted(word: str, values: dict[str, str]) -> str:
+    """`word` with each `$NAME` and `${NAME}` that `values` holds replaced by its value."""
+    return _VAR.sub(lambda m: values.get(m.group(1) or m.group(2), m.group()), word)
+
+
 def _writes(text: str, protected: _Set, cwd: str | None, depth: int = 0) -> bool:
     p = parse(text)
     if not p.ok or depth > 4:
         return protected.text.search(text) is not None
-    segment_words = [d._words(seg.text) for seg in p.segments]
+    segment_words = [_typed_words(seg.text) for seg in p.segments]
     runs_lines = any(
         posixpath.basename(w) in d._LINE_RUNNERS and w != "." or i == 0 and w == "."
-        for words in segment_words
-        for i, w in enumerate(words or [])
+        for read in segment_words
+        for i, w in enumerate(read[0] if read else [])
     )
     piped = looping = False
     fed_names: set[str] = set()
     bound: dict[str, str] = {}
-    for seg, words in zip(p.segments, segment_words, strict=True):
-        if words is None:
+    for seg, read in zip(p.segments, segment_words, strict=True):
+        if read is None:
             if protected.text.search(seg.text):
                 return True
             continue
-
-        def value(m: re.Match[str]) -> str:
-            name = m.group(1) or m.group(2)
-            return m.group() if name in _KEPT_VARS else bound.get(name, m.group())
-
-        words = [_VAR.sub(value, w) for w in words]
+        paths = {name: path for name, path in bound.items() if name not in _KEPT_VARS}
+        known = {**bound, "HOME": protected.home, **({"PWD": cwd} if cwd else {})}
+        words = [_substituted(w, paths) for w in read[0]]
+        typed = [_substituted(w, known) for w in read[1]]
         if protected.text.search(seg.text):
             fed_names |= {m.group(1) for m in _SUBSTITUTED_NAME.finditer(seg.text)}
         _bind(words, bound, protected, cwd)
-        commands, written = _simple_commands(words)
+        spans, written = _simple_commands(words)
         if any(protected.relation(w, cwd) == "inside" for w in written):
             return True
+        commands = [[words[i] for i in span] for span in spans]
         named = False
-        for command in commands:
+        for span, command in zip(spans, commands, strict=True):
             argv = d._argv(command)
+            argv_typed = [typed[i] for i in span][len(command) - len(argv) :]
             fed = piped or any(
                 (m.group(1) or m.group(2)) in fed_names for w in argv for m in _VAR.finditer(w)
             )
-            if _command_writes(argv, protected, cwd, fed, depth):
+            if _command_writes(argv, argv_typed, protected, cwd, fed, depth):
                 return True
             named |= any(protected.relation(w, cwd) for w in argv)
             if argv and argv[0] in ("cd", "pushd"):

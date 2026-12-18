@@ -17,7 +17,7 @@ TRUSTED_SSH_HOSTS_MUST_CONTAIN = frozenset({"daniel-server", "daniel-pi"})
 # allow-readonly-remote.sh:157-164. A representative slice: a bare verb, a hardware-inspection
 # verb, and a log-reading verb — not the whole 68-entry list, which would just restate it.
 REMOTE_READONLY_VERBS_MUST_CONTAIN = frozenset(
-    {"uptime", "lsof", "lspci", "dpkg-query", "sar", "zgrep"}  # server #1898 members
+    {"uptime", "lsof", "lspci", "dpkg-query", "mpstat", "zgrep"}  # server #1898 members
 )
 REMOTE_READONLY_VERBS_MUST_NOT_CONTAIN = frozenset(
     # server #1898: TIER1 names that stay out — meaningless over ssh, or read-only only
@@ -86,7 +86,7 @@ def test_secret_path_re_does_not_match_an_unrelated_path():
 
 def test_readonly_base_is_the_shared_half_of_the_remote_table():
     assert READONLY_BASE <= REMOTE_READONLY_VERBS
-    assert {"uptime", "ls", "cat", "grep", "jq", "df", "sar", "zgrep"} <= READONLY_BASE
+    assert {"uptime", "ls", "cat", "grep", "jq", "df", "mpstat", "zgrep"} <= READONLY_BASE
 
 
 def test_readonly_base_excludes_what_only_one_side_admits():

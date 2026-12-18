@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from test_expansion_options import CANNOT_BE_OPTION, MAY_BECOME
 
 from claude_guard.protected_paths import DIRS, FILES, writes_protected_path
 
@@ -77,7 +78,34 @@ def test_a_relative_word_is_read_from_the_working_directory(home, command, cwd, 
         "python3 -c \"import os; os.environ['PATH'] = os.path.expanduser('~/.local/bin')\"",
         'c=$(ls ~/.local/bin/chezmoi); ln -sfn "$c" /tmp/chezmoi',
         "sed -n 's|~/.local/bin/||p' docs/tools.md",
+        "sort $HOME/.claude/settings.json",
+        "find ${HOME}/.claude/skills -name '*.md'",
+        "f=~/.claude/settings.json; sort $f",
     ],
 )
 def test_a_command_that_cannot_write_the_path_it_names_passes(home, command):
+    assert not writes_protected_path(command, f"{home}/repo", home)
+
+
+# TODO: https://github.com/DanielH2018/dotfiles/issues/1624 - the lexer cuts an unquoted
+# `$( )` at its parentheses, so no word holds it.
+_SPLIT_BY_THE_LEXER = "$(echo {w})"
+_OPTION_FORMS = [f.replace("{w}", "-o") for f in MAY_BECOME if f != _SPLIT_BY_THE_LEXER]
+
+
+@pytest.mark.parametrize("word", _OPTION_FORMS)
+def test_a_word_that_may_become_an_option_is_read_as_one_beside_a_protected_path(home, word):
+    assert writes_protected_path(f"sort {word} ~/.claude/settings.json", f"{home}/repo", home)
+
+
+@pytest.mark.parametrize("word", [w for w in _OPTION_FORMS if "$" in w])
+def test_an_expansion_in_a_command_a_protected_path_is_piped_to_is_read_as_typed(home, word):
+    command = f"cat ~/.claude/settings.json | sort {word} x"
+    assert writes_protected_path(command, f"{home}/repo", home)
+
+
+@pytest.mark.parametrize("word", CANNOT_BE_OPTION)
+def test_a_word_that_cannot_become_an_option_passes_beside_a_protected_path(home, word):
+    assert not writes_protected_path(f"sort {word} ~/.claude/settings.json", f"{home}/repo", home)
+    command = f"cat ~/.claude/settings.json | sort {word} x"
     assert not writes_protected_path(command, f"{home}/repo", home)

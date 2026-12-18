@@ -488,7 +488,7 @@ def crontab_readonly(argv: list[str]) -> bool:
 # with the verb itself listed bare in `REMOTE_READONLY_VERBS` — so `remote_argv_readonly`,
 # the half the server repo replays its vectors through, answered True for `dmesg -C`, and
 # nothing kept the two sides' copies agreeing. As `GUARDS` entries they sit under that replay.
-_FLAG_MUTATES: dict[str, tuple[tuple[str, ...], str]] = {
+FLAG_MUTATES: dict[str, tuple[tuple[str, ...], str]] = {
     # -K/--kill closes sockets (server #1898).
     "ss": (("--kill",), "K"),
     # -s/--set writes the config back to the hardware.
@@ -501,6 +501,20 @@ _FLAG_MUTATES: dict[str, tuple[tuple[str, ...], str]] = {
         ("--clear", "--read-clear", "--console-level", "--console-off", "--console-on"),
         "CcnDE",
     ),
+    # -o/--output writes the listing to a file; -R reruns tree at each level with
+    # `-o 00Tree.html`.
+    "tree": (("--output",), "oR"),
+    # -o FILE saves the readings to FILE.
+    "sar": ((), "o"),
+    # -C/--compile writes the magic file -m names, compiled, as NAME.mgc.
+    "file": (("--compile",), "C"),
+    # -c/--cache-file truncates and rewrites FILE as any user; -g garbage-collects the cache.
+    "blkid": (("--cache-file", "--garbage-collect"), "cg"),
+    # -C/--clear and -S/--set rewrite a user's record in /var/log/lastlog.
+    "lastlog": (("--clear", "--set"), "CS"),
+    # -p/-s name the binary cache files apt-cache writes, and -o/-c set the same paths
+    # through the config.
+    "apt-cache": (("--pkg-cache", "--src-cache", "--option", "--config-file"), "psoc"),
 }
 
 
@@ -592,8 +606,6 @@ GUARDS: dict[str, Callable[[list[str]], bool]] = {
     "crontab": crontab_readonly,
     "journalctl": journalctl_readonly,
     "rg": rg_readonly,
-    "ss": flag_guard(*_FLAG_MUTATES["ss"]),
-    "sensors": flag_guard(*_FLAG_MUTATES["sensors"]),
-    "dmesg": flag_guard(*_FLAG_MUTATES["dmesg"]),
+    **{verb: flag_guard(*flags) for verb, flags in FLAG_MUTATES.items()},
     "nvidia-smi": nvidia_smi_readonly,
 }

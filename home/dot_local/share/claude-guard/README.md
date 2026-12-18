@@ -98,7 +98,9 @@ word: whether it stays one word, and whether a word it becomes can start with `-
 a word that changes the guard's answer.
 
 - A guard that refuses only options is held to one rule. These are rg, fd, find, sort,
-  journalctl, ss, sensors, dmesg, base64 and git's read-only subcommands. A word that may
+  journalctl, base64, git's read-only subcommands and every flag guard in
+  `remote_guards.FLAG_MUTATES`: ss, sensors, dmesg, tree, sar, file, blkid, lastlog and
+  apt-cache. A word that may
   start with `-` after expansion counts as an option: `"$o"`, `$o`, `{-x,y}` and `*` all
   do. A word with a fixed first character other than `-` does not, so `./*`, `src/*.py`
   and `"origin/$b"` are granted. So is any word after a `--` that ends the options.
@@ -357,7 +359,8 @@ file-tool call. The Bash rule
 refuses by default. A command that names one of those paths as a word passes only when it
 cannot write it: a read `readonly.py` proves, the path as the program being run, a source
 of `cp`, the target of `ln -s`, `chezmoi`, or a program the guard cannot read, such as a
-script file. So no write verb needs a rule of its own. The module docstring lists how a
+script file. So no write verb needs a rule of its own. `readonly.py` reads the words as
+typed, so `sort $o ~/.claude/settings.json` is refused: `$o` may expand to `-o`. The module docstring lists how a
 word is resolved (home spellings, the working directory, globs, links on disk, variables
 the command sets) and what the rule does not read. `deny()` takes the session's working
 directory for this rule alone. The rule also reads an interpreter's inline program and a
