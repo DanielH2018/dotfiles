@@ -14,8 +14,13 @@
 # INTERACTIVE bash login shell also reaches common.sh below (via .bashrc), which has
 # its own fnm call for zsh's sake; _FNM_ENV_LOADED tells that call it already ran here,
 # so an interactive bash login shell never prepends a second fnm multishell dir to PATH.
+# The --use-on-cd `cd` alias is interactive-only: Claude Code's Bash tool snapshot keeps the
+# alias but drops FNM_MULTISHELL_PATH, and `fnm use` fails without it.
 if command -v fnm >/dev/null 2>&1; then
-  eval "$(fnm env --use-on-cd --shell bash)"
+  case $- in
+    *i*) eval "$(fnm env --use-on-cd --shell bash)" ;;
+    *) eval "$(fnm env --shell bash)" ;;
+  esac
   _FNM_ENV_LOADED=1
 fi
 

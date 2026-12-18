@@ -90,3 +90,29 @@ test('zsh still gets exactly one fnm call (env.sh then common.sh)', { skip: skip
   });
   assert.strictEqual(callCount(log), 1);
 });
+
+// A stub fnm that emits the `cd` alias only when asked for --use-on-cd, as the real one does.
+function makeAliasHome() {
+  const { home } = makeHome();
+  fs.writeFileSync(path.join(home, '.local', 'bin', 'fnm'),
+    '#!/bin/bash\ncase " $* " in *" --use-on-cd "*) echo "alias cd=__fnmcd" ;; *) echo ":" ;; esac\n',
+    { mode: 0o755 });
+  return home;
+}
+
+function cdIsAliased(args, home) {
+  const out = execFileSync('bash', [...args, 'alias cd >/dev/null 2>&1 && echo aliased || echo builtin'], {
+    env: { HOME: home, PATH: '/usr/bin:/bin' },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  return out.trim().split('\n').at(-1) === 'aliased';
+}
+
+test('bash -lc, the Bash tool snapshot shell, gets no fnm cd alias', { skip: skipBash }, () => {
+  assert.strictEqual(cdIsAliased(['-lc'], makeAliasHome()), false);
+});
+
+test('an interactive bash login shell keeps the fnm cd alias', { skip: skipBash }, () => {
+  assert.strictEqual(cdIsAliased(['-il', '-c'], makeAliasHome()), true);
+});
