@@ -370,3 +370,10 @@ def test_a_comment_that_closes_its_quotes_and_substitutions_on_its_own_line_stil
     assert p.ok
     assert visible(p) == ["ls # see 'a' and $(date)", "cat <<EOF # note"]
     assert p.segments[1].heredocs == ("body\n",)
+
+
+def test_a_paren_that_would_close_the_substitution_a_comment_sits_in_is_refused():
+    for lead in ("echo $(ls #", "cat <(ls #", "echo $(ls;#"):
+        for hider, closer in (("\\", ""), ("'", "'"), ('"', '"'), ("${", "}"), ("", "")):
+            cmd = f"{lead} x){hider}\n{SECOND_LINE}) # {closer}"
+            assert parse(cmd).status == "unreadable:comment", cmd

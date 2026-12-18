@@ -42,8 +42,10 @@ the comment's text as it reads any other text, so a separator in it still cuts. 
 things inside a comment would hide the newline from that reading, and each is handled. A
 backslash before the newline does not escape it, so the newline cuts. A heredoc opened in
 the comment, or a frame opened in it that is still open at its newline, is refused as
-`unreadable:comment`. The parser opens a comment wherever bash might, `(( 1 + #x ))`
-included, because a comment it opens in error can only add a cut or a refusal.
+`unreadable:comment`. So is a `)` that would close the `$( )` or `<( )` the comment sits
+in: bash reads that `)` as comment text, so the parser cannot tell where the comment ends.
+The parser opens a comment wherever bash might, `(( 1 + #x ))` included, because a comment
+it opens in error can only add a cut or a refusal.
 """
 
 from dataclasses import dataclass
@@ -259,6 +261,8 @@ def _parse(command: str, spans: list[Span] | None) -> Parsed:
                     cnt[-1] -= 1
                     i += 1
                     continue
+                if comment == depth:
+                    return _unreadable("comment")
                 if top != "dparen":
                     subs.append(s[seg_start[depth] : i])
                 close_span(i, 2)
