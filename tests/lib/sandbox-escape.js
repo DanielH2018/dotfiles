@@ -190,29 +190,26 @@ function findEscapes(text) {
   const { scopes } = eslintScope.analyze(ast, { ecmaVersion: 2022, sourceType: 'module' });
   const { tainted, refs } = taintedVariables(ast, scopes);
 
-  const found = [];
+  const writes = [];
   walk.simple(ast, {
     CallExpression(node) {
       const { callee } = node;
       if (callee.type !== 'MemberExpression' || callee.computed) return;
       const fsNode = fsName(callee.object);
-      if (!fsNode) return;
-      for (const p of WRITE_ARGS[callee.property.name] ?? []) {
-        const arg = node.arguments[p];
-        const root = arg && rootOf(summarise(arg, refs), tainted);
-        if (root) {
-          found.push({
-            at: fsNode.start,
-            line: fsNode.loc.start.line,
-            api: callee.property.name,
-            arg: text.slice(arg.start, arg.end),
-            root,
-          });
-        }
-      }
+      const api = callee.property.name;
+      if (fsNode && WRITE_ARGS[api]) writes.push({ fsNode, api, args: node.arguments });
     },
   });
-  return found.sort((a, b) => a.at - b.at).map(({ at, ...escape }) => escape);
+  // walk.simple visits a call after the calls nested in its arguments; report in source order.
+  writes.sort((a, b) => a.fsNode.start - b.fsNode.start);
+
+  return writes.flatMap(({ fsNode, api, args }) => WRITE_ARGS[api].flatMap((p) => {
+    const arg = args[p];
+    const root = arg && rootOf(summarise(arg, refs), tainted);
+    return root
+      ? [{ line: fsNode.loc.start.line, api, arg: text.slice(arg.start, arg.end), root }]
+      : [];
+  }));
 }
 
 module.exports = { findEscapes, WRITE_ARGS, ROOTS };
