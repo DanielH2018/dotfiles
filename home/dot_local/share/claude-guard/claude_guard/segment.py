@@ -4,6 +4,7 @@ Contract, unchanged from the bash library:
 
     parse(command) -> Parsed
         .status      "ok" | "unreadable:unbalanced-quote" | "unreadable:substitution"
+                     | "unreadable:comment"
         .segments    top-level segments in order, each with the separator that TERMINATED it
                      (&& || ; | & newline eof), the heredoc bodies attached to it, and whether
                      each heredoc's delimiter was quoted (a quoted delimiter means the body
@@ -34,6 +35,15 @@ second segment would widen it. The surviving segment KEEPS the separator that te
 it, so `ls &` is one segment with sep `&` and `ls;` is one with sep `;`: an allow-side
 reader decides on the separator, and overwriting it with `eof` erased the backgrounding
 (DanielH2018/server#2261).
+
+Comments: an unquoted `#` at the start of a word, at a command position, opens a comment,
+and bash ends it at the next newline whatever the comment holds. The parser keeps reading
+the comment's text as it reads any other text, so a separator in it still cuts. Three
+things inside a comment would hide the newline from that reading, and each is handled. A
+backslash before the newline does not escape it, so the newline cuts. A heredoc opened in
+the comment, or a frame opened in it that is still open at its newline, is refused as
+`unreadable:comment`. The parser opens a comment wherever bash might, `(( 1 + #x ))`
+included, because a comment it opens in error can only add a cut or a refusal.
 """
 
 from dataclasses import dataclass
@@ -42,6 +52,7 @@ _EXECUTING = frozenset({"paren", "procsub", "backtick"})
 _SUB_FRAMES = frozenset({"paren", "dparen", "procsub"})
 _ALL_SUBS = frozenset({"paren", "dparen", "procsub", "backtick"})
 _DELIM_END = frozenset(" \t\n;&|><(")
+_WORD_BREAK = frozenset(" \t\n;&|()<>`")
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +151,7 @@ def _parse(command: str, spans: list[Span] | None) -> Parsed:
     heredocs: list[tuple[int, str, bool]] = []  # (offset, body, quoted)
     segs: list[list] = []  # [text, sep, off0, off1]
     subs: list[str] = []
+    comment: int | None = None  # the depth an open comment started at
 
     def push(k: str, start: int) -> None:
         kind.append(k)
@@ -173,6 +185,14 @@ def _parse(command: str, spans: list[Span] | None) -> Parsed:
         depth = len(kind)
         top = kind[-1] if kind else ""
 
+        if comment is not None:
+            if depth < comment:
+                comment = None
+            elif c == "\n":
+                if depth > comment:
+                    return _unreadable("comment")
+                comment = None
+
         if top == "squote":
             if c == "'":
                 pop()
@@ -180,7 +200,7 @@ def _parse(command: str, spans: list[Span] | None) -> Parsed:
             continue
 
         if c == "\\":
-            i += 2
+            i += 1 if comment is not None and s[i + 1 : i + 2] == "\n" else 2
             continue
 
         if c == "'":
@@ -262,9 +282,14 @@ def _parse(command: str, spans: list[Span] | None) -> Parsed:
 
         at_cmd = depth == 0 or top in _EXECUTING
 
+        if at_cmd and c == "#" and comment is None and (i == 0 or s[i - 1] in _WORD_BREAK):
+            comment = depth
+
         if at_cmd and c == "<" and next1 == "<":
             next2 = s[i + 2] if i + 2 < n else ""
             if next2 != "<":  # `<<<` is a herestring, not a heredoc
+                if comment is not None and s.find("\n", i) != -1:
+                    return _unreadable("comment")
                 hoff = i
                 j = i + 2
                 strip = False
