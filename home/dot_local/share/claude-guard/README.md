@@ -95,13 +95,16 @@ this way.
 
 `hook.decide` is the judge's entry point for the PermissionRequest hook, the prompt
 tool, `explain` and `replay --judge`, so the two diagnostics print the verdict a session
-gets. Before it reads a rule, it refuses a command that `deny()`, the git conventions or
-the runlog and redproof wrapper check deny or ask about. It also refuses a command the
-homelab-deploy check matches, in every permission mode, and a `chezmoi apply` that writes,
-which the apply guard may ask about. The PreToolUse hook denies a denied command before any
-prompt, so for a deny this gate decides only when that hook could not run. A PreToolUse ask
-raises the prompt this gate answers, so an allow there would answer the ask before the user
-saw it. The read-only-agent and hand-wait checks never ask, so the gate does not read them. The settings carry no deny rule for `find -exec`, an
+gets. Before it reads a rule, it runs `hook.rule_verdict`, the same checks the PreToolUse
+hook runs in its fail-closed try, with the call's subagent type and `run_in_background`.
+It refuses a command one of them or the git conventions deny or ask about, and refuses
+with `ask-rule:exception` when one of them raises, because the PreToolUse hook asks there.
+It also refuses a command the homelab-deploy check matches, in every permission mode, and
+a `chezmoi apply` that writes, which the apply guard may ask about. The PreToolUse hook
+denies a denied command before any prompt, so for a deny this gate decides only when that
+hook could not run. A PreToolUse ask raises the prompt this gate answers, so an allow
+there would answer the ask before the user saw it. The prompt tool reads the subagent type
+from the record the PreToolUse hook writes. The settings carry no deny rule for `find -exec`, an
 awk `system()` or the terraform verbs that change state, because a check denies each.
 They keep the force-push and `--no-verify` rules, because Claude Code's own matcher reads
 them when the hook is killed at its timeout and `git push:*` is an allow rule.
@@ -162,8 +165,8 @@ a stdio MCP server whose one tool, `decide`, a headless launch names with
 `hook.decide`, and denies everything else: another tool, a command the judge defers, a
 malformed request, any exception. Claude Code consults it for a settings ask rule and for a
 hook's ask, and never after a hook's deny. The request carries no working directory, so the
-PreToolUse arm records each Bash call's `cwd` and the environment values the judge reads
-under `~/.cache/claude-guard/tool-context/<tool_use_id>.json` (mode 0700, records older than
+PreToolUse arm records each Bash call's `cwd`, the environment values the judge reads and
+the subagent's `agent_id` and `agent_type` under `~/.cache/claude-guard/tool-context/<tool_use_id>.json` (mode 0700, records older than
 an hour pruned on write). `decide` reads and deletes the record. With no record it judges
 with no cwd (`None`), which every cwd-dependent check refuses.
 

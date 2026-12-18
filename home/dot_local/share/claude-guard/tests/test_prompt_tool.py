@@ -110,20 +110,19 @@ def test_a_tool_use_id_that_is_not_a_plain_name_is_never_a_path(tmp_path):
     env = env_for(home_with(tmp_path, ASK_RM))
     prompt_tool.record_context(parse_event(hook_payload("ls", "/tmp", "../../escape")), env)
     assert not (Path(env["HOME"]) / ".cache" / "escape.json").exists()
-    assert prompt_tool.take_context("../../escape", env) == (None, {}, None)
+    assert prompt_tool.take_context("../../escape", env) == (None, {}, None, None)
 
 
-def test_a_subagents_id_is_recorded_and_handed_back_with_its_cwd(tmp_path):
+def test_a_subagents_id_and_type_are_recorded_and_handed_back_with_its_cwd(tmp_path):
     env = env_for(home_with(tmp_path, ASK_RM))
     payload = json.loads(hook_payload("git rebase origin/main", "/tmp", "toolu_agent"))
-    prompt_tool.record_context(
-        parse_event(json.dumps({**payload, "agent_id": "a41336082886a72e3"})), env
-    )
+    agent = {"agent_id": "a41336082886a72e3", "agent_type": "Explore"}
+    prompt_tool.record_context(parse_event(json.dumps({**payload, **agent})), env)
     prompt_tool.record_context(parse_event(hook_payload("ls", "/tmp", "toolu_main")), env)
-    cwd, _, agent_id = prompt_tool.take_context("toolu_agent", env)
-    assert (cwd, agent_id) == ("/tmp", "a41336082886a72e3")
-    cwd, _, agent_id = prompt_tool.take_context("toolu_main", env)
-    assert (cwd, agent_id) == ("/tmp", None)
+    cwd, _, agent_id, agent_type = prompt_tool.take_context("toolu_agent", env)
+    assert (cwd, agent_id, agent_type) == ("/tmp", "a41336082886a72e3", "Explore")
+    cwd, _, agent_id, agent_type = prompt_tool.take_context("toolu_main", env)
+    assert (cwd, agent_id, agent_type) == ("/tmp", None, None)
 
 
 @pytest.mark.skipif(

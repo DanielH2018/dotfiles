@@ -57,13 +57,19 @@ ALLOW_JSON = (
 
 
 def decide(
-    command: str, cwd: str | None, env: Mapping[str, str], agent_id: str | None = None
+    command: str,
+    cwd: str | None,
+    env: Mapping[str, str],
+    agent_id: str | None = None,
+    agent_type: str | None = None,
+    background: bool = False,
 ) -> Decision:
     """The judge's decision for `command`, never an allow where a PreToolUse check denies it
     or asks about it (`refused_rule`).
 
     `cwd` is None when the payload names no session directory; the judge then refuses
-    every check that needs one. `agent_id` is None for the main session.
+    every check that needs one. `agent_id` and `agent_type` are None for the main session.
+    `background` is the call's `run_in_background`.
 
     The PreToolUse hook denies a denied command before any prompt, so for a deny this gate
     decides only when that hook could not run. The settings carry no deny rule for a
@@ -74,7 +80,7 @@ def decide(
     answers: the headless prompt tool is consulted for a hook's ask
     (claude_guard.prompt_tool), and the PermissionRequest hook answers the interactive
     dialog. An allow here would answer the ask before anyone saw it."""
-    refused = refused_rule(command, cwd, env)
+    refused = refused_rule(command, cwd, env, agent_type, background)
     if refused is not None:
         return Decision(False, refused, ())
     rules = load_rules(env=env)
@@ -90,22 +96,30 @@ def decide(
     )
 
 
-def refused_rule(command: str, cwd: str | None, env: Mapping[str, str]) -> str | None:
+def refused_rule(
+    command: str,
+    cwd: str | None,
+    env: Mapping[str, str],
+    agent_type: str | None,
+    background: bool,
+) -> str | None:
     """`<kind>-rule:<rule>` for the PreToolUse check that denies or asks about `command`, or
     None when no check `decide` can run does.
+
+    It runs `rule_verdict`, the checks pre_tool_use runs, and refuses with
+    `ask-rule:exception` when one raises: pre_tool_use fails closed to an ask there, and
+    that ask raises the prompt `decide` answers.
 
     Two checks are read without the payload field they gate on, so they refuse more here
     than they ask in pre_tool_use. The homelab-deploy check refuses in every permission
     mode, and the chezmoi apply guard refuses every apply that writes, without the chezmoi
     calls that decide whether the apply reverts anything. A native allow rule approves a
-    call before any prompt, so the wider refusal takes away no allow that rule grants.
-
-    The read-only-agent and hand-wait checks are not read. They only deny, and a PreToolUse
-    deny ends the call before any prompt."""
-    v = merge(
-        combine_conventions(deny(command, cwd, env), conventions(command, cwd)),
-        wrapped_verdict(command, cwd, env),
-    )
+    call before any prompt, so the wider refusal takes away no allow that rule grants."""
+    try:
+        rules = rule_verdict(command, cwd, env, agent_type, None, background)
+    except Exception:
+        return "ask-rule:exception"
+    v = combine_conventions(rules, conventions(command, cwd))
     if v.kind in ("deny", "ask"):
         return f"{v.kind}-rule:{v.rule}"
     if homelab_deploy.route(command):
@@ -121,7 +135,14 @@ def permission_request(stdin_text: str, env: Mapping[str, str]) -> str | None:
         event = parse_event(stdin_text)
         if event is None or event.bash is None:
             return None
-        decision = decide(event.bash.command, event.cwd, env, event.agent_id)
+        decision = decide(
+            event.bash.command,
+            event.cwd,
+            env,
+            event.agent_id,
+            event.agent_type,
+            event.bash.run_in_background,
+        )
         return ALLOW_JSON if decision.allow else None
     except Exception:
         return None
@@ -266,21 +287,19 @@ def escape_verdict(command: str, cwd: str | None) -> Verdict | None:
     return Verdict(v[0], "worktree-escape", v[1]) if v else None
 
 
-def read_only_agent_verdict(event: PreToolUseEvent, env: Mapping[str, str]) -> Verdict | None:
+def read_only_agent_verdict(
+    agent_type: str | None, command: str, env: Mapping[str, str]
+) -> Verdict | None:
     """claude_guard.checks.read_only_agents as a Verdict, or None (dotfiles #848). It is a deny
     rule, so it runs inside pre_tool_use's fail-closed try."""
-    if event.bash is None:
-        return None
-    v = read_only_agents.verdict(event.agent_type, event.bash.command, env)
+    v = read_only_agents.verdict(agent_type, command, env)
     return Verdict(v[0], read_only_agents.RULE, v[1]) if v else None
 
 
-def homelab_deploy_verdict(event: PreToolUseEvent) -> Verdict | None:
+def homelab_deploy_verdict(permission_mode: str | None, command: str) -> Verdict | None:
     """claude_guard.checks.homelab_deploy as a Verdict, or None (dotfiles #1321, #1326). It
     reads the payload's `permission_mode`, so it runs here rather than in deny()."""
-    if event.bash is None:
-        return None
-    v = homelab_deploy.verdict(event.permission_mode, event.bash.command)
+    v = homelab_deploy.verdict(permission_mode, command)
     return Verdict(v[0], homelab_deploy.RULE, v[1]) if v else None
 
 
@@ -325,6 +344,25 @@ def file_tool_json(event: PreToolUseEvent, env: Mapping[str, str]) -> str | None
     return None
 
 
+def rule_verdict(
+    command: str,
+    cwd: str | None,
+    env: Mapping[str, str],
+    agent_type: str | None,
+    permission_mode: str | None,
+    background: bool,
+) -> Verdict:
+    """The merged verdict of the deny rules pre_tool_use runs inside its fail-closed try:
+    deny(), the footgun, awk, worktree-escape, read-only-agent, homelab-deploy, hand-wait
+    and wrapper checks. Raises what any of them raises."""
+    rules = merge(merge(deny(command, cwd, env), footgun(command)), awk_verdict(command))
+    rules = merge(rules, escape_verdict(command, cwd))
+    rules = merge(rules, read_only_agent_verdict(agent_type, command, env))
+    rules = merge(rules, homelab_deploy_verdict(permission_mode, command))
+    rules = merge(rules, waits.hand_wait(command, background))
+    return merge(rules, wrapped_verdict(command, cwd, env))
+
+
 def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
     """The deny/ask/allow JSON, or None for no decision.
 
@@ -355,13 +393,9 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
         return None
     command, cwd = event.bash.command, event.cwd
     try:
-        denied = deny(command, cwd, env)
-        rules = merge(merge(denied, footgun(command)), awk_verdict(command))
-        rules = merge(rules, escape_verdict(command, cwd))
-        rules = merge(rules, read_only_agent_verdict(event, env))
-        rules = merge(rules, homelab_deploy_verdict(event))
-        rules = merge(rules, waits.hand_wait(command, event.bash.run_in_background))
-        rules = merge(rules, wrapped_verdict(command, cwd, env))
+        rules = rule_verdict(
+            command, cwd, env, event.agent_type, event.permission_mode, event.bash.run_in_background
+        )
     except Exception:
         return ASK_JSON
     verdict = combine_conventions(rules, conventions(command, cwd))

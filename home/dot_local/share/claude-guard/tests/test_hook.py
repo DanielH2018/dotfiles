@@ -243,6 +243,40 @@ def test_the_same_allow_rules_approve_a_command_no_check_asks_about(tmp_path, co
     assert hook.decide(command, str(tmp_path), check_env(tmp_path)).allow
 
 
+def _raise(*_args, **_kwargs):
+    raise RuntimeError("check failed")
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [
+        (hook, "deny"),
+        (hook, "footgun"),
+        (hook, "awk_risk"),
+        (hook.worktree_escape, "verdict"),
+        (hook.read_only_agents, "verdict"),
+        (hook.homelab_deploy, "verdict"),
+        (hook.waits, "hand_wait"),
+        (hook.wrapped, "settings_verdict"),
+    ],
+)
+def test_the_judge_never_allows_a_command_a_pre_tool_use_check_raised_on(
+    tmp_path, monkeypatch, owner, name
+):
+    env = env_for(home_with(tmp_path))
+    monkeypatch.setattr(owner, name, _raise)
+    stdin = json.dumps({"tool_input": {"command": "echo hi"}, "cwd": str(tmp_path)})
+    assert pre_tool_use(stdin, env) == ASK_JSON
+    decision = hook.decide("echo hi", str(tmp_path), env)
+    assert (decision.allow, decision.rule) == (False, "ask-rule:exception")
+
+
+def test_the_judge_reads_a_hand_wait_as_the_call_runs_it(tmp_path):
+    env = env_for(home_with(tmp_path, {"allow": ["Bash(sleep:*)"], "deny": [], "ask": []}))
+    assert not hook.decide("sleep 300", str(tmp_path), env).allow
+    assert hook.decide("sleep 300", str(tmp_path), env, background=True).allow
+
+
 # --- the shim, driven as the harness drives it ---------------------------------------------
 
 SHIM = HOOKS / "executable_guard-permission-request.sh"

@@ -65,7 +65,7 @@ def context_dir(env: Mapping[str, str]) -> Path:
 def record_context(
     event: PreToolUseEvent, env: Mapping[str, str], now: float | None = None
 ) -> None:
-    """Record this Bash call's cwd and judge environment under its `tool_use_id`.
+    """Record this Bash call's cwd, judge environment and subagent under its `tool_use_id`.
 
     Called from the PreToolUse arm on every Bash call. Never raises: a failure here only
     means a later prompt is judged without a cwd, which refuses more."""
@@ -88,6 +88,8 @@ def record_context(
         body = {"cwd": cwd, "env": {k: env[k] for k in CONTEXT_ENV if env.get(k)}}
         if event.agent_id is not None:
             body["agent_id"] = event.agent_id
+        if event.agent_type is not None:
+            body["agent_type"] = event.agent_type
         tmp = d / f".{tool_use_id}.tmp"
         tmp.write_text(json.dumps(body))
         tmp.replace(d / f"{tool_use_id}.json")
@@ -97,26 +99,28 @@ def record_context(
 
 def take_context(
     tool_use_id: object, env: Mapping[str, str]
-) -> tuple[str | None, dict[str, str], str | None]:
-    """The recorded (cwd, env values, agent_id) for `tool_use_id`, deleting the record, or
-    (None, {}, None). agent_id is None for the main session's calls."""
+) -> tuple[str | None, dict[str, str], str | None, str | None]:
+    """The recorded (cwd, env values, agent_id, agent_type) for `tool_use_id`, deleting the
+    record, or (None, {}, None, None). agent_id and agent_type are None for the main
+    session's calls."""
     if not isinstance(tool_use_id, str) or not _TOOL_USE_ID.match(tool_use_id):
-        return None, {}, None
+        return None, {}, None, None
     path = context_dir(env) / f"{tool_use_id}.json"
     try:
         body = json.loads(path.read_text())
         path.unlink()
     except OSError, ValueError:
-        return None, {}, None
+        return None, {}, None, None
     cwd = body.get("cwd") if isinstance(body, dict) else None
     saved = body.get("env") if isinstance(body, dict) else None
     if not isinstance(cwd, str) or not cwd or not isinstance(saved, dict):
-        return None, {}, None
-    agent_id = body.get("agent_id")
+        return None, {}, None, None
+    agent_id, agent_type = body.get("agent_id"), body.get("agent_type")
     return (
         cwd,
         {k: v for k, v in saved.items() if k in CONTEXT_ENV and isinstance(v, str)},
         agent_id if isinstance(agent_id, str) and agent_id else None,
+        agent_type if isinstance(agent_type, str) and agent_type else None,
     )
 
 
@@ -135,8 +139,10 @@ def decide(arguments: object, env: Mapping[str, str]) -> dict:
         bash = bash_input(arguments.get("input"))
         if bash is None or not bash.command.strip():
             return deny
-        cwd, saved, agent_id = take_context(arguments.get("tool_use_id"), env)
-        decision = hook.decide(bash.command, cwd, {**env, **saved}, agent_id)
+        cwd, saved, agent_id, agent_type = take_context(arguments.get("tool_use_id"), env)
+        decision = hook.decide(
+            bash.command, cwd, {**env, **saved}, agent_id, agent_type, bash.run_in_background
+        )
         if decision.allow:
             return {"behavior": "allow", "updatedInput": arguments["input"]}
         return deny
