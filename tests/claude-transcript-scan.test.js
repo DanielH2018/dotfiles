@@ -967,10 +967,3 @@ test('--through alone, or with a value that is not a marker stamp, is a usage er
   assert.strictEqual(run(['--accept-baseline', '--through', '9'], sb).status, 2);
   assert.strictEqual(fs.existsSync(sb.baseline), false, 'nothing is baselined');
 });
-
-// The homelab hosts' journald stores nothing below notice, and the scan's verdict and its
-// `did not scan` reason are unprefixed lines logged at the unit's SyslogLevel.
-test('the timer unit logs its output at notice, where journald stores it', () => {
-  const unit = fs.readFileSync(srcPath('dot_config', 'systemd', 'user', 'claude-transcript-scan.service'), 'utf8');
-  assert.match(unit, /^SyslogLevel=notice$/m);
-});

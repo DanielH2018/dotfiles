@@ -20,7 +20,11 @@ ExecStopPost=-%h/.local/bin/unit-verdict %N 10800
 Nice=10
 IOSchedulingClass=idle
 # stdout is the record. journald already rotates it, which is why the sweeper writes no
-# log file of its own. A journald that stores only notice and above drops stdout; the
-# sweeper marks its stderr lines err so the reason for a failure survives.
+# log file of its own. The sweeper marks its stderr lines err, so the reason for a failure
+# outranks the run's routine output.
 StandardOutput=journal
 StandardError=journal
+# The homelab hosts' journald stores nothing below notice (MaxLevelStore=notice). An unprefixed
+# line logs at this level, and at the default, info, journald drops the run's output and the
+# unit-verdict line.
+SyslogLevel=notice
