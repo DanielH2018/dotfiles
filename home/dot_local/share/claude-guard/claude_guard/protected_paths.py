@@ -83,11 +83,13 @@ import posixpath
 import re
 import shlex
 import sys
+from collections import Counter
 
 from claude_guard import deny as d
 from claude_guard.checks import sed
 from claude_guard.readonly import command_reads_only
 from claude_guard.segment import parse
+from claude_guard.words import bash_words
 
 RULE = "guard-file-write"
 REASON = (
@@ -435,14 +437,16 @@ def _program_writes(name: str, program: str, protected: _Set) -> bool:
     return not (d._PYTHON_WORD.fullmatch(name) and d.read_only(program))
 
 
-def _remote_payloads(argv: list[str]) -> list[str]:
-    quoted = [a for a in argv[1:] if any(c.isspace() for c in a)]
-    if quoted:
-        return quoted
+def _remote_payload(argv: list[str]) -> str:
+    """The command line the remote shell runs: `hl` passes the words after its name, and ssh
+    the words after its options and host, each joined with one space. An expansion the local
+    shell made stays as text, so the remote read still treats it as one."""
     i = 1
-    while i < len(argv) and argv[i].startswith("-"):
-        i += 2 if argv[i] in _SSH_VALUE_OPTS else 1
-    return [shlex.join(argv[i + 1 :])] if len(argv) > i + 1 else []
+    if posixpath.basename(argv[0]) == "ssh":
+        while i < len(argv) and argv[i].startswith("-"):
+            i += 2 if argv[i] in _SSH_VALUE_OPTS else 1
+        i += 1
+    return " ".join(argv[i:])
 
 
 def _command_writes(
@@ -454,7 +458,8 @@ def _command_writes(
         return False
     name = posixpath.basename(argv[0])
     if name in _REMOTE_SHELLS:
-        return any(_writes(t, protected, None, depth + 1) for t in _remote_payloads(argv))
+        payload = _remote_payload(argv)
+        return bool(payload) and _writes(payload, protected, None, depth + 1)
     if name in _TEXT_RUNNERS:
         texts = [a for a in argv[1:] if any(c.isspace() for c in a)]
         if name == "eval":
@@ -542,6 +547,25 @@ def _bind(words: list[str], bound: dict[str, str], protected: _Set, cwd: str | N
             bound[name] = protected.paths(value, cwd)[0]
 
 
+def _unsure_names(segments: list[tuple[list[str], list[str]]]) -> set[str]:
+    """The names whose value at a later word the guard cannot tell from one binding: those
+    assigned more than once, read from input, or bound by a `for` list holding a word that
+    may start with `-`. Each segment is its words and their typed text."""
+    assigned: Counter[str] = Counter()
+    unsure: set[str] = set()
+    for words, typed in segments:
+        names = [w.partition("=")[0] for w in words if "=" in w]
+        assigned.update(name for name in names if d._NAME.fullmatch(name))
+        argv = d._argv(words)
+        if argv[:1] == ["read"]:
+            unsure.update(w for w in argv[1:] if d._NAME.fullmatch(w))
+        if len(words) > 3 and words[0] == "for" and words[2] == "in":
+            listed = [bash_words(t) for t in typed[3:]]
+            if any(found is None or any(w.dash for w in found) for found in listed):
+                unsure.add(words[1])
+    return unsure | {name for name, count in assigned.items() if count > 1}
+
+
 def _substituted(word: str, values: dict[str, str]) -> str:
     """`word` with each `$NAME` and `${NAME}` that `values` holds replaced by its value."""
     return _VAR.sub(lambda m: values.get(m.group(1) or m.group(2), m.group()), word)
@@ -560,13 +584,15 @@ def _writes(text: str, protected: _Set, cwd: str | None, depth: int = 0) -> bool
     piped = looping = False
     fed_names: set[str] = set()
     bound: dict[str, str] = {}
+    unsure = _unsure_names([read for read in segment_words if read])
     for seg, read in zip(p.segments, segment_words, strict=True):
         if read is None:
             if protected.text.search(seg.text):
                 return True
             continue
         paths = {name: path for name, path in bound.items() if name not in _KEPT_VARS}
-        known = {**bound, "HOME": protected.home, **({"PWD": cwd} if cwd else {})}
+        sure = {name: path for name, path in bound.items() if name not in unsure}
+        known = {**sure, "HOME": protected.home, **({"PWD": cwd} if cwd else {})}
         words = [_substituted(w, paths) for w in read[0]]
         typed = [_substituted(w, known) for w in read[1]]
         if protected.text.search(seg.text):

@@ -1,9 +1,11 @@
 import os
+import random
 
 import pytest
 from test_expansion_options import CANNOT_BE_OPTION, MAY_BECOME
 
-from claude_guard.protected_paths import DIRS, FILES, writes_protected_path
+from claude_guard import deny as d
+from claude_guard.protected_paths import DIRS, FILES, _typed_words, writes_protected_path
 
 
 @pytest.fixture
@@ -109,3 +111,65 @@ def test_a_word_that_cannot_become_an_option_passes_beside_a_protected_path(home
     assert not writes_protected_path(f"sort {word} ~/.claude/settings.json", f"{home}/repo", home)
     command = f"cat ~/.claude/settings.json | sort {word} x"
     assert not writes_protected_path(command, f"{home}/repo", home)
+
+
+# ssh drops the local quotes, so the remote shell meets `$( )` unquoted: #1624 again.
+@pytest.mark.parametrize("word", [w for w in _OPTION_FORMS if "$(" not in w])
+def test_an_unquoted_ssh_payload_is_read_as_the_remote_shell_reads_it(home, word):
+    command = f"ssh daniel-server sort {word} ~/.claude/settings.json"
+    assert writes_protected_path(command, f"{home}/repo", home)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "for f in -o ~/.claude/settings.json; do sort $f ~/.claude/settings.json; done",
+        "f=~/.claude/settings.json; f=-o; sort $f ~/.claude/settings.json",
+        "ls | while read f; do sort $f ~/.claude/settings.json; done",
+    ],
+)
+def test_a_name_with_more_than_one_value_is_read_as_an_expansion(home, command):
+    assert writes_protected_path(command, f"{home}/repo", home)
+
+
+def test_a_loop_over_words_that_cannot_start_with_a_dash_binds_its_name(home):
+    command = 'for f in ~/.claude/hooks/*.sh; do rg -n x "$f"; done'
+    assert not writes_protected_path(command, f"{home}/repo", home)
+
+
+_LEXER_EDGES = [
+    "sort a\\ ",
+    "sort a\\  b",
+    "sort '' \"\" x",
+    "sort x>out 2>&1",
+    'sort "2">x',
+    "( sort x )",
+    "sort a\\\nb",
+    "sort 'a b'c\"d e\" f",
+    "sort x\r",
+    "sort\tx\t",
+    "sort x |& cat",
+    "sort $'a\\'b' \"a\\\"b\"",
+    "sort #x x# y",
+]
+_SHELL_CHARACTERS = "ab -'\"\\$|;&()<>#\t\r\n{}*~="
+
+
+def _drawn(count: int = 3000) -> list[str]:
+    rng = random.Random(1623)
+    return [
+        "".join(rng.choice(_SHELL_CHARACTERS) for _ in range(rng.randint(1, 14)))
+        for _ in range(count)
+    ]
+
+
+def test_each_typed_word_reads_back_as_the_word_the_deny_lexer_reads():
+    for text in _LEXER_EDGES + _drawn():
+        words = d._words(text)
+        read = _typed_words(text)
+        if words is None:
+            assert read is None, repr(text)
+            continue
+        assert read is not None, repr(text)
+        assert read[0] == words, repr(text)
+        assert [d._words(t) for t in read[1]] == [[w] for w in words], repr(text)
