@@ -453,12 +453,18 @@ holds a `cd` the segment parse does not follow, or when `find` or `fd` searches
 subdirectories. A directory is also unknown when a pipeline stage that holds the name
 pipes, with `|` or `|&`, into a later `xargs`, `parallel` or `while read` stage, as in
 `git ls-files | grep -i Foo.SECRET | xargs cat`, which opens a match from any
-subdirectory. A command substitution that feeds a reader is not covered (#1579). It is unknown, too, when the name
+subdirectory. The body of a `$( )` or backtick substitution is read the same way, and
+there a stage that holds the name and reads a pipe also leaves the directory unknown,
+because the substitution hands its matches to the command around it as operands:
+`cat $(git ls-files | grep -i Foo.SECRET)` asks, while `echo $(cat Kind.SECRET)` opens
+the name itself in a directory the check lists (#1579). It is unknown, too, when the name
 runs under an executor whose own words expand, such as `chroot "$root" cat Kind.SECRET` or
 `systemd-run --working-directory "$d" …`. A variable among the read command's own
 operands, as in `grep -n Kind.SECRET "$f"`, does not count. A `cd` or `find` inside
-quoted data, such as a commit message, changes no
-directory, so a command `runs_none_of_its_words` proves inert does not ask for it. The
+quoted data, such as a commit message, changes no directory, so a segment that
+`segment_runs_no_word` proves inert does not ask for it. A `$var` or `${var}` inside
+double quotes is read as one word of that data, so `git commit -m "$r find Kind.SECRET"`
+does not ask either (#1580). The
 disk check runs before the other rules' asks are returned, so an ask about one segment
 does not hide a secret file another segment opens. The runlog and redproof wrapper check
 passes the session cwd through too (dotfiles #1559).

@@ -213,6 +213,7 @@ RUN_PAYLOADS = [
     "echo '{}' | bash",
 ]
 PROSE = ["fix", "the", "for", "when", "&&", ";", "|", "-C", "~other", "x", "/tmp", "-"]
+PROSE += ["$r", "${r}"]
 
 
 def test_a_cd_only_a_runner_can_reach_leaves_the_directory_unknown():
@@ -255,6 +256,20 @@ def test_a_name_filter_piped_into_xargs_leaves_the_directory_unknown():
         pipe = rng.choice(("|", "|&"))
         feed = rng.choice(FEEDS)
         command = f"{rng.choice(LISTERS)} | {name_filter}{rng.choice(MIDDLES)} {pipe} {feed}"
+        assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+SUBSTITUTIONS = ["$({})", "`{}`", "$(echo $({}))"]
+OPERAND_READERS = ["cat {}", "head -n 3 {}", "python3 x.py {}", "cp {} /tmp/x"]
+
+
+def test_a_name_filter_in_a_substitution_leaves_the_directory_unknown():
+    rng = random.Random(1579)
+    for _ in range(300):
+        name_filter = rng.choice(NAME_FILTERS).format(_exempt_name(rng))
+        listing = f"{rng.choice(LISTERS)} | {name_filter}{rng.choice(MIDDLES)}"
+        operand = rng.choice(SUBSTITUTIONS).format(listing)
+        command = rng.choice(OPERAND_READERS).format(operand)
         assert d.secret_name_scope(command, "/w", HOME).unresolved, command
 
 

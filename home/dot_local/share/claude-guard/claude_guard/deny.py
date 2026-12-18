@@ -4406,9 +4406,10 @@ def _literal_variants(command: str) -> list[str]:
     return [_substitute(command, binding) for binding in combos]
 
 
-def _substitute(command: str, binding: dict[str, tuple[int, str]]) -> str:
+def _substitute(command: str, binding: dict[str, tuple[int, str]], *, bare: bool = True) -> str:
     """`command` with each reference to a bound name after its binding point replaced, by
-    the quote rules `_literal_variants` states."""
+    the quote rules `_literal_variants` states. With `bare` False, only a reference inside
+    double quotes is replaced."""
     out: list[str] = []
     quote = ""
     i = 0
@@ -4420,7 +4421,8 @@ def _substitute(command: str, binding: dict[str, tuple[int, str]]) -> str:
             continue
         if c in "\"'" and quote in ("", c):
             quote = "" if quote else c
-        m = _VAR_REF.match(command, i) if c == "$" and quote != "'" else None
+        replaced = quote == '"' or (bare and quote == "")
+        m = _VAR_REF.match(command, i) if c == "$" and replaced else None
         name = m and (m.group(1) or m.group(2))
         if m and name in binding and i >= binding[name][0]:
             value = binding[name][1]
@@ -5131,10 +5133,11 @@ class SecretNameScope(NamedTuple):
             cwd, a `cd` or directory option to `-`, `~user`, a variable or a glob, a
             `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
             or a heredoc body, a `find` or `fd` that searches subdirectories, a name
-            piped into `xargs`, `parallel` or `while read` (`_pipes_name_to_feed`), or a
-            name run under an executor whose own words expand (`_runs_under_expansion`). Only
-            `_runnable_text` is read for the first four, so a commit message changes no
-            directory.
+            piped into `xargs`, `parallel` or `while read`, or filtering a pipe inside a
+            command substitution (`_pipes_name_to_feed`), or a name run under an executor
+            whose own words expand (`_runs_under_expansion`). Only `_runnable_text` is read
+            for the first four, so a commit message changes no directory, even one that
+            holds a `"$var"`.
     """
 
     names: list[str]
@@ -5168,24 +5171,38 @@ def _runs_any(argv: list[str], programs: frozenset[str]) -> bool:
     )
 
 
-def _pipes_name_to_feed(command: str, names: list[str]) -> bool:
+def _pipes_name_to_feed(command: str, names: list[str], substitution: bool = False) -> bool:
     """Whether a pipeline stage that holds one of `names` pipes into a later `xargs`,
     `parallel` or `while read` stage. `git ls-files | grep -i Foo.SECRET | xargs cat` opens
     whatever the filter matches, in any subdirectory and in any case, while `git ls-files |
     xargs grep Kind.SECRET` only searches for the name. A command the parser refuses counts
-    when it names one of those programs anywhere."""
+    when it names one of those programs anywhere.
+
+    The body of each `$( )` and backtick substitution is read the same way. There a stage
+    that holds a name and reads a pipe counts too, since the substitution hands what it
+    prints to the command around it as operands: `cat $(git ls-files | grep -i Foo.SECRET)`
+    opens each match, while `echo $(cat Kind.SECRET)` opens the name itself, in a directory
+    the check lists."""
     p = parse(command)
     if not p.ok:
         return any(posixpath.basename(w) in _NAME_FEEDS for w in normalize(command).split())
-    fed = False
+    fed = piped = False
     for seg in p.segments:
         words = _words(seg.text)
         if not words:  # the empty segment the parser cuts after the `|` of `|&`
             continue
         if fed and _runs_any(_argv(_command_words(words)), _NAME_FEEDS):
             return True
-        fed = seg.sep == "|" and (fed or _mentions(seg.text, names))
-    return False
+        holds = _mentions(seg.text, names)
+        if substitution and piped and holds:
+            return True
+        fed = seg.sep == "|" and (fed or holds)
+        piped = seg.sep == "|"
+    return any(
+        _pipes_name_to_feed(command[s.body : s.end - 1], names, substitution=True)
+        for s in substitution_spans(command) or ()
+        if s.kind in ("paren", "backtick")
+    )
 
 
 def _wrapper_expands(argv: list[str]) -> bool:
@@ -5213,14 +5230,23 @@ def _runs_under_expansion(command: str, names: list[str]) -> bool:
     return False
 
 
+def _runs_no_literal_word(seg: Segment) -> bool:
+    """Whether `segment_runs_no_word` proves `seg` inert once each `$NAME` or `${NAME}`
+    inside double quotes is read as a literal: the expansion is one word of data to such
+    a command, as in `git commit -m "$r find Kind.SECRET"`."""
+    names = {m.group(1) or m.group(2) for m in _VAR_REF.finditer(seg.text)}
+    masked = _substitute(seg.text, dict.fromkeys(names, (0, "x")), bare=False)
+    return segment_runs_no_word(replace(seg, text=masked))
+
+
 def _runnable_text(command: str) -> str:
     """The normalised text of `command` a shell may run: each segment except one
-    `segment_runs_no_word` proves inert and that pipes into nothing, and every heredoc body.
-    The whole command when the parse refuses it or it holds a substitution."""
+    `_runs_no_literal_word` proves inert and that pipes into nothing, and every heredoc
+    body. The whole command when the parse refuses it or it holds a substitution."""
     p = parse(command)
     if not p.ok or p.substitutions:
         return normalize(command)
-    kept = [s.text for s in p.segments if s.sep == "|" or not segment_runs_no_word(s)]
+    kept = [s.text for s in p.segments if s.sep == "|" or not _runs_no_literal_word(s)]
     return normalize("\n".join([*kept, *(b for s in p.segments for b in s.heredocs)]))
 
 
