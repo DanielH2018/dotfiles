@@ -11,6 +11,8 @@ Safety model (deny by default), as on the server:
   * Stages come from `claude_guard.segment`. Within a stage, shlex(punctuation_chars=True)
     makes every operator its own token, so a redirect or a paren never hides in a word.
     Backgrounding, subshells, heredocs and writes to a real file are refused.
+  * An rg or git grep stage holding a `$` passes only when `deny.expansion_may_run_program`
+    proves the expansion cannot become an option that runs a program.
   * Each stage's program is on `TIER1` (read-only under any argument) or passes a per-verb
     guard: `remote_guards.GUARDS`, the listing forms of `gitread.READ_SUBCOMMANDS`, and the
     handlers below (ssh, docker, systemctl, ip, and the local-only fd, base64, xxd,
@@ -40,7 +42,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from claude_guard.checks.remote_guards import GUARDS, flag_guard
-from claude_guard.deny import Verdict
+from claude_guard.deny import Verdict, expansion_may_run_program
 from claude_guard.gitread import git_read
 from claude_guard.segment import parse
 from claude_guard.tables import SECRET_PATH_RE, TIER1, TRUSTED_SSH_HOSTS
@@ -608,6 +610,8 @@ def _classify(command: str, scope: _Scope) -> str | None:
         argv = _strip_redirects(stage)
         if not argv or any(_OP_TOKEN.match(tok) for tok in argv):
             return None
+        if expansion_may_run_program(seg.text):
+            return None
         reason = _argv_readonly(argv, scope)
         if not reason:
             return None
@@ -656,6 +660,8 @@ def command_reads_only(segment: str, *, unseen_arguments: bool = False) -> bool:
     except ValueError:
         return False
     if unseen_arguments and (not argv or argv[0].rpartition("/")[2] not in TIER1):
+        return False
+    if expansion_may_run_program(segment):
         return False
     return _argv_readonly(argv, _Scope("", None, remote=True)) is not None
 

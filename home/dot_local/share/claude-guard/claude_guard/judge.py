@@ -46,7 +46,7 @@ from claude_guard.checks.worktree_scratch import (
     worktree_rm_safe,
     worktree_stash_drop_safe,
 )
-from claude_guard.deny import python_reads_heredoc
+from claude_guard.deny import expansion_may_run_program, python_reads_heredoc
 from claude_guard.gitread import git_read
 from claude_guard.rules import Rules
 from claude_guard.segment import parse
@@ -1224,7 +1224,7 @@ def judge_segment(
     # and admits only its read-only subcommands.
     if word == "git":
         try:
-            if git_readonly(shlex.split(part)):
+            if git_readonly(shlex.split(part)) and not expansion_may_run_program(part):
                 return True, "git-readonly-check"
         except ValueError:
             pass

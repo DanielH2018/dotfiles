@@ -1514,6 +1514,49 @@ def test_a_git_read_the_allow_list_cannot_express_passes_the_read_only_guard(mai
 
 @pytest.mark.parametrize(
     "command",
+    ['o=--pre=sh; rg "$o" pattern .', 'rg "$o" pattern .', 'git grep "$o" pattern'],
+)
+def test_an_expansion_where_a_program_option_could_stand_is_not_allowed(main, command):
+    assert not allowed(command, main)
+
+
+def test_an_expansion_after_the_end_of_options_is_allowed(main):
+    assert allowed('rg -- "$o" pattern', main)
+
+
+EXPANSIONS = ['"$o"', "$o", '"${o}"', "${o}", '"$1"', '"$@"', '"${o:---pre=sh}"', "$'--pre=sh'"]
+OPTION_SLOTS = [
+    "rg {} pattern .",
+    "rg -n {} pattern",
+    "rg pattern . {}",
+    "rg --{} pattern",
+    "rg -e -- {} pattern",
+    "timeout 5 rg {} pattern",
+    "git grep {} pattern",
+    "git grep -n{} pattern",
+    "git grep --{} pattern",
+    "git grep pattern {}",
+    "nice git grep {} pattern",
+]
+
+
+def test_every_expansion_spelling_in_an_option_slot_is_not_allowed(main):
+    for slot in OPTION_SLOTS:
+        for expansion in EXPANSIONS:
+            command = slot.format(expansion)
+            assert not allowed(command, main), command
+
+
+@pytest.mark.parametrize(
+    "command",
+    ['rg -i -- "$o" pattern', 'rg -e "$o" .', "rg '$o' .", "rg 'end$' .", 'rg "end$" .'],
+)
+def test_an_expansion_rg_reads_as_an_operand_and_a_literal_dollar_are_allowed(main, command):
+    assert allowed(command, main)
+
+
+@pytest.mark.parametrize(
+    "command",
     [
         "git merge-base HEAD origin/main",
         "git check-ignore -v foo",

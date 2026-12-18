@@ -495,6 +495,19 @@ def test_gap_is_clean_and_is_flagged(clean, flagged, home):
     assert ro(flagged, home) is None, flagged
 
 
+@pytest.mark.parametrize(
+    ("clean", "flagged"),
+    [
+        ('rg -- "$o" pattern', 'rg "$o" pattern .'),
+        ('rg -e "$o" .', "rg $o pattern ."),
+        ("git grep -n foo", 'git grep "$o" pattern'),
+    ],
+)
+def test_an_expansion_where_a_program_option_could_stand_is_flagged(clean, flagged, home):
+    assert ro(clean, home), clean
+    assert ro(flagged, home) is None, flagged
+
+
 def test_git_grep_pager_cannot_hide_behind_a_dir_option(home):
     assert ro(f"git -C {home}/server grep -Ocat foo", home) is None
 

@@ -5141,7 +5141,8 @@ class SecretNameScope(NamedTuple):
             `cd` word the segment parse does not reach, such as one inside `bash -c '…'`
             or a heredoc body, a `find` or `fd` that searches subdirectories, a name
             piped into `xargs`, `parallel` or `while read`, or filtering a pipe inside a
-            command substitution whose output a command may open (`_pipes_name_to_feed`),
+            command substitution whose output a command may open or a process
+            substitution one of those reads on stdin (`_pipes_name_to_feed`),
             or a name run under an executor
             whose own words expand (`_runs_under_expansion`). Only `_runnable_text` is read
             for the first four, so a commit message changes no directory, even one that
@@ -5186,11 +5187,12 @@ def _pipes_name_to_feed(command: str, names: list[str], output_opened: bool = Fa
     xargs grep Kind.SECRET` only searches for the name. A command the parser refuses counts
     when it names one of those programs anywhere.
 
-    The body of each `$( )` and backtick substitution is read the same way. When the
-    command around it may open what it prints (`_opens_substitutions`), a stage that holds
-    a name and reads a pipe counts too: `cat $(git ls-files | grep -i Foo.SECRET)` opens
-    each match. `echo $(git log | grep Kind.SECRET)` opens none, and `cat $(cat Kind.SECRET)`
-    opens the name itself, in a directory the check lists."""
+    The body of each `$( )`, backtick and process substitution is read the same way. When
+    the command around it may open what it prints (`_opens_substitutions`), a stage that
+    holds a name and reads a pipe counts too: `cat $(git ls-files | grep -i Foo.SECRET)` and
+    `xargs cat < <(git ls-files | grep -i Foo.SECRET)` open each match. `echo $(git log |
+    grep Kind.SECRET)` and `cat <(git ls-files | grep -i Foo.SECRET)` open none, and `cat
+    $(cat Kind.SECRET)` opens the name itself, in a directory the check lists."""
     p = parse(command)
     if not p.ok:
         return any(posixpath.basename(w) in _NAME_FEEDS for w in normalize(command).split())
@@ -5206,7 +5208,7 @@ def _pipes_name_to_feed(command: str, names: list[str], output_opened: bool = Fa
             return True
         fed = seg.sep == "|" and (fed or holds)
         piped = seg.sep == "|"
-    spans = [s for s in substitution_spans(command) or () if s.kind in ("paren", "backtick")]
+    spans = [s for s in substitution_spans(command) or () if s.kind in _READ_SPANS]
     opened = _opens_substitutions(command, spans, output_opened)
     return any(
         _pipes_name_to_feed(command[s.body : s.end - 1], names, o)
@@ -5214,6 +5216,7 @@ def _pipes_name_to_feed(command: str, names: list[str], output_opened: bool = Fa
     )
 
 
+_READ_SPANS = frozenset({"paren", "backtick", "procsub"})
 _SPAN_MARK = "claudeguardspan{}x"
 _OPERAND_ECHOES = frozenset({"echo", "printf"})
 # `git commit -am MSG`, `--message MSG`, and the same glued to their value.
@@ -5224,30 +5227,65 @@ _MESSAGE_GLUED = re.compile(r"-[A-Za-z]*m.|--message=")
 def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -> list[bool]:
     """For each of `spans`, whether the command around it may open what it prints.
 
-    `echo` and `printf` pass it on, so they open it only when `output_opened` says what
-    `command` prints is opened or `_keeps_output` says the output goes somewhere a later
-    command reads. The message of `git commit -m` opens nothing. Any other command may, and
-    so may an assignment, whose value a later `cat "$f"` reads."""
+    A process substitution hands its output to the command as file content, not operands,
+    so it is opened only on the stdin of `xargs`, `parallel` or `read` (`_feeds_stdin`).
+    `echo` and `printf` pass a command substitution on, so they open it only when
+    `output_opened` says what `command` prints is opened or `_keeps_output` says the output
+    goes somewhere a later command reads. The message of `git commit -m` opens nothing. Any
+    other command may, and so may an assignment, whose value a later `cat "$f"` reads."""
     out: list[str] = []
     last = 0
     for i, span in enumerate(spans):
         out += (command[last : span.start], _SPAN_MARK.format(i))
         last = span.end
     out.append(command[last:])
-    opened = [True] * len(spans)
-    for seg in parse("".join(out)).segments:
-        argv = _argv(_command_words(_words(seg.text) or []))
-        for i in range(len(spans)):
+    opened = [span.kind != "procsub" for span in spans]
+    segments = parse("".join(out)).segments
+    pieces = [_words(seg.text) or [] for seg in segments]
+    for k, seg in enumerate(segments):
+        argv = _argv(_command_words(pieces[k]))
+        for i, span in enumerate(spans):
             mark = _SPAN_MARK.format(i)
             if mark not in seg.text or not argv:
                 continue
             at = next((j for j, w in enumerate(argv) if mark in w), None)
-            if posixpath.basename(argv[0]) in _OPERAND_ECHOES:
+            if span.kind == "procsub":
+                opened[i] = _feeds_stdin(pieces, k, mark)
+            elif posixpath.basename(argv[0]) in _OPERAND_ECHOES:
                 opened[i] = output_opened or _keeps_output(seg.sep, argv)
             elif argv[:2] == ["git", "commit"] and at is not None:
                 glued = _MESSAGE_GLUED.match(argv[at])
                 opened[i] = not (glued or (at > 2 and _MESSAGE_OPTION.fullmatch(argv[at - 1])))
     return opened
+
+
+_LOOP_OPENERS = frozenset({"while", "until", "for", "select"})
+_CONDITION_LOOPS = frozenset({"while", "until"})
+_BODY_LEADERS = frozenset({"do", "then", "else", "{", "(", "!"})
+
+
+def _feeds_stdin(pieces: list[list[str]], k: int, mark: str) -> bool:
+    """Whether the word `mark` in the segment words `pieces[k]` is a `<` redirect's source
+    that `xargs`, `parallel` or `read` takes on stdin. A `done` passes the redirect to the
+    loop it closes, so `while read f; do …; done < <(…)` reads it in the loop's condition."""
+    words = pieces[k]
+    at = words.index(mark) if mark in words else 0
+    if at == 0 or words[at - 1] != "<":
+        return False
+    if words[0] != "done":
+        return _runs_any(_argv(_command_words(words[: at - 1] + words[at + 1 :])), _NAME_FEEDS)
+    depth = 0
+    for earlier in reversed(pieces[:k]):
+        head = next((w for w in earlier if w not in _BODY_LEADERS), "")
+        if head == "done":
+            depth += 1
+        elif head in _LOOP_OPENERS and depth:
+            depth -= 1
+        elif head in _LOOP_OPENERS:
+            return head in _CONDITION_LOOPS and _runs_any(
+                _argv(_command_words(earlier)), _NAME_FEEDS
+            )
+    return False
 
 
 _FILE_REDIRECTS = frozenset({">", ">>", ">|", "&>", "&>>"})
@@ -5311,6 +5349,27 @@ def _runs_no_literal_word(seg: Segment) -> bool:
         )
         for value in _OPTION_LIKE_VALUES
     )
+
+
+def expansion_may_run_program(text: str) -> bool:
+    """Whether the one segment `text` runs rg or git grep with a `$` word that may become an
+    option that runs a program, such as rg's `--pre=sh` or git grep's `-Osh`.
+
+    A guard that reads the words as typed sees `"$o"` as a pattern. So a segment holding a
+    `$` must pass `_runs_no_literal_word`, whose rg and git grep rows tell an option from an
+    operand: `rg -- "$o" x` and `rg -e "$o" x` pass, while `rg "$o" x`, `git grep -n"$o"`,
+    an unquoted `$o` and an expansion other than `$NAME` or `${NAME}` do not."""
+    try:
+        argv = shlex.split(text)
+    except ValueError:
+        return False
+    if "$" not in text or not argv:
+        return False
+    name = posixpath.basename(argv[0])
+    if name != "rg" and not (name == "git" and "grep" in argv[1:]):
+        return False
+    p = parse(text)
+    return not (p.ok and len(p.segments) == 1 and _runs_no_literal_word(p.segments[0]))
 
 
 def _runnable_text(command: str) -> str:

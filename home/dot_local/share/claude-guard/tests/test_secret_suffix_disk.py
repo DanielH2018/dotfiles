@@ -288,6 +288,33 @@ def test_a_name_filter_in_a_substitution_nothing_opens_leaves_the_directory_know
         assert not d.secret_name_scope(command, "/w", HOME).unresolved, command
 
 
+STDIN_FEEDS = [
+    "xargs cat < {}",
+    "parallel cat < {}",
+    "nice xargs -0 cat < {}",
+    "< {} xargs cat",
+    'while read f; do cat "$f"; done < {}',
+    'while IFS= read -r f; do head "$f"; done < {}',
+    "while read a; do while read b; do :; done < x; done < {}",
+]
+NO_FEED = ["cat {}", "wc -l < {}", "diff {} f", "xargs cat {}", "sort < {}"]
+NO_FEED += ['for f in a; do cat "$f"; done < {}']
+
+
+def test_a_name_filter_in_a_process_substitution_a_feed_reads_leaves_the_directory_unknown():
+    rng = random.Random(1604)
+    for _ in range(300):
+        command = rng.choice(STDIN_FEEDS).format(f"<({_filtered_listing(rng)})")
+        assert d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
+def test_a_name_filter_in_a_process_substitution_no_feed_reads_leaves_the_directory_known():
+    rng = random.Random(1604)
+    for _ in range(300):
+        command = rng.choice(NO_FEED).format(f"<({_filtered_listing(rng)})")
+        assert not d.secret_name_scope(command, "/w", HOME).unresolved, command
+
+
 @pytest.mark.parametrize(
     "command",
     [
