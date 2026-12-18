@@ -91,13 +91,14 @@ read by the verb tables. The settings therefore carry no allow rule for `ls`, `g
 `tests/test_readonly.py` fails when one is added. A guarded verb is granted only the forms
 its guard proves, so `find -fls out` and `sort -o out` reach the prompt. A guard reads
 options as typed, so an expansion could become one it refuses: `fd "$o"` with `o=-x`, or
-`git diff "$o"` with `o=--output=FILE`. `readonly.option_from_expansion` therefore holds
-a guarded verb's segment with a `$` word to the prompt. rg and git grep are held to
-`deny.runs_no_literal_word` instead, which tells an option from an operand, so
-`rg -- "$o" x` and `rg -e "$o" x` are granted. git's own global options keep their
-values, so `git -C "$d" status` is granted too (#1606). The PreToolUse read-only
-classifier and the judge's two git arms make the same check. `xargs` adds arguments from
-stdin that no guard reads, so behind it only a `TIER1` verb is granted this way.
+`git diff "$o"` with `o=--output=FILE`. `readonly.option_from_expansion` therefore
+holds a segment with an expansion to the prompt when a guard or handler grants its
+verb. rg and git grep are held to `deny.runs_no_literal_word` instead, which tells an
+option from an operand, so `rg -- "$o" x` and `rg -e "$o" x` are granted. git's own
+global options keep their values, so `git -C "$d" status` is granted too (#1606). The
+PreToolUse read-only classifier and the judge's two git arms make the same check.
+`xargs` adds arguments from stdin that no guard reads, so behind it only a `TIER1` verb
+is granted this way.
 
 `hook.decide` is the judge's entry point for the PermissionRequest hook, the prompt
 tool, `explain` and `replay --judge`, so the two diagnostics print the verdict a session

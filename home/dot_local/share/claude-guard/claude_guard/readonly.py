@@ -564,15 +564,18 @@ _GIT_LOCAL_READS = frozenset(
 )
 
 
-# The verbs a guard grants by reading their options as typed. A TIER1 verb is a read under
-# any argument, so an expansion among its words changes nothing.
-_OPTION_GUARDED = frozenset(GUARDS) | frozenset(_LOCAL_FLAG_GUARDS)
+# The verbs a guard or handler grants by reading their words as typed. A TIER1 verb is a
+# read under any argument, so an expansion among its words changes nothing.
+_OPTION_GUARDED = frozenset(GUARDS) | frozenset(_HANDLERS)
 
 
 def _expands(text: str) -> bool:
-    """Whether `text` holds a `$` the shell expands: one outside single quotes and not
-    escaped, other than a `$` that ends a word or a double-quoted string."""
+    """Whether `text` holds an expansion the shell makes before the command reads its words:
+    a `$` outside single quotes, other than one that ends a word or a double-quoted string,
+    or an unquoted brace list or sequence such as `{a,b}` or `{1..3}`."""
     quote = ""
+    braces = 0
+    listed = False
     i = 0
     while i < len(text):
         c, nxt = text[i], text[i + 1 : i + 2]
@@ -583,19 +586,32 @@ def _expands(text: str) -> bool:
             quote = "" if quote else c
         elif c == "$" and quote != "'" and nxt not in ("", " ", "\t", "\n", quote or " "):
             return True
+        elif quote:
+            pass
+        elif c in " \t\n":
+            braces, listed = 0, False
+        elif c == "{":
+            braces += 1
+        elif braces and (c == "," or (c == "." and nxt == ".")):
+            listed = True
+        elif c == "}" and braces:
+            if listed:
+                return True
+            braces -= 1
         i += 1
     return False
 
 
 def option_from_expansion(segment: str) -> bool:
-    """Whether a `$` word in the one segment `segment` may expand to an option that its guard
-    reads only as typed, such as rg's `--pre=sh`, fd's `-x`, find's `-exec`, sort's `-o` or
-    git's `--output=FILE`. A segment `shlex` cannot split counts, since no guard reads it.
+    """Whether an expansion (`_expands`) in the one segment `segment` may become a word its
+    guard or handler reads only as typed, such as rg's `--pre=sh`, fd's `-x`, find's
+    `-exec`, sort's `-o`, git's `--output=FILE` or systemctl's `stop`. A segment `shlex`
+    cannot split counts, since no guard reads it.
 
     rg and git grep are held to `deny.runs_no_literal_word`, whose rows tell an option from
     an operand, so `rg -- "$o" x` and `rg -e "$o" x` pass. For other git subcommands an
     expansion counts anywhere but in a global option's value, as in `git -C "$d" status`.
-    For every other guarded verb it counts anywhere."""
+    For every other guarded or handled verb it counts anywhere."""
     try:
         argv = shlex.split(segment)
     except ValueError:
@@ -608,7 +624,7 @@ def option_from_expansion(segment: str) -> bool:
         return not (p.ok and len(p.segments) == 1 and runs_no_literal_word(p.segments[0]))
     if name == "git":
         inv = invocation(argv)
-        return inv is None or any("$" in w for w in (inv.sub, *inv.args))
+        return inv is None or any("$" in w or "{" in w for w in (inv.sub, *inv.args))
     return name in _OPTION_GUARDED
 
 

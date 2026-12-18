@@ -5274,20 +5274,24 @@ def _opens_substitutions(command: str, spans: list[Span], output_opened: bool) -
 
 
 _LIST_FEEDS = frozenset({"xargs", "parallel"})
-_ARG_FILE_OPTIONS = frozenset({"-a", "--arg-file", "::::"})
+# `-a FILE` alone or last in a short-option cluster (`-0a`), `--arg-file`, and parallel's
+# `::::` and `::::+`.
+_ARG_FILE_OPTION = re.compile(r"-[0-9A-Za-z]*a|--arg-file|::::\+?")
+_ARG_FILE_GLUED = r"(?:-[0-9A-Za-z]*a|--arg-file=){}"
 
 
 def _feeds_names(pieces: list[list[str]], k: int, mark: str) -> bool:
     """Whether the process substitution `mark` in the segment words `pieces[k]` hands its
-    lines to `xargs`, `parallel` or `read`: as the argument file of `xargs -a`,
-    `--arg-file` or `parallel ::::`, or on stdin through a `<` redirect. A redirect on a
+    lines to `xargs`, `parallel` or `read`: as the argument file of `xargs -a` (alone or in
+    a cluster such as `-0a`), `--arg-file` or `parallel ::::`, or on stdin through a `<`
+    redirect. A redirect on a
     closing word such as `done`, `fi` or `}` feeds every command of the compound it closes,
     so `while read f; do …; done < <(…)` and `{ xargs cat; } < <(…)` both read it."""
     words = pieces[k]
     at = next((j for j, w in enumerate(words) if mark in w), 0)
     word, before = words[at] if words else "", words[at - 1] if at else ""
-    glued = word in (f"-a{mark}", f"--arg-file={mark}")
-    if glued or (word == mark and before in _ARG_FILE_OPTIONS):
+    glued = re.fullmatch(_ARG_FILE_GLUED.format(re.escape(mark)), word)
+    if glued or (word == mark and _ARG_FILE_OPTION.fullmatch(before)):
         return _runs_any(_argv(_command_words(words)), _LIST_FEEDS)
     if word != mark or before != "<":
         return False

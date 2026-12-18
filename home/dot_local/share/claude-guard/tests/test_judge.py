@@ -1521,6 +1521,7 @@ def test_an_expansion_where_a_program_option_could_stand_is_not_allowed(main, co
 
 
 EXPANSIONS = ['"$o"', "$o", '"${o}"', "${o}", '"$1"', '"$@"', '"${o:---pre=sh}"', "$'--pre=sh'"]
+EXPANSIONS += ["{-O,x}", "{--pre=sh,}", "x{1..2}"]
 OPTION_SLOTS = [
     "rg {} pattern .",
     "rg -n {} pattern",
@@ -1553,6 +1554,10 @@ GUARDED_OPTION_SLOTS = [
     "git diff --stat {}",
     "git -C /x diff {}",
     "git ls-remote {}",
+    "systemctl {} nginx",
+    "ip link {} eth0 down",
+    "xxd {}",
+    "docker exec c sort {} out x",
 ]
 
 

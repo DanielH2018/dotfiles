@@ -505,6 +505,11 @@ def test_gap_is_clean_and_is_flagged(clean, flagged, home):
         ("find . -name x", 'find . "$o" sh {} +'),
         ("sort -u f", 'sort "$o" out x'),
         ("git diff --stat", 'git diff "$o"'),
+        ("rg -n foo .", "rg {--pre=sh,} pattern ."),
+        ("fd -t f x", "fd {-x,sh} pattern"),
+        ("systemctl status nginx", 'systemctl "$o" nginx'),
+        ("xxd in", "xxd $o"),
+        ("ssh daniel-server cat f", 'ssh daniel-server cat "$f"'),
     ],
 )
 def test_an_expansion_where_a_program_option_could_stand_is_flagged(clean, flagged, home):

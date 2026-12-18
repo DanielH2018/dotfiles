@@ -303,6 +303,9 @@ PROCSUB_FEEDS = [
     "xargs -a {} cat",
     "xargs --arg-file={} cat",
     "parallel cat :::: {}",
+    "parallel cat ::::+ {}",
+    "xargs -0a {} cat",
+    "xargs -ra {} cat",
 ]
 NO_FEED = ["cat {}", "wc -l < {}", "diff {} f", "xargs cat {}", "sort < {}"]
 NO_FEED += ['for f in a; do cat "$f"; done < {}']
