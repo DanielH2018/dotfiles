@@ -72,8 +72,8 @@
 	gpgsign = true
 [tag]
 	gpgsign = true
-# Probe the .pub, the file signingkey names: once a private key moves into an agent, it is
-# no longer on disk, and probing it would drop signingkey and fail every commit.
+{{- /* Probe the .pub, the file signingkey names: once a private key moves into an agent, it
+       is no longer on disk, and probing it would drop signingkey and fail every commit. */}}
 {{- if stat (printf "%s/.ssh/id_ed25519.pub" .chezmoi.homeDir) }}
 [user]
 	signingkey = ~/.ssh/id_ed25519.pub
