@@ -59,14 +59,25 @@
 	format = ssh
 [gpg "ssh"]
 	allowedSignersFile = {{ .chezmoi.homeDir }}/.config/git/allowed_signers
+{{- if eq .chezmoi.os "windows" }}
+# Bitwarden's SSH agent serves keys on the named pipe \\.\pipe\openssh-ssh-agent. Git for
+# Windows' bundled MSYS ssh and ssh-keygen cannot open a named pipe, so they fall back to key
+# files on disk. Windows OpenSSH can, which lets push and commit signing use agent-held keys.
+[core]
+	sshCommand = C:/Windows/System32/OpenSSH/ssh.exe
+[gpg "ssh"]
+	program = C:/Windows/System32/OpenSSH/ssh-keygen.exe
+{{- end }}
 [commit]
 	gpgsign = true
 [tag]
 	gpgsign = true
-{{- if stat (printf "%s/.ssh/id_ed25519" .chezmoi.homeDir) }}
+# Probe the .pub, the file signingkey names: once a private key moves into an agent, it is
+# no longer on disk, and probing it would drop signingkey and fail every commit.
+{{- if stat (printf "%s/.ssh/id_ed25519.pub" .chezmoi.homeDir) }}
 [user]
 	signingkey = ~/.ssh/id_ed25519.pub
-{{- else if stat (printf "%s/.ssh/github-signing" .chezmoi.homeDir) }}
+{{- else if stat (printf "%s/.ssh/github-signing.pub" .chezmoi.homeDir) }}
 [user]
 	signingkey = ~/.ssh/github-signing.pub
 {{- end }}

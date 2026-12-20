@@ -33,7 +33,7 @@ function render(home) {
   // --source pins the render to THIS checkout's .chezmoitemplates (is-wsl, is-desktop-linux),
   // which the WSL branch now pulls in via includeTemplate; without it chezmoi resolves shared
   // templates from ~/.local/share/chezmoi and a branch would be tested against main's copies.
-  return renderFile(TMPL, { source: srcPath(), env: { ...process.env, HOME: home } });
+  return renderFile(TMPL, { source: srcPath(), env: { ...process.env, HOME: home, USERPROFILE: home } });
 }
 
 // The key-detection probe and the credential helpers both live inside the template's
@@ -54,7 +54,7 @@ test('signing policy is emitted even when no signing key is present', { skip }, 
 
 test('picks up ~/.ssh/id_ed25519 when it exists', { skip }, (t) => {
   if (process.platform !== 'linux') return t.skip('renders the darwin branch off Linux');
-  const out = render(fakeHome(['id_ed25519']));
+  const out = render(fakeHome(['id_ed25519.pub']));
   assert.match(out, /signingkey = ~\/\.ssh\/id_ed25519\.pub/);
   assert.match(out, /^\s*gpgsign = true$/m);
 });
@@ -62,14 +62,14 @@ test('picks up ~/.ssh/id_ed25519 when it exists', { skip }, (t) => {
 test('falls back to the Windows signing key name', { skip }, (t) => {
   if (process.platform !== 'linux') return t.skip('renders the darwin branch off Linux');
   // Windows has no id_ed25519 — it signs with github-signing, which the old single
-  // probe missed entirely.
-  const out = render(fakeHome(['github-signing']));
+  // probe missed entirely. Only the .pub is on disk: the private key lives in Bitwarden's agent.
+  const out = render(fakeHome(['github-signing.pub']));
   assert.match(out, /signingkey = ~\/\.ssh\/github-signing\.pub/);
 });
 
 test('prefers id_ed25519 when both keys exist', { skip }, (t) => {
   if (process.platform !== 'linux') return t.skip('renders the darwin branch off Linux');
-  const out = render(fakeHome(['id_ed25519', 'github-signing']));
+  const out = render(fakeHome(['id_ed25519.pub', 'github-signing.pub']));
   assert.match(out, /signingkey = ~\/\.ssh\/id_ed25519\.pub/);
   assert.doesNotMatch(out, /signingkey = ~\/\.ssh\/github-signing/, 'only one key is claimed');
 });
@@ -82,18 +82,19 @@ test('never configures the cleartext credential store', { skip }, () => {
   assert.doesNotMatch(render(fakeHome([])), /^\s*helper\s*=\s*store\s*$/m, 'nor does a render');
 });
 
-test('never reaches for the Windows credential manager .exe', { skip }, () => {
+test('no credential helper names a Windows .exe', { skip }, () => {
   // The WSL branch used to point every non-GitHub host at git-credential-manager.exe, and fell
   // back to it for github.com too when gh was missing. Launching a .exe from WSL takes the
   // VM-mode interop path, which leaks a spinning CPU thread per call (microsoft/WSL#41173) —
   // and a credential helper runs on every HTTPS fetch and push. Comments may still name it.
   // `#` lines survive into the rendered gitconfig (they are git comments, not template
   // comments), so both sides are filtered the same way.
-  const configLines = (text) => text.split('\n').filter((l) => !l.trimStart().startsWith('#'));
-  assert.deepStrictEqual(configLines(fs.readFileSync(TMPL, 'utf8')).filter((l) => /\.exe\b/.test(l)), [],
-    'no branch of the template names a .exe helper');
+  // Scoped to helper lines: the Windows branch names OpenSSH's ssh.exe for transport on purpose.
+  const exeHelpers = (text) => text.split('\n')
+    .filter((l) => !l.trimStart().startsWith('#') && /^\s*helper\s*=.*\.exe\b/.test(l));
+  assert.deepStrictEqual(exeHelpers(fs.readFileSync(TMPL, 'utf8')), [], 'no branch of the template names a .exe helper');
   // A render on this machine covers whichever branch it actually takes.
-  assert.deepStrictEqual(configLines(render(fakeHome([]))).filter((l) => /\.exe\b/.test(l)), [], 'nor does a render');
+  assert.deepStrictEqual(exeHelpers(render(fakeHome([]))), [], 'nor does a render');
 });
 
 test('non-GitHub hosts still get a credential helper', { skip }, (t) => {
@@ -168,12 +169,13 @@ test('rerere never stages a replayed resolution', { skip }, () => {
 });
 
 // A rebase or a conflict has to read the same on every machine, so an OS condition may only
-// hold what genuinely differs per OS: signing, credential helpers and line endings. Only
+// hold what genuinely differs per OS: signing, SSH transport, credential helpers and line
+// endings. Only
 // Linux renders this template here, so the template text is the one oracle for darwin.
 const PER_OS_KEYS = new Set([
   'user.signingkey', 'gpg.format', 'gpg "ssh".program', 'gpg "ssh".allowedSignersFile',
   'commit.gpgsign', 'tag.gpgsign', 'credential.helper', 'credential "https://github.com".helper',
-  'core.autocrlf',
+  'core.autocrlf', 'core.sshCommand',
 ]);
 function keysUnderAnOsCondition(text) {
   const isOs = (cond) => /\.chezmoi\.os|is-wsl/.test(cond);
@@ -198,9 +200,9 @@ function keysUnderAnOsCondition(text) {
   return found;
 }
 
-test('only signing, credential and line-ending settings differ by OS', () => {
+test('only signing, SSH transport, credential and line-ending settings differ by OS', () => {
   const found = keysUnderAnOsCondition(fs.readFileSync(TMPL, 'utf8'));
-  for (const k of ['user.signingkey', 'gpg "ssh".program', 'credential.helper', 'core.autocrlf']) {
+  for (const k of ['user.signingkey', 'gpg "ssh".program', 'credential.helper', 'core.autocrlf', 'core.sshCommand']) {
     assert.ok(found.includes(k), `the census still sees ${k}`);
   }
   assert.deepStrictEqual(found.filter((k) => !PER_OS_KEYS.has(k)), []);
@@ -227,4 +229,20 @@ test('Linux gets the same conflict and moved-line styles as macOS', { skip }, (t
   const out = render(fakeHome([]));
   assert.match(out, /^\s*conflictstyle = zdiff3$/m);
   assert.match(out, /^\s*colorMoved = zebra$/m);
+});
+
+// Bitwarden's agent is reachable only over a Windows named pipe, which Git for Windows' MSYS
+// ssh and ssh-keygen cannot open.
+test('Windows routes push and signing through Windows OpenSSH', { skip }, (t) => {
+  if (process.platform !== 'win32') return t.skip('the Windows branch renders only on Windows');
+  const out = render(fakeHome(['github-signing.pub']));
+  assert.match(out, /^\s*sshCommand = C:\/Windows\/System32\/OpenSSH\/ssh\.exe$/m);
+  assert.match(out, /^\s*program = C:\/Windows\/System32\/OpenSSH\/ssh-keygen\.exe$/m);
+});
+
+test('Linux keeps its own ssh for push and signing', { skip }, (t) => {
+  if (process.platform !== 'linux') return t.skip('renders the darwin branch off Linux');
+  const out = render(fakeHome(['id_ed25519.pub']));
+  assert.doesNotMatch(out, /sshCommand/);
+  assert.doesNotMatch(out, /OpenSSH/);
 });
