@@ -123,6 +123,14 @@ test('fallbackModel is an array, not a string', { skip }, () => {
     + `disables statusLine, hooks, permissions and plugins too. Got: ${JSON.stringify(v)}`);
 });
 
+// A version entry switches off its family's entry, so `opus` would stay on that version after
+// a newer Opus ships. Claude Code reports nothing when that happens.
+test('availableModels names families, not versions', { skip }, () => {
+  const { availableModels } = JSON.parse(render());
+  assert.ok(availableModels.length > 0, 'availableModels is empty, which blocks every named model');
+  assert.deepStrictEqual(availableModels.filter((m) => /\d/.test(m)), []);
+});
+
 // outputStyle names a file by its `name:` frontmatter, and every way of getting that wrong
 // fails the same silent way: Claude Code falls back to the Default style and the session just
 // sounds generic. Nothing errors, `chezmoi apply` still succeeds, and the tone rules that moved

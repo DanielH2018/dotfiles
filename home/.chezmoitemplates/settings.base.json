@@ -127,7 +127,7 @@
          lands compaction at about 600k tokens — see the derivation under
          CLAUDE_CODE_AUTO_COMPACT_WINDOW. */}}
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "85",
-    {{/* Without this, auto-compaction does not run at all on claude-opus-5-5. The client
+    {{/* Without this, auto-compaction did not run at all on claude-opus-5. The client
          resolves a compaction window via PY(); when every source misses it returns
          source:"auto", and the auto-compact check bails on exactly that case
          (`if (Gbe() && !s8e(t,r)) return !1`) rather than falling back to a default.
@@ -333,20 +333,12 @@
        render. Both are checked — settings-base-shape.test.js asserts this file still
        renders byte-for-byte as it did before the split, so a formatting slip fails
        rather than ships. Do not close this comment on its own line. */}}"permissions": {{ includeTemplate "settings.permissions.json" . | trim }},
-  {{/* Plain claude-opus-5, NOT the opus[1m] alias. 2.1.220 added claude-opus-5 to the
-       model table with context:{window:1e6,native_1m:true}, so the full 1M resolves
-       natively and CLAUDE_CODE_AUTO_COMPACT_WINDOW above is no longer clamped — the
-       [1m] suffix became redundant. It is also actively harmful here: the account's
-       entitlement rejects that alias (reason denied_by_entitlement, distinct from
-       opus_1m_unavailable), so every session opened with a
-         ⚠ Model "opus[1m]" is restricted by your organization's settings.
-       warning before silently falling back to claude-opus-5 anyway. Naming the model
-       we actually get drops the warning and keeps the 1M window. Do not reintroduce
-       the suffix on a pre-2.1.220 client without re-checking the model table — there
-       claude-opus-5 was absent and fell through to the 200000 default.
-       The default moved to claude-opus-5-5 on 2026-09-24, at the operator's request, and
-       the same no-suffix rule applies to it. */}}
-  "model": "claude-opus-5-5",
+  {{/* The alias, so a session runs the newest Opus its Claude Code build knows. NOT opus[1m]:
+       the account's entitlement rejects that alias (denied_by_entitlement), so every session
+       opened with a "restricted by your organization's settings" warning. Opus has its 1M
+       window without the suffix. To hold a host on one version, set
+       ANTHROPIC_DEFAULT_OPUS_MODEL to its full ID. */}}
+  "model": "opus",
   {{/* Pinned to `medium` on 2026-09-24, at the operator's request. That is also the Opus
        5.5 API default (see the guide note below). The pin applies to every turn, cheap
        ones included.
@@ -387,7 +379,7 @@
        Confirmed by `claude doctor` ("Expected array, but received string") and by a scratch
        CLAUDE_CONFIG_DIR in which a SessionStart hook fired with the array and not with the
        string. Keep every entry present in availableModels. */}}
-  "fallbackModel": ["claude-sonnet-5"],
+  "fallbackModel": ["sonnet"],
   {{/* Selects private_dot_claude/output-styles/daniel-voice.md — the conversational half of
        what used to be CLAUDE.md's "Communication style". The value must equal the style's
        `name` frontmatter, and that file deliberately sets name == its own file name so there
@@ -408,32 +400,17 @@
        the docs, which only describe the picker's project-local write. If a fresh session ever
        comes up on Default, check `/config` before assuming the style file is at fault. */}}
   "outputStyle": "daniel-voice",
-  {{/* availableModels governs the main session AND subagents/skills/judge, so this list
-       is the UNION of every model the setup actually requests: claude-opus-5-5 (main,
-       and first so enforceAvailableModels snaps to it), claude-opus-5 (the previous
-       main, kept for `/model`), "opus" alias (eval judge +
-       migration-reviewer/root-cause/deep-review agents), "sonnet"
-       (implementer/ops-investigator agents) and claude-sonnet-5-5, the model it resolves
-       to since 2.1.284, claude-sonnet-5 (fallbackModel), "haiku" (Claude Code's internal/auxiliary calls, e.g. the eval
-       judge's helper call, and the chore agent), and "fable"/claude-fable-5
-       (Fable 5, opted in for manual `/model fable` selection).
-       Aliases and full IDs are both listed on purpose. enforceAvailableModels snaps the
-       Default to the first entry if it would resolve outside the list — a deterministic
-       guard against a silent model downgrade (cf. the fable->sonnet incident, which is
-       why fable is listed last, never first). opus[1m] is deliberately absent: the
-       entitlement rejects it, so listing it only offers a choice that fails.
-       SOAK on host: watch a full eval run + a
-       subagent invocation before trusting it. */}}
+  {{/* availableModels governs the main session AND subagents, skills and the eval judge.
+       Family names only. An entry that names a version switches off its family's entry, so
+       "claude-opus-5-5" beside "opus" holds `opus` on 5.5 whatever the build knows. A full ID
+       still works on --model, because its family allows it.
+       opus is first because enforceAvailableModels snaps a Default outside the list to the
+       first entry, a guard against a silent model downgrade. */}}
   "availableModels": [
-    "claude-opus-5-5",
-    "claude-opus-5",
     "opus",
     "sonnet",
-    "claude-sonnet-5-5",
-    "claude-sonnet-5",
     "haiku",
-    "fable",
-    "claude-fable-5"
+    "fable"
   ],
   "enforceAvailableModels": true,
   {{/* Auto mode is the default permission mode (defaultMode below), so THIS block — not the
