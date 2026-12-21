@@ -349,11 +349,11 @@ class Session:
 PROTECTED_BRANCHES = ("main", "master", "production", "release")
 
 # DECIDED: every git call here carries a 2s timeout, and a call that fails or times out
-# reads as "nothing to report". They are local ref and index reads, except the three that
-# walk the tree: `diff --name-only`, `ls-files --others`, and `diff --diff-filter=U`
-# during a merge. A check that could not run must let the stop stand: blocking on it
-# forces a turn for nothing the session can fix, and the harness lets the stop through at
-# the hook's 10s timeout anyway.
+# reads as "nothing to report". They are local ref and index reads, except the three
+# that walk the tree: `ls-files --others`, `diff --name-only`, and during a merge
+# `diff --diff-filter=U`. A check that could not run must let the stop stand:
+# blocking on it forces a turn for nothing the session can fix, and the harness lets the
+# stop through at the hook's 10s timeout anyway.
 GIT_TIMEOUT_S = 2
 
 
