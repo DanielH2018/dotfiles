@@ -509,6 +509,25 @@ def test_live_mode_backgrounds_a_cc_wait_call_in_a_wakeable_session(tmp_path, mo
     assert out["hookSpecificOutput"]["updatedInput"]["run_in_background"] is True
 
 
+@pytest.mark.parametrize("mode", ["auto", "plan"])
+@pytest.mark.parametrize("command", ["cc-wait land 1", "node --test"])
+def test_a_call_auto_mode_reviewed_is_never_rewritten(tmp_path, monkeypatch, mode, command):
+    """Claude Code refuses a call whose input a hook changed after the review."""
+    monkeypatch.setattr(hook.waits, "claude_argv", lambda _pid, _ps: ["claude"])
+    monkeypatch.setattr(hook.tq_wrap, "rewrite", lambda *_args: "tq " + command)
+    payload = json.loads(wait_call(command))
+    env = denv(home_with(tmp_path))
+    assert "updatedInput" in pre_tool_use(json.dumps(payload), env)
+    assert pre_tool_use(json.dumps({**payload, "permission_mode": mode}), env) is None
+
+
+def test_live_mode_denies_a_reviewed_wait_that_nothing_can_wake(tmp_path, monkeypatch):
+    monkeypatch.setattr(hook.waits, "claude_argv", lambda _pid, _ps: ["claude", "-p"])
+    payload = {**json.loads(wait_call("cc-wait land 1")), "permission_mode": "auto"}
+    out = json.loads(pre_tool_use(json.dumps(payload), denv(home_with(tmp_path))))
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
 def test_live_mode_denies_a_foreground_sleep(tmp_path):
     out = json.loads(pre_tool_use(wait_call("sleep 30"), denv(home_with(tmp_path))))
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"

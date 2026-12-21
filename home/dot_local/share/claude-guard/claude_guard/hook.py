@@ -196,6 +196,15 @@ def wait_rewrite(event: PreToolUseEvent) -> dict | None:
         return None
 
 
+def wait_cut_short(event: PreToolUseEvent) -> Verdict | None:
+    """claude_guard.waits.cut_short, or None. A failure in it leaves the call as typed, for the
+    reason wait_rewrite() gives."""
+    try:
+        return waits.cut_short(event, os.getpid())
+    except Exception:
+        return None
+
+
 def tq_rewrite(event: PreToolUseEvent, env: Mapping[str, str]) -> dict | None:
     """The tq rewrite for this call (claude_guard.tq_wrap), or None. Never raises, for the
     reason wait_rewrite() gives.
@@ -405,6 +414,7 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
     # A needless dangerouslyDisableSandbox (claude_guard.bypass). Its own failure contract is
     # no decision, so it runs outside the deny rules' fail-closed try above.
     verdict = merge(verdict, bypass_verdict(event, env))
+    verdict = merge(verdict, wait_cut_short(event))
     # The chezmoi apply guard (claude_guard.apply_guard) asks rather than fails open, so it
     # merges like a deny rule, after the checks above so a deny from them is not delayed by
     # a chezmoi status it no longer needs.
@@ -412,9 +422,9 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
         verdict = merge(verdict, apply_guard_verdict(command, env))
     if verdict.kind == "none":
         verdict = readonly(command, cwd, env) or verdict
-    # One updatedInput at most. A cc-wait call is never a test run tq claims, and the wait
-    # rewrite changes how the call runs, so it goes first.
-    updated = wait_rewrite(event) or tq_rewrite(event, env)
+    # One updatedInput at most, and none for a call auto mode reviewed. A cc-wait call is never a
+    # test run tq claims, and the wait rewrite changes how the call runs, so it goes first.
+    updated = None if event.input_is_reviewed else wait_rewrite(event) or tq_rewrite(event, env)
     # A deny drops the nudge, so it must not spend the session's one claim.
     nudge_text = None if verdict.kind == "deny" else nudge_for(event)
     return pre_tool_use_json(verdict, nudge_text, updated)

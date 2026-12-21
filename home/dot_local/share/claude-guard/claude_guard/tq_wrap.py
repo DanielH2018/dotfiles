@@ -16,6 +16,9 @@ The rewrite is deliberately timid, because it sits in front of every Bash call:
   * every unexpected condition is no rewrite. A rewrite that cannot understand its input
     must not change the command (claude_guard.hook calls this under a blind except).
 
+It does not run on a call auto mode reviewed, because Claude Code refuses a reviewed call whose
+input a hook changed.
+
 Escape hatches: `TQ_OFF=1 node --test ...` is left alone (an assignment is not a program
 name, so the rewrite never fires), and TQ_OFF in the hook's own environment disables it.
 """

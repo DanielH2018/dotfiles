@@ -89,6 +89,41 @@ def test_a_backgrounded_call_that_already_has_its_budget_is_left_alone():
     assert waits.rewrite(payload, 300, ps_for(BRIDGE)) is None
 
 
+AUTO = {"permission_mode": "auto"}
+
+
+@pytest.mark.parametrize(
+    "tool_input",
+    [{}, {"timeout": 300_000}, {"timeout": 540_000, "command": "cc-wait --budget 560 land 1"}],
+)
+@pytest.mark.parametrize("claude_args", [FANOUT, None])
+def test_a_reviewed_wait_its_timeout_would_cut_off_is_denied(claude_args, tool_input):
+    payload = call(**{"command": "cc-wait land 1", "top": AUTO, **tool_input})
+    verdict = waits.cut_short(payload, 300, ps_for(claude_args))
+    assert verdict is not None and "`timeout: 600000`" in verdict.reason
+
+
+@pytest.mark.parametrize(
+    ("claude_args", "tool_input"),
+    [
+        (FANOUT, {"timeout": 600_000}),
+        (FANOUT, {"timeout": 540_000, "command": "cc-wait --budget 500 land 1"}),
+        (FANOUT, {"run_in_background": True}),
+        (FANOUT, {"command": "cc-wait land --help"}),
+        (FANOUT, {"command": "ls"}),
+        # The harness moves a wakeable session's call to the background at its timeout.
+        (BRIDGE, {}),
+    ],
+)
+def test_a_reviewed_wait_whose_result_still_arrives_runs_as_typed(claude_args, tool_input):
+    payload = call(**{"command": "cc-wait land 1", "top": AUTO, **tool_input})
+    assert waits.cut_short(payload, 300, ps_for(claude_args)) is None
+
+
+def test_an_unreviewed_wait_is_rewritten_rather_than_denied():
+    assert waits.cut_short(call("cc-wait land 1"), 300, ps_for(FANOUT)) is None
+
+
 @pytest.mark.parametrize(
     "command",
     [

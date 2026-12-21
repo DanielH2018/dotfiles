@@ -77,6 +77,14 @@ class PreToolUseEvent:
         """Whether this is a Bash tool call with a command."""
         return self.tool_name == "Bash" and self.bash is not None
 
+    @property
+    def input_is_reviewed(self) -> bool:
+        """Whether auto mode reviewed this input before the hook ran.
+
+        Claude Code refuses such a call when a hook changes its input, because the review
+        does not cover what would run. Plan mode uses the same review by default."""
+        return self.permission_mode in ("auto", "plan")
+
 
 def _text(data: Mapping, key: str) -> str | None:
     value = data.get(key)

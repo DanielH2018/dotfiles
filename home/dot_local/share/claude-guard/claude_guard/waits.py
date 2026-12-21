@@ -4,8 +4,8 @@ Every wait a session makes goes through `cc-wait` (docs/specs/2026-10-04-cc-wait
 This module is that spec's harness binding: the one rule deciding how a wait runs, so no
 skill, brief or prompt has to carry the decision.
 
-THE REWRITE. A Bash call that runs `cc-wait` on a source, other than to print that source's
-`--help`:
+THE REWRITE. Outside auto mode, a Bash call that runs `cc-wait` on a source, other than to print
+that source's `--help`:
 
   * in a session a task notification can wake, gets `run_in_background: true` and a 30-minute
     Bash timeout. When `cc-wait` is the command's last stage it also gets `--budget 1740`, so a
@@ -18,6 +18,13 @@ THE REWRITE. A Bash call that runs `cc-wait` on a source, other than to print th
 The rewrite carries every other key of the tool input. Claude Code replaces the input with
 `updatedInput` rather than merging it (server #3501, dotfiles #771), and a key left out is a key
 lost. It carries no permissionDecision, so it changes the call without approving it.
+
+AUTO MODE. Claude Code refuses a call whose input a hook changed after auto mode reviewed it.
+That refused 491 `cc-wait` calls in the 14 days to 2026-12-21, so a reviewed call runs as typed.
+A session that can be woken loses nothing: at its timeout the foreground call moves to the
+background and still notifies (measured 2026-12-21, Claude Code 2.1.332). A session that cannot be
+woken would lose the result, so `cut_short` denies its call when the timeout ends before the
+wait's own budget does.
 
 WHO CAN BE WOKEN, measured on 2026-10-04 (Claude Code 2.1.289) with a scratch PreToolUse hook:
 
@@ -52,6 +59,9 @@ FOREGROUND_TIMEOUT_MS = 600_000
 BACKGROUND_TIMEOUT_MS = 1_800_000
 # Under BACKGROUND_TIMEOUT_MS, so cc-wait ends on its own budget before the harness kills it.
 BACKGROUND_BUDGET_S = 1740
+# Claude Code's foreground timeout when a call names none, and cc-wait's own default budget.
+DEFAULT_TIMEOUT_MS = 120_000
+DEFAULT_BUDGET_S = 570
 SLEEP_THRESHOLD_S = 10
 MAX_ANCESTRY = 40
 
@@ -210,6 +220,35 @@ def rewrite(event: PreToolUseEvent, start_pid: int, ps: Ps = _ps) -> dict | None
     if bash.timeout is not None and bash.timeout >= FOREGROUND_TIMEOUT_MS:
         return None
     return {**tool_input, "timeout": FOREGROUND_TIMEOUT_MS}
+
+
+CUT_SHORT_REASON = (
+    "Blocked: nothing can wake this session, and the call's timeout ends before `cc-wait` does, "
+    "so the result would be lost. Send it again with `timeout: 600000` and a `--budget` of 570 "
+    "or less. Exit 75 then prints the command that resumes the wait."
+)
+
+
+def _budget_s(words: list[str]) -> float:
+    """The seconds one `cc-wait` stage waits at most."""
+    value = _flag_value(words, "--budget") or ""
+    return float(value) if re.fullmatch(r"\d+(?:\.\d+)?", value) else DEFAULT_BUDGET_S
+
+
+def cut_short(event: PreToolUseEvent, start_pid: int, ps: Ps = _ps) -> Verdict | None:
+    """A deny for a reviewed foreground wait whose timeout would lose its result, or None."""
+    bash = event.bash
+    if not event.is_bash or bash is None or not event.input_is_reviewed or bash.run_in_background:
+        return None
+    waits = [words for words in _stages(bash.command) if _is_wait(words)]
+    timeout_ms = min(bash.timeout or DEFAULT_TIMEOUT_MS, FOREGROUND_TIMEOUT_MS)
+    if not waits or max(map(_budget_s, waits)) * 1000 <= timeout_ms:
+        return None
+    return (
+        None
+        if wakeable(event, start_pid, ps)
+        else Verdict("deny", "wait-cut-short", CUT_SHORT_REASON)
+    )
 
 
 # --- the deny ----------------------------------------------------------------------------------

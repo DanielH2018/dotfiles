@@ -114,7 +114,7 @@ wrapper does. A missing interpreter exits 2.
 
 ## The harness binding (slice 3)
 
-A `claude-guard` PreToolUse arm rewrites a Bash call that runs `cc-wait`:
+Outside auto mode, a `claude-guard` PreToolUse arm rewrites a Bash call that runs `cc-wait`:
 
 - **A session that can be woken** gets `run_in_background: true` and a 30-minute Bash timeout.
   When `cc-wait` is the command's last stage, the rewrite also appends `--budget 1740`, which
@@ -144,6 +144,11 @@ A `claude-guard` PreToolUse arm rewrites a Bash call that runs `cc-wait`:
 | Fan-out agent | `claude -p … --output-format json` | foreground, 600s |
 | Agent-tool subagent | `agent_id` in the hook input | foreground, 600s |
 | Cannot tell | no `claude` ancestor | foreground, 600s |
+
+In auto mode the call runs as typed, because Claude Code refuses a call a hook changed after its
+review. A session that can be woken loses nothing: at its timeout the call moves to the background
+and still notifies. For one that cannot, the arm denies a call whose timeout is shorter than the
+wait's budget, and names the timeout to use.
 
 The same rule denies hand-written waits in the foreground: `sleep` of 10s or more,
 `until`/`while … sleep` loops, `tail -f` (alone or under `timeout`), `gh run watch`,
