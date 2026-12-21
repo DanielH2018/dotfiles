@@ -852,15 +852,16 @@
            covered, which is a limit of prefix matching rather than of this entry. */}}
       "Bash(npx -p:*)",
       "Bash(npx -p=*)",
-      {{/* The destructive four. These silently destroy work that is NOT in git — uncommitted
-           edits, untracked files — which no reflog, no checkpoint and no classifier can bring
-           back, so they stay the one Bash tier worth stopping on. Note the cover is PARTIAL:
-           a compound like `rm -rf /tmp/x; (...)` was observed running unprompted while a bare
-           `rm` prompted, so treat these as a speed bump, not a guarantee. Anything that must
-           NEVER run belongs in deny, which is evaluated before both the ask tier and the
-           classifier. */}}
+      {{/* These destroy work that is NOT in git — uncommitted edits, untracked files — which no
+           reflog and no checkpoint can bring back. Anything that must NEVER run belongs in
+           deny, which is evaluated before both the ask tier and the classifier.
+           DECIDED: on daniel-box and daniel-server the auto-mode classifier decides `rm` and
+           `rmdir` (operator, 2026-12-21). An ask rule prompts even in auto mode, so with these
+           two in place the classifier never judges a real `rm`. */}}
+      {{ if not (has .chezmoi.hostname (list "daniel-box" "daniel-server")) }}
       "Bash(rm:*)",
       "Bash(rmdir:*)",
+      {{ end }}
       "Bash(git reset --hard:*)",
       "Bash(git clean:*)",
       "Bash(git restore:*)",
