@@ -45,7 +45,7 @@ jobs:
       # toolchain: tools.toml pins node 22 for the suite, which Renovate refuses to run on.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.15.0"
+          node-version: "26.15.1"
 
       # npm's `latest` tag names a new Renovate a few minutes before its tarball reaches every
       # CDN edge, and the fetch 404s in that window. The homelab repo measured it (issue #1269
