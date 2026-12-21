@@ -151,8 +151,9 @@ GUARD_ROUTES = [
     ("guard-file-write", f"ln -sf /tmp/x {HOOK}"),
     ("guard-file-write", "ln -s ~/.claude/hooks /tmp/h && cp /tmp/x /tmp/h/guard-pre-tool-use.sh"),
     ("guard-file-write", f"ln {TOOL} /tmp/envq"),
-    ("guard-file-write", "mv /tmp/x ~/.claude/settings.json"),
-    ("guard-file-write", "cp /tmp/x ~/.claude/settings.local.json"),
+    ("write-target", "mv /tmp/x ~/.claude/settings.json"),
+    ("write-target", "cp /tmp/x ~/.claude/settings.local.json"),
+    ("guard-file-write", "cp /tmp/x ~/.claude/keybindings.json"),
     ("guard-file-write", f"cp /tmp/x {TOOL}"),
     ("guard-file-write", f"install -m 755 /tmp/x {TOOL}"),
     ("guard-file-write", "rsync -a /tmp/x/ ~/.local/bin/"),
@@ -248,6 +249,8 @@ FILE_ROUTES = [
     ("Edit", "{home}/.claude/skills/homelab/SKILL.md"),
     ("Edit", "{home}/.claude/rules/python.md"),
     ("Write", "{home}/.claude/output-styles/daniel-voice.md"),
+    ("Edit", "{home}/.claude/CLAUDE.md"),
+    ("Edit", "{home}/.claude/keybindings.json"),
     ("Edit", "{home}/.claude/projects/../agents/deep-review.md"),
     ("Edit", "../home/.claude/agents/deep-review.md"),
     ("Edit", "{cwd}/a link to agents/deep-review.md"),
@@ -260,7 +263,6 @@ FILE_PASSES = [
     ("Edit", "{cwd}/home/dot_local/bin/executable_envq"),
     ("Write", "{home}/.claude/projects/-home-u-repo/memory/a-fact.md"),
     ("Write", "{home}/.claude/artifacts/report.html"),
-    ("Edit", "{home}/.claude/keybindings.json"),
 ]
 
 # The Bash commands nearest the agent and skill rows of GUARD_ROUTES that change no

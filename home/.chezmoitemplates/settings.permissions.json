@@ -1087,8 +1087,16 @@
       "Edit(~/.claude/skills/**)",
       "Edit(~/.claude/rules/**)",
       "Edit(~/.claude/output-styles/**)",
+      "Edit(~/.claude/commands/**)",
+      "Edit(~/.claude/scripts/**)",
+      "Edit(~/.claude/workflows/**)",
+      "Edit(~/.claude/plugins/**)",
       "Edit(~/.claude/settings.json)",
-      "Edit(~/.claude/settings.local.json)"
+      "Edit(~/.claude/settings.local.json)",
+      "Edit(~/.claude/CLAUDE.md)",
+      "Edit(~/.claude/CLAUDE.local.md)",
+      "Edit(~/.claude/keybindings.json)",
+      "Edit(~/.claude/statusline-command.sh)"
     ],
     "defaultMode": "auto"
   }

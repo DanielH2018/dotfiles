@@ -70,6 +70,9 @@ def test_a_relative_word_is_read_from_the_working_directory(home, command, cwd, 
         'ls ~/.local/bin | while read f; do echo "$f"; done',
         "git commit -m 'Refuse a cp onto ~/.local/bin/envq'",
         "tar -czf /tmp/backup.tgz ~/.claude",
+        "node ~/.claude/plugins/cache/p/1/run.js",
+        "chezmoi apply ~/.claude/CLAUDE.md",
+        "cp ~/.claude/CLAUDE.md /tmp/",
         "cp notes.md ~/",
         "rsync -a ~/.claude/ /tmp/backup/",
         "cat > /tmp/notes.md <<'EOF'\ncp /tmp/x ~/.local/bin/envq is refused\nEOF\nruff format .",
@@ -87,6 +90,11 @@ def test_a_relative_word_is_read_from_the_working_directory(home, command, cwd, 
 )
 def test_a_command_that_cannot_write_the_path_it_names_passes(home, command):
     assert not writes_protected_path(command, f"{home}/repo", home)
+
+
+@pytest.mark.parametrize("path", [*FILES, *(f"{d}/x" for d in DIRS)])
+def test_a_copy_onto_every_protected_path_is_refused(home, path):
+    assert writes_protected_path(f"cp /tmp/x ~/{path}", f"{home}/repo", home)
 
 
 # TODO: https://github.com/DanielH2018/dotfiles/issues/1624 - the lexer cuts an unquoted

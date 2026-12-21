@@ -7,6 +7,9 @@ give a session its instructions and an agent its restrictions:
     ~/.claude/hooks/   ~/.local/share/claude-guard/   ~/.local/bin/
     ~/.claude/settings.json   ~/.claude/settings.local.json
     ~/.claude/agents/   ~/.claude/skills/   ~/.claude/rules/   ~/.claude/output-styles/
+    ~/.claude/commands/   ~/.claude/scripts/   ~/.claude/workflows/   ~/.claude/plugins/
+    ~/.claude/CLAUDE.md   ~/.claude/CLAUDE.local.md
+    ~/.claude/keybindings.json   ~/.claude/statusline-command.sh
 
 `DIRS` and `FILES` are the one definition. `writes_protected_path` reads a Bash command
 against it, and `protects_file` reads the path an Edit, Write or NotebookEdit call names.
@@ -94,16 +97,17 @@ from claude_guard.words import bash_words
 RULE = "guard-file-write"
 REASON = (
     "Blocked: this command can change a Claude Code hook, a claude-guard file, the settings "
-    "the guard reads, a tool in ~/.local/bin, or an agent, skill, rule or output-style file "
-    "under ~/.claude, and the guard cannot prove that it only reads them. Change the chezmoi "
-    "source and run `chezmoi apply`, or ask the user to make the change. If the path is only "
-    "text in a file you are changing, make the change with the Edit or Write tool instead."
+    "the guard reads, a tool in ~/.local/bin, or an instruction, agent, skill, command or "
+    "plugin file under ~/.claude, and the guard cannot prove that it only reads them. Change "
+    "the chezmoi source and run `chezmoi apply`, or ask the user to make the change. If the "
+    "path is only text in a file you are changing, make the change with the Edit or Write tool "
+    "instead."
 )
 FILE_RULE = "guard-file-edit"
 FILE_REASON = (
     "Blocked: this file is a Claude Code hook, a claude-guard file, the settings the guard "
-    "reads, a tool in ~/.local/bin, or an agent, skill, rule or output-style file under "
-    "~/.claude. Sessions do not change the deployed copy. `chezmoi source-path <file>` names "
+    "reads, a tool in ~/.local/bin, or an instruction, agent, skill, command or plugin file "
+    "under ~/.claude. Sessions do not change the deployed copy. `chezmoi source-path <file>` names "
     "its source: change that (in your worktree's copy when you are in one) and run `chezmoi "
     "apply <file>`. For a file chezmoi does not manage, ask the user to make the change."
 )
@@ -116,8 +120,19 @@ DIRS = (
     ".claude/skills",
     ".claude/rules",
     ".claude/output-styles",
+    ".claude/commands",
+    ".claude/scripts",
+    ".claude/workflows",
+    ".claude/plugins",
 )
-FILES = (".claude/settings.json", ".claude/settings.local.json")
+FILES = (
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".claude/CLAUDE.md",
+    ".claude/CLAUDE.local.md",
+    ".claude/keybindings.json",
+    ".claude/statusline-command.sh",
+)
 
 # macOS and Windows match a path whatever its case.
 _CASELESS = sys.platform in ("darwin", "win32")

@@ -2094,18 +2094,20 @@ _REDIRECT_OR_TEE = (
     r"(>[>|]?|(^|[^[:alnum:]_-])tee([[:space:]]+[^[:space:];&|<>]+){0,3}[[:space:]]+)"
     r"[[:space:]]*[^[:space:];&|]*"
 )
-# cp/mv/install/ln/rsync ONTO a git config or hook file (#711): the destination is the last
-# word, before any trailing redirect, or the value of -t/--target-directory. A target earlier
-# in the line is a source, i.e. a read, which is why BDB_INPLACE leaves these out. Scoped to
-# GIT_CONFIG_PATHS: over the full WRITE_TARGETS list the corpus replay gained two false
-# denies, a `git mv` and a `cp` into a project's own `.claude/hooks/tests/`. `git mv` is not a
-# copy here, since git refuses a path inside `.git/`.
+# cp/mv/install/ln/rsync ONTO a git config or hook file (#711), a shell startup file or a
+# Claude Code settings file: the destination is the last word, before any trailing redirect,
+# or the value of -t/--target-directory. A target earlier in the line is a source, i.e. a
+# read, which is why BDB_INPLACE leaves these out. Scoped to COPY_TARGETS: over the full
+# WRITE_TARGETS list the corpus replay gained two false denies, a `git mv` and a `cp` into a
+# project's own `.claude/hooks/tests/`. `git mv` is not a copy here, since git refuses a path
+# inside `.git/`.
+COPY_TARGETS = rf"({GIT_CONFIG_PATHS}|{SHELL_STARTUP_FILES}|\.claude/settings(\.local)?\.json)"
 _COPY_AT = (
     r"(^|[;&|(`/]|[;&|(`][[:space:]]*|(^|[^[:alnum:]_-])(sudo|doas|command|nohup)[[:space:]]+)"
 )
 _COPY_CMD = rf"{_COPY_AT}(cp|mv|install|ln|rsync)[[:space:]]"
 _COPY_ONTO = (
-    rf"{_COPY_CMD}[^;&|]*[[:space:]][^[:space:];&|]*{GIT_CONFIG_PATHS}[^[:space:];&|]*"
+    rf"{_COPY_CMD}[^;&|]*[[:space:]][^[:space:];&|]*{COPY_TARGETS}[^[:space:];&|]*"
     r"([[:space:]]+[0-9]*[<>][^[:space:];&|]*)*[[:space:]]*$"
 )
 # Removing, moving away or de-executing a hook or config file skips the gate as surely as
@@ -2114,7 +2116,7 @@ _COPY_ONTO = (
 _GIT_FILE_UNSET = rf"{_COPY_AT}(rm|unlink|chmod|chattr|mv)[[:space:]][^;&|]*{GIT_CONFIG_PATHS}"
 _COPY_INTO_DIR = (
     rf"{_COPY_CMD}[^;&|]*[[:space:]](-t[[:space:]]*|--target-directory[=[:space:]]+)"
-    rf"[^[:space:];&|]*{GIT_CONFIG_PATHS}"
+    rf"[^[:space:];&|]*{COPY_TARGETS}"
 )
 
 
