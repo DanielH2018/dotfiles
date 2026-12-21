@@ -20,7 +20,7 @@ that this session's change obsoleted; *Retire the checks this change obsoleted* 
 
 ```sh
 git diff --name-only && git diff --cached --name-only
-git diff --stat $(git merge-base origin/HEAD HEAD)..HEAD
+git diff --stat origin/HEAD...HEAD
 ```
 
 Take whichever range covers this session's work. List every test function added or modified in

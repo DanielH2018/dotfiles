@@ -358,8 +358,8 @@ Scripts/wslhost-interop-reaper
 .local/share/applications/clip2server.desktop
 
 # 2026-11-21, dotfiles #1450 delete pass: the read-nudge hook (claude-guard read-nudge went with it),
-# the security-audit skill trigger (its DISTILL-SCAN.md, scan-patterns.json and validators stay for
-# the vault pre-commit), and the systematic-debugging skill (the root-cause agent carries its
+# the security-audit skill trigger (its DISTILL-SCAN.md stays for the
+# vault pre-commit), and the systematic-debugging skill (the root-cause agent carries its
 # useful part).
 .claude/hooks/read-nudge.sh
 .claude/skills/security-audit/SKILL.md
@@ -388,3 +388,12 @@ AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url
 
 # pyright-lsp pilot on daniel-box ended 2026-12-17 with a remove decision (issue #1535).
 .local/bin/pyright-langserver
+
+# 2026-12-21: rules a session follows without being told, and the security-audit validators,
+# whose skill went on 2026-11-21. Nothing else calls either.
+.claude/rules/anti-slop.md
+.claude/skills/security-audit/report-schema.json
+.claude/skills/security-audit/validate-coverage-ledger.cjs
+.claude/skills/security-audit/validate-coverage-ledger.test.cjs
+.claude/skills/security-audit/validate-findings.cjs
+.claude/skills/security-audit/validate-findings.test.cjs

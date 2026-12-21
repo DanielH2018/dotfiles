@@ -190,7 +190,7 @@ gh pr-artifact publish <PR-URL> --name <slug> <slug>_<YYYY-MM-DD>.html
   report describes an earlier commit.
 - `gh pr-artifact publish` prompts outside auto mode and is a soft_deny inside it. The
   prompt is the confirmation step, so don't ask in chat first.
-- `chezmoi apply` installs `gh pr-artifact` at the version `.chezmoidata/tools.toml` pins,
+- `chezmoi apply` installs `gh pr-artifact` at the version `home/.chezmoidata/tools.toml` pins,
   once gh is logged in. If it is missing, tell Daniel and stop. Enabling "Pull Request
   Artifacts" under Feature preview on github.com is Daniel's step.
 

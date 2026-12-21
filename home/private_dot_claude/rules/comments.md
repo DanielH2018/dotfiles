@@ -65,18 +65,11 @@ have in common, so it is not repeated there.
 - **One line is the budget.** Go past one line only to state a constraint that needs the
   space. The prose rules in CLAUDE.md govern documents, not code comments, so a short
   fragment is better than two full sentences.
-- **No decorative comments.** Do not restate the code (`// increment i`), label a section
-  (`// Validate input`), narrate the obvious, address the reader ("Note that…"), or write
-  flavor text.
-- **Remove what you added to get the code working.** Debug comments, commented-out code and
-  "TODO: remove" lines do not survive into the commit.
 - **Capitalise and punctuate a sentence.** A fragment is fine, most of all as an
   end-of-line note where the field or variable name is the subject (`// lines per page`).
 - **Summary first.** A doc comment opens with one summary line, then a blank line, then the
   detail. Use the descriptive third person ("Fetches rows from Bigtable") or the imperative
   ("Fetch rows from Bigtable"), and keep one form per file.
-- **No boxes.** Do not frame a comment in asterisks, dashes or rulers. The shell function
-  header is the one Google-sanctioned exception, and it stays in shell.
 - **Name an opaque argument at the call site.** `render(/* shouldRender= */ true)` in
   Java, Kotlin, JS and TS; a keyword argument in Python; a named variable in Go and Rust.
 - **TODO format is `TODO: <link> - <explanation>`.** Link an issue or bug, not a person. A

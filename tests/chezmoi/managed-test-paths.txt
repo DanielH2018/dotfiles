@@ -3,8 +3,6 @@
 # A path appearing here means: this test file is MEANT to deploy into ~/.claude.
 # See tests/chezmoi/managed-test-drift.test.js for why this exists.
 .claude/skills/pr-authoring/references/test_triage.sh
-.claude/skills/security-audit/validate-coverage-ledger.test.cjs
-.claude/skills/security-audit/validate-findings.test.cjs
 .claude/skills/test-scenario-hygiene
 .claude/skills/test-scenario-hygiene/SKILL.md
 .claude/vault-tooling/config-map/tests
