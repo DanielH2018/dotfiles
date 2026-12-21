@@ -638,15 +638,9 @@
            on daniel-box only, hence the host gate. The classifier reads any `sudo` as a
            privilege escalation, so this states what the wrapper does and what it does not.
 
-           A deny rule is evaluated before the classifier, and Claude Code has no rule that
-           excepts one path from a deny. So settings.permissions.json does not deny
-           `Bash(sudo:*)` on daniel-box, and claude_guard's `sudo-boundary` rule (deny.py)
-           refuses every sudo there except this exact line. That makes this entry effective
-           (dotfiles #863).
-
-           `takeover-check` (slice 2 of docs/specs/2026-10-24-safe-capability-tools-design.md)
-           runs this same line and nothing else, so it shares the entry and its host gate. */}}
-      "On daniel-box, `sudo -n /usr/local/sbin/homelab-takeover-check --label … --render … --src … --tags …` is routine: the operator granted it on 2026-10-17 for the D5 flip pre-merge checks. So is `takeover-check` with the same four flags or --help, piped or redirected or not: that tool runs exactly this sudo line, with stderr merged into stdout, and refuses any other argument. The wrapper runs only dry-run checks with hard-coded flags (`flux diff`, server-side `kubectl diff`, `kubectl get`, `kubectl apply --dry-run=server`), validates every argument, and prints only object names and field paths, never values. This covers that one path and nothing else: any other `sudo` command, and any `kubectl` or `flux` invocation outside the wrapper, gets no exception from this entry"{{ end }}
+           The entry names only `takeover-check`, because permissions.deny refuses a typed
+           `sudo` on every host. The tool runs that one sudoers line itself. */}}
+      "On daniel-box, `takeover-check --label … --render … --src … --tags …` or `takeover-check --help` is routine, piped or redirected or not: the operator granted it on 2026-10-17 for the D5 flip pre-merge checks. The tool runs exactly `sudo -n /usr/local/sbin/homelab-takeover-check` with those four flags, with stderr merged into stdout, and refuses any other argument. The wrapper runs only dry-run checks with hard-coded flags (`flux diff`, server-side `kubectl diff`, `kubectl get`, `kubectl apply --dry-run=server`), validates every argument, and prints only object names and field paths, never values. This covers that one tool and nothing else: any `sudo` command, and any `kubectl` or `flux` invocation outside the wrapper, gets no exception from this entry"{{ end }}
     ],
 
     {{/* Destructive risks specific to this environment that the built-ins miss. Note what is NOT

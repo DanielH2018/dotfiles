@@ -1,15 +1,11 @@
 #!/usr/bin/python3 -I
 """takeover-check — run the takeover check's one sudo line, output pipeable.
 
-claude-guard allows exactly one sudo command, alone on its line:
-`sudo -n /usr/local/sbin/homelab-takeover-check` followed by plain argument
-words. A session that pipes the output, merges stderr or names `$PWD/render`
-in an argument is refused, because the guard cannot tell what the shell
-around sudo does. This tool moves that sudo line inside a fixed program, so
-the caller's shell sees only `takeover-check`, which it may pipe and redirect.
+No session may type `sudo`: the settings deny refuses it on every host. This tool runs
+`sudo -n /usr/local/sbin/homelab-takeover-check` inside a fixed program, so the caller's
+shell sees only `takeover-check`, which it may pipe and redirect.
 
-It can run nothing the guard's allowed line cannot. The invocation is built
-from constants:
+It can run nothing else. The invocation is built from constants:
 
   - sudo is /usr/bin/sudo and the wrapper /usr/local/sbin/homelab-takeover-check,
     never looked up on $PATH. `-I` keeps PYTHONPATH and the working directory
@@ -18,7 +14,7 @@ from constants:
     once with one value. The wrapper reads `--flag VALUE` as two words, so a
     value travels as its own word; what keeps it from becoming a flag is that
     a value starting with `-` is refused.
-  - Every value uses only the characters the guard's allowed line takes
+  - Every value uses only the characters the wrapper's sudoers line may take
     (letters, digits and _ . / , = : @ + -). --render and --src are made
     absolute first, so a relative path works where `$PWD/...` was refused.
     The wrapper re-checks every value itself, as root.
@@ -48,7 +44,7 @@ SUDO = "/usr/bin/sudo"
 WRAPPER = "/usr/local/sbin/homelab-takeover-check"
 FLAGS = ("--label", "--render", "--src", "--tags")
 PATH_FLAGS = ("--render", "--src")
-# The guard's allowed-line argument charset (claude_guard/deny.py, _SUDO_ARG).
+# The argument charset claude_guard/deny.py's _SUDO_ARG also uses.
 _PLAIN = re.compile(r"[A-Za-z0-9_./,=:@+-]+")
 _LABEL = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _TAGS = re.compile(r"[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*")

@@ -3570,11 +3570,9 @@ def machine_config_write(sc: Scan, target: str) -> Verdict | None:
 
 # --- sudo at any command position (dotfiles #863) -----------------------------------------------
 
-# On daniel-box the settings deny `Bash(sudo:*)` is lifted so the auto-mode classifier can
-# reach the allow entry for the homelab-takeover-check wrapper (server#5508). This rule is the
-# boundary there, and it runs on every host: it refuses every sudo except that one command
-# line. The hook's deny side fails closed, so an exception in this code reaches the user as
-# an ask, never as an allow.
+# The settings deny `Bash(sudo:*)` matches sudo as typed at the start of a command. This rule
+# refuses the spellings that deny cannot see, such as sudo behind a wrapper or a shell. It has
+# no view on the takeover-check line itself, which the settings deny refuses.
 SUDO_WRAPPER = "/usr/local/sbin/homelab-takeover-check"
 _SUDO_ARG = re.compile(r"^[A-Za-z0-9_./,=:@+-]+$")
 _ESCALATORS = frozenset({"sudo", "sudoedit", "sudo-rs", "doas", "pkexec", "su", "run0"})
@@ -3823,10 +3821,8 @@ _PLAIN_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _BRACE_LIST = re.compile(r"\{[^}]*(,|\.\.)[^}]*\}")
 _LOOSE_SPLIT = re.compile(r"""[\s;&|()<>`'"=,{}\\$]+""")
 SUDO_MSG = (
-    "Blocked: sudo is refused except `sudo -n /usr/local/sbin/homelab-takeover-check` followed "
-    "by plain argument words (letters, digits and _ . / , = : @ + -). Any other sudo option, "
-    "a wrapper or shell in front of sudo, doas, pkexec, su, or an argument with a shell "
-    "metacharacter is not that command. If `sudo` is only text in a file you are changing, "
+    "Blocked: sudo, doas, pkexec and su are refused, behind a wrapper or a shell too. "
+    "If `sudo` is only text in a file you are changing, "
     "make the change with the Edit or Write tool instead."
 )
 SUDO_VARIABLE_MSG = (

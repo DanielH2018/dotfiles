@@ -2912,10 +2912,10 @@ def test_the_whole_corpus_is_not_silently_small():
 
 # --- sudo at any command position (dotfiles #863) -------------------------------------------
 #
-# daniel-box lifts the settings deny `Bash(sudo:*)` so the auto-mode classifier can reach the
-# allow entry for the takeover-check wrapper; this rule is the boundary there, on every host.
+# The settings deny `Bash(sudo:*)` covers sudo as typed; this rule covers the other spellings.
 # The two tables are the spec: the rule refuses every sudo except `sudo -n <wrapper>` followed
-# by plain argument words. A bypass found in review becomes a row here, not a sentence.
+# by plain argument words, on which it has no view. A bypass found in review becomes a row here,
+# not a sentence.
 
 W = "/usr/local/sbin/homelab-takeover-check"
 
