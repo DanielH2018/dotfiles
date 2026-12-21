@@ -6,31 +6,17 @@
 #   order: 120
 #   when: and (or (eq .chezmoi.os "linux") (eq .chezmoi.os "darwin")) (not (includeTemplate "is-agent" .))
 #   description: Serve ~/.claude/artifacts on 127.0.0.1:8181 so links render
-# Serve ~/.claude/artifacts on 127.0.0.1:8181 so artifact links are click-to-render.
-# Linux: file:// can't cross the VS Code Remote-SSH boundary — it resolves on the client.
-# darwin: the Claude desktop app refuses to grant any path under its own ~/.claude tree,
-# so every file:// link into the artifacts dir fails, and its Browser pane (the only
-# in-app renderer for .html) loads http:// but not file://.
-# SessionStart (Linux and macOS — wired in .chezmoitemplates/settings.base.json): ensure
-# a loopback HTTP server is serving ~/.claude/artifacts, so the artifact links
-# emitted as http://127.0.0.1:PORT/... by link-artifact.sh are click-to-render.
-#
-# Linux: a file:// link can't work from a VS Code Remote-SSH terminal — it resolves on
-# the LOCAL client, which does not have the remote path.
-#
-# macOS: the Claude desktop app resolves a clicked path against the session's granted
-# folders and refuses to grant anything under its own ~/.claude tree, so a file:// link
-# into the artifacts dir always fails. Its Browser pane — the only surface that renders
-# .html inside the app — loads http:// but refuses file:// even for an in-session file.
+# Serve ~/.claude/artifacts on 127.0.0.1:8181, so the http:// links link-artifact.sh emits open
+# in a browser. A file:// link fails on both platforms: from a VS Code Remote-SSH terminal it
+# resolves on the local client, and the macOS desktop app refuses any path under ~/.claude.
 #
 # The server is artifact-server/artifact_server.py, the same code the homelab's artifacts pod
-# runs as an image. It serves a searchable index at /, each artifact at /a/<host>/<relpath>,
-# and the same file at the bare /<relpath> that link-artifact.sh emits. Its docstring lists
-# the environment that separates this deployment from the pod's.
+# runs as an image. Its docstring lists the environment that separates this deployment from the
+# pod's.
 #
-# Idempotent + fast: no-op if the server is already running the current code and settings;
-# otherwise it (re)starts the server in its own session (setsid) so it outlives this hook
-# and the Claude session, and returns immediately so it never delays session start.
+# Idempotent and fast: a no-op if the server already runs the current code and settings.
+# Otherwise it starts the server detached, so it outlives this hook and the session, and returns
+# at once.
 set -u
 
 lib=${BASH_SOURCE[0]%/*}/lib

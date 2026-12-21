@@ -21,8 +21,6 @@ Adapted from the *Comments and documentation* section of Google's TypeScript sty
 sections 4.8 and 7 of Google's JavaScript style guide
 (<https://google.github.io/styleguide/jsguide.html#jsdoc>). The shared rules are in
 `comments.md`. The two guides agree except where marked *JS only* or *TS only*.
-A rule below that requires a doc comment or a header applies only where the repo already
-carries one; otherwise match the neighbouring files.
 
 - **`/** JSDoc */` for users of the code, `//` for the code itself.** Tools read JSDoc;
   only people read `//`. Never write an implementation note in `/** */`.
@@ -41,9 +39,7 @@ carries one; otherwise match the neighbouring files.
   MyClass and returns something."
 - **A multi-line implementation comment is `//` on each line,** indented with the code.
   *TS only:* `/* */` is not used for multi-line comments. *JS only:* `/* */` with aligned `*`
-  is also acceptable. Never box a comment.
-- **Name an opaque argument at the call site** with `/* name= */` before the value:
-  `someFunction(obviousParam, /* shouldRender= */ true, /* name= */ 'hello')`.
+  is also acceptable.
 - **JSDoc goes above a decorator,** with no blank line between decorator and symbol.
 - *TS only:* **omit what the type system already says.** No types in `@param` or
   `@return`, no `@override`, and no comment that restates a signature. A comment earns its
@@ -54,4 +50,3 @@ carries one; otherwise match the neighbouring files.
   parameters (`!Array<string>`, never bare `!Array`). An overriding method carries
   `@override` with every `@param` and `@return` restated. A file may open with
   `@fileoverview`.
-- **TODO:** `// TODO: <link> - <explanation>`.

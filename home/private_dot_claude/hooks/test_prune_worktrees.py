@@ -123,7 +123,7 @@ def listed_under(stdout, heading):
     return names
 
 
-# ── a live lock: this process, whose start time /proc reports ───────────────────
+# A live lock: this process, whose start time /proc reports
 
 # session_is_alive proves a lock's owner is still running by comparing its start time
 # against /proc/<pid>/stat, so only Linux can produce a lock that is live by that route.
@@ -150,8 +150,6 @@ LIVE_REASON = (
     if HAVE_PROC
     else "locked by hand, unparseable on purpose"
 )
-
-# ── classify ──────────────────────────────────────────────────────────────────
 
 check(
     "merged + clean + unlocked is removable",
@@ -252,7 +250,7 @@ with tempfile.TemporaryDirectory() as tmp:
         and "another uid" in held[0][1],
     )
 
-# ── the removal policy: three conditions act, two weaker signals only report ──────
+# The removal policy: three conditions act, two weaker signals only report
 #
 # Ancestry is the only local "merged" signal that reaches REMOVABLE. Patch-id
 # equivalence and content containment each downgrade "not merged" to REVIEW and
@@ -291,8 +289,6 @@ check(
     == cw.KEEP,
 )
 
-# ── is_dirty ──────────────────────────────────────────────────────────────────
-
 # A path git cannot read status for stands in for the shared-index failure: the answer
 # has to be "dirty", because reading a failure as clean is what would delete live work.
 check("is_dirty fails closed when git errors", cw.is_dirty("/nonexistent-path-xyz"))
@@ -300,8 +296,6 @@ check(
     "tree_created has no answer, not a traceback, for a vanished tree",
     cw.tree_created("/nonexistent-path-xyz") is None,
 )
-
-# ── end to end ────────────────────────────────────────────────────────────────
 
 
 def add_landed_tree(repo, path, branch):
@@ -588,7 +582,7 @@ with tempfile.TemporaryDirectory() as tmp:
         outside.returncode == 0 and outside.stdout == "",
     )
 
-# ── branch cleanup and the squash/rebase case ─────────────────────────────────────────
+# Branch cleanup and the squash/rebase case
 #
 # Two failure modes, one fixture. Removing a worktree used to leave its branch behind
 # forever, and the ancestor test used to call a squash-merged branch "not merged" and
@@ -977,8 +971,6 @@ with tempfile.TemporaryDirectory() as tmp:
         f"[{cw.REVIEW:9}] {(trees / 'collapsed').as_posix()}" in failed_report.stdout,
     )
 
-# ── the merged-verdict cache ─────────────────────────────────────────────────────
-
 with tempfile.TemporaryDirectory() as tmp:
     vc = Path(tmp).resolve() / "vc"
     vc.mkdir()
@@ -1039,8 +1031,6 @@ with tempfile.TemporaryDirectory() as tmp:
         cw.read_verdicts(repo_arg) == {"live:b": "content", "forge-no:live:br": "2"}
         and not list(cache.parent.glob("*.tmp")),
     )
-
-# ── compose stacks of removed worktrees ──────────────────────────────────────────
 
 check(
     "compose's default name lowercases and drops what compose drops",

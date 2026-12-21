@@ -18,8 +18,6 @@ Adapted from sections 4.8.6 and 7 of Google's Java style guide
 section of Google's Kotlin style guide
 (<https://developer.android.com/kotlin/style-guide#documentation>). The shared rules are in
 `comments.md`.
-A rule below that requires a doc comment or a header applies only where the repo already
-carries one; otherwise match the neighbouring files.
 
 - **Javadoc or KDoc is required on every public class or type,** every public member (and
   `protected` members in Kotlin), and every record component. Two exceptions: a
@@ -43,5 +41,3 @@ carries one; otherwise match the neighbouring files.
   formatter should re-wrap; formatters leave `//` blocks alone. A copyright or licence
   header is `/* */`, never `/** */` or `//`.
 - **An end-of-line `//` has one space on each side** of the slashes.
-- **TODO:** `// TODO: <link> - <explanation>`, for example
-  `// TODO: crbug.com/12345678 - Remove this after the 2047q4 compatibility window expires.`

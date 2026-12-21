@@ -88,8 +88,6 @@ def created(path: str) -> list[dict]:
     return [tool("Write", file_path=path, content="x"), result]
 
 
-# ---------------------------------------------------------------- artifact-link-last
-
 check(
     "a reply that ends on the artifact link passes",
     not tagged(evaluate(f"Plan written.\n\n{LINK}\n"), "artifact-link-last"),
@@ -137,8 +135,6 @@ check(
     ),
 )
 
-# ---------------------------------------------------------------- transcript records
-
 parsed = mod.parse_record(
     {
         "isSidechain": True,
@@ -182,9 +178,6 @@ check(
     mod.parse_record(created("/a/b")[1]).created == "/a/b"
     and mod.parse_record(user("x")).created is None,
 )
-
-
-# ---------------------------------------------------------------- once per turn
 
 BAD = f"{LINK}\ntrailing prose"
 check(
@@ -266,9 +259,6 @@ check(
     ),
 )
 
-
-# ---------------------------------------------------------------- evidence-for-claims
-
 CLAIM = "Fixed the retry. All tests pass."
 check(
     "a tests-pass claim with no test run in the session blocks",
@@ -300,8 +290,6 @@ check(
         "evidence-for-claims",
     ),
 )
-
-# ---------------------------------------------------------------- phone-handoff
 
 BRIDGE = {**ENV, "CLAUDE_CODE_BRIDGE_OWNER_ACCOUNT_UUID": "u"}
 QUESTION = "Two fixes fit.\n\nWhich one do you want?"
@@ -342,8 +330,6 @@ check(
         "phone-handoff",
     ),
 )
-
-# ---------------------------------------------------------------- tests-for-source
 
 SRC = "/work/repo/src/ledger.py"
 check(
@@ -407,8 +393,6 @@ with tempfile.TemporaryDirectory(
             "tests-for-source",
         ),
     )
-
-# ---------------------------------------------------------------- test-hygiene
 
 TEST_EDIT = tool(
     "Edit",
@@ -517,8 +501,6 @@ check(
     ),
 )
 
-# ---------------------------------------------------------------- migration
-
 with tempfile.TemporaryDirectory(prefix="stop-checks-mig-") as mig_tmp:
     mig = Path(mig_tmp) / "migrations"
     mig.mkdir()
@@ -574,9 +556,6 @@ with tempfile.TemporaryDirectory(prefix="stop-checks-mig-") as mig_tmp:
             "migration",
         ),
     )
-
-
-# ---------------------------------------------------------------- the process
 
 
 def run_hook(payload: dict, **env) -> dict | None:

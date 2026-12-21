@@ -116,8 +116,6 @@ with tempfile.TemporaryDirectory() as tmp:
     (root / "sub").mkdir()
     (root / "sub" / "c.txt").write_text("x\n")
 
-    # ── writes that must be caught ───────────────────────────────────────────────────
-
     check(
         "heredoc redirect",
         extracted("cat > a.txt <<'EOF'\nbody\nEOF", root) == ["a.txt"],
@@ -177,8 +175,6 @@ with tempfile.TemporaryDirectory() as tmp:
         extracted("grep x a.txt && echo done > b.txt", root) == ["b.txt"],
     )
 
-    # ── reads that must stay quiet ───────────────────────────────────────────────────
-
     check(
         "2>/dev/null is not a write",
         extracted("grep foo a.txt 2>/dev/null | head -5", root) == [],
@@ -228,7 +224,7 @@ with tempfile.TemporaryDirectory() as tmp:
         extracted("cat > a.txt <<'EOF'\nbody\nEOF", root, temp_root) == ["a.txt"],
     )
 
-    # ── heredoc bodies are content, not shell ────────────────────────────────────────
+    # Heredoc bodies are content, not shell
     #
     # The payload carries the whole file for a heredoc write, and file content is full
     # of characters that mean something to a shell parser. A Markdown blockquote is a
@@ -273,7 +269,7 @@ with tempfile.TemporaryDirectory() as tmp:
         extracted("cat > a.txt <<'.END'\n> b.txt is the index\n.END", root)
         == (["a.txt"] if HAVE_PARSER else ["a.txt", "b.txt"]),
     )
-    # ── what happens when the parser cannot answer ───────────────────────────────────
+    # What happens when the parser cannot answer
     #
     # The parser is an improvement, never a dependency. With no claude_guard package the
     # hook takes the regex, which is what it did before -- worse on the delimiter above,
@@ -312,14 +308,10 @@ with tempfile.TemporaryDirectory() as tmp:
         == ([] if HAVE_PARSER else ["a.txt"]),
     )
 
-    # ── the escape hatch ─────────────────────────────────────────────────────────────
-
     check(
         "CLAUDE_BASH_WRITE_FANOUT=0 disables it",
         extracted("echo x > a.txt", root, {"CLAUDE_BASH_WRITE_FANOUT": "0"}) == [],
     )
-
-    # ── the bulk-write cap ───────────────────────────────────────────────────────────
 
     many = root / "many"
     many.mkdir()
@@ -331,7 +323,7 @@ with tempfile.TemporaryDirectory() as tmp:
         len(extracted(f"echo hi | tee {cmd}", root)) == 8,
     )
 
-    # ── the fan-out itself needs no tempfile (#581) ─────────────────────────────────
+    # The fan-out itself needs no tempfile (#581)
     #
     # `OUTPUTS=$(mktemp) || exit 0` skipped every downstream hook when no tempfile could
     # be made. The hook is copied beside a stub chezmoi-guard.sh that always blocks,
@@ -391,7 +383,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "chezmoi-guard.sh did not finish" in no_tmp and "not evaluated" in no_tmp,
     )
 
-    # ── every downstream hook is bounded (#581) ─────────────────────────────────────
+    # Every downstream hook is bounded (#581)
     #
     # A downstream hook that hangs used to hold the fan-out until the harness killed it
     # at its own limit, taking every other hook's output with it. Each hook now gets the

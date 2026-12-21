@@ -95,7 +95,7 @@ def _survey(d: Path, transcripts: Path | None = None, days: int = 30):
     return memory_survey.survey(d, transcripts or (d / "__none__"), days, now=NOW)
 
 
-# --- dead index links: the only condition that fails the run ---------------------
+# Dead index links: the only condition that fails the run
 
 
 def test_dead_link_is_clean_when_every_pointer_resolves():
@@ -126,9 +126,6 @@ def test_dead_link_sets_exit_code_and_orphans_do_not():
             tmp_path / "second", "- [A](a.md)\n", {"a.md": "b", "orphan.md": "c"}
         )
         assert _main(["--memory-dir", str(clean), *hermetic])[0] == 0
-
-
-# --- orphans -------------------------------------------------------------------
 
 
 def test_orphan_is_clean_when_the_index_links_every_file():
@@ -189,9 +186,6 @@ def test_a_link_written_with_a_directory_prefix_still_resolves():
         assert s["orphans"] == []
 
 
-# --- duplicate candidates ------------------------------------------------------
-
-
 def test_duplicates_are_clean_when_bodies_share_no_phrasing():
     with _tmp() as tmp_path:
         d = _mem(
@@ -232,9 +226,6 @@ def test_frontmatter_is_excluded_from_duplicate_scoring():
             },
         )
         assert _survey(d)["duplicate_candidates"] == []
-
-
-# --- last-referenced -----------------------------------------------------------
 
 
 def _assistant(text: str) -> str:
@@ -405,9 +396,6 @@ def test_an_unreadable_transcript_leaves_the_slug_unreferenced():
             (t / "session.jsonl").chmod(0o644)
 
 
-# --- reported cost -------------------------------------------------------------
-
-
 def test_index_cost_counts_the_index_and_the_store_excludes_it():
     # The em-dash is three bytes and one character. The cost this reports is what the
     # model is charged, which tracks bytes, so the assertion encodes rather than len()s.
@@ -426,7 +414,7 @@ def test_a_link_repeated_in_the_index_is_counted_once():
         assert _survey(d)["index"]["pointer_links"] == 1
 
 
-# --- link titles carrying square brackets --------------------------------------
+# Link titles carrying square brackets
 #
 # The index really does carry
 # `- [A task tagged [config, deploy] is skipped …](file.md)`.
@@ -458,7 +446,7 @@ def test_bracketed_title_is_flagged_when_its_file_is_missing():
         assert _survey(d)["dead_links"] == ["gone.md"]
 
 
-# --- enforcement -----------------------------------------------------------------
+# Enforcement
 # Three outcomes, each with the input it must produce and an input it must not: a
 # memory whose cited check exists, one that cites nothing, and one whose cited check is
 # gone. The third is the interesting case: the memory claims an owner it no longer has.
@@ -628,7 +616,7 @@ def test_a_non_hook_path_gets_no_home_fallback():
         assert result["dangling"] and "test_elsewhere.py" in result["dangling"][0]
 
 
-# --- `enforceable: no` --------------------------------------------------------------
+# `enforceable: no`
 # The field exists so the ratio stops implying a backlog that does not exist. Every rule
 # below is an accept/reject pair, because a field that can retire any memory is worse
 # than no field.
@@ -760,7 +748,7 @@ def test_enforceable_yes_is_not_a_declaration():
         assert result["contradictions"] == []
 
 
-# --- --repo-root -----------------------------------------------------------------
+# --repo-root
 # The flag decides which tree a cited check is looked up in. The pair runs the same
 # memory against a tree that holds the check and one that does not; a flag main()
 # ignored would give both the same verdict.
@@ -801,7 +789,7 @@ def test_repo_root_flag_is_honoured_when_its_tree_lacks_the_check():
         assert result["dangling"] and "test_thing.py" in result["dangling"][0]
 
 
-# --- project slug derivation ---------------------------------------------------------
+# Project slug derivation
 # Claude Code keys memory to the primary checkout's path. A session in a linked worktree
 # must find the primary checkout's store, not a directory named after the worktree.
 
@@ -889,9 +877,6 @@ def test_outside_a_git_repository_the_slug_is_the_directory_itself():
         memory, _ = memory_survey.default_dirs(plain, home=home)
         slug = memory_survey.project_slug(plain)
         assert memory == home / ".claude" / "projects" / slug / "memory"
-
-
-# --- archive owners --------------------------------------------------------------
 
 
 def _archive(tmp_path: Path, files: dict[str, str], readme: str | None = None) -> Path:

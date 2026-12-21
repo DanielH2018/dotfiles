@@ -29,4 +29,3 @@ Rust API guidelines' documentation checklist
   cannot express, and thread-safety when `Send`/`Sync` alone does not settle it.
 - **Attributes before the doc comment are a mistake:** `#[derive(...)]` and `#[must_use]`
   go directly above the item, below the `///` block.
-- **TODO:** `// TODO: <link> - <explanation>`.

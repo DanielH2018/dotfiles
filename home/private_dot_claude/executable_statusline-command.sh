@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2154  # all data vars (cwd, model_id, …) are assigned by the eval'd jq block below
 shopt -s extglob  # needed before parse for the SGR-stripping pattern in put(), below
-# Claude Code status line — mirrors the Starship catppuccin_mocha theme, which is the
-# terminal's own theme too. 24-bit, not 256-color: the old
-# codes were documented as "approximate", and the terminal renders truecolor, so the
-# statusline can hit the exact palette every other surface uses.
+# Claude Code status line in the Starship catppuccin_mocha theme, which is the terminal's own
+# theme too. 24-bit, not 256-color, so it hits the exact palette every other surface uses.
 #   peach    #fab387 → 250;179;135   session name, dirty count
 #   yellow   #f9e2af → 249;226;175   path, warning thresholds
 #   green    #a6e3a1 → 166;227;161   git branch, ahead, healthy
@@ -13,7 +11,7 @@ shopt -s extglob  # needed before parse for the SGR-stripping pattern in put(), 
 #   red      #f38ba8 → 243;139;168   behind, over-threshold
 #   overlay0 #6c7086 → 108;112;134   dim: effort, low cost, duration
 
-# Single jq call to extract all fields at once (avoids fork overhead)
+# One jq call for all fields, to avoid fork overhead.
 eval "$(cat | jq -r '[
   "cwd=\(.workspace.current_dir // .cwd // "" | @sh)",
   "model_id=\(.model.id // "" | @sh)",
@@ -35,11 +33,9 @@ eval "$(cat | jq -r '[
   "dur_ms=\(.cost.total_duration_ms // "" | @sh)"
 ] | .[]')"
 
-# Shorten model name to a compact label. Derived from the id rather than enumerated, so a release
-# this script has never heard of (claude-opus-6, claude-sonnet-5-2, …) still labels itself.
-# A trailing date stamp (claude-haiku-4-5-20251001) and bare years are not version parts: the
-# version match requires 1-2 digit groups ending at a "-" or end-of-string, so "20251001" and
-# "2025" both fail to match and are ignored rather than becoming "haiku202".
+# Derived from the id rather than enumerated, so an unknown release still labels itself. The
+# version match takes 1-2 digit groups ending at a "-" or end-of-string, so a date stamp
+# (claude-haiku-4-5-20251001) or a bare year is not read as a version part.
 model_label="$model_name"
 if [[ "$model_id" =~ (opus|sonnet|haiku|fable|mythos) ]]; then
   model_family="${BASH_REMATCH[1]}"
@@ -52,7 +48,7 @@ if [[ "$model_id" =~ (opus|sonnet|haiku|fable|mythos) ]]; then
   model_label="${model_family}${model_ver}"
 fi
 
-# Shorten path: replace $HOME with ~, then truncate to last 3 segments
+# Replace $HOME with ~, then truncate to the last 3 segments.
 home="$HOME"
 short_cwd="${cwd/#$home/\~}"
 short_cwd=$(echo "$short_cwd" | awk -F'/' '{
@@ -61,26 +57,23 @@ short_cwd=$(echo "$short_cwd" | awk -F'/' '{
   else { print "…/" $(n-2) "/" $(n-1) "/" $n }
 }')
 
-# Git branch from cwd — use `git -C` only (no --git-dir) so it works in worktrees too
+# `git -C` only (no --git-dir), so it works in worktrees too.
 git_branch=""
 if git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git_branch=$(git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null \
                || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
 fi
 
-# Build output
-#
-# Segments are buffered rather than printed, so the tail of the script can pack them into lines
-# that fit the terminal. The CLI truncates any status line row wider than the terminal, so an
-# unpacked line silently loses its rightmost segments; it never wraps them for us. Packing at
-# segment boundaries also means a break can't land inside an escape sequence or a glyph.
+# Segments are buffered, so the tail of the script can pack them into lines that fit the
+# terminal: the CLI truncates a status line row wider than the terminal and never wraps it.
+# Packing at segment boundaries also keeps a break out of an escape sequence or a glyph.
 segs=()
 seg_widths=()
 pending=""
 pending_width=0
 
-# Buffer one printf's worth of output. Width is measured on the text with SGR sequences removed —
-# each segment carries ~20 invisible bytes, so measuring the coloured string wraps at half width.
+# Buffer one printf's worth of output. Width is measured with SGR sequences removed, or the
+# coloured string would wrap at half width.
 put() {
   local s plain
   # shellcheck disable=SC2059  # the caller's format string is the point of the helper
@@ -100,26 +93,19 @@ end_seg() {
 
 add() { put "$@"; end_seg; }
 
-# Segment: transcript credential leaks (red). First, so a narrow terminal cannot pack it
-# off the row. claude-transcript-scan writes this marker because neither of its unattended
-# callers keeps a verdict. The marker stays until the operator answers it with
-# `claude-transcript-scan --clear-pending` (after a rotation) or `--accept-baseline`, which
-# lists the fingerprints in this file's fourth column; `--through <timestamp>` then
-# baselines the rows up to that stamp without rescanning.
-# It used to be a SECURITY banner in session-context.sh's SessionStart output. That put
-# it in the model's context at every session start, while only the operator can act on
-# it (#693). A leak is a fact about the machine, so this reads it in any directory.
+# Transcript credential leaks. First, so a narrow terminal cannot pack it off the row. It is here
+# and not in session-context.sh because only the operator can act on it. claude-transcript-scan
+# writes the marker, which stays until the operator answers with
+# `claude-transcript-scan --clear-pending` (after a rotation) or `--accept-baseline`, which lists
+# the fingerprints in this file's fourth column; `--through <timestamp>` then baselines the rows
+# up to that stamp without rescanning.
 #
-# Two record types share the file, both `ts \t count \t detail`. A positive count is a
-# number of distinct findings: the scanner writes their fingerprints in a fourth column
-# and never counts one twice, so the sum below is a distinct total. A zero count is a scan
-# that did not cover everything, which needs saying separately: silence from a detector that
-# never ran looks exactly like a clean result. A zero row whose detail reads
-# `<n> source(s) failed to scan: <names>` is a partial run, where the other sources did
-# scan, so it is counted as incomplete rather than as could-not-run (#839). The segment
-# shows only the counts; the marker file is $CLAUDE_TRANSCRIPT_LEAK_PENDING or the default
-# below, and its third column says where the details are. `-s` comes first, so the common
-# case costs no fork.
+# Two record types share the file, both `ts \t count \t detail`. A positive count is a number of
+# distinct findings, never counted twice, so the sum below is a distinct total. A zero count is a
+# scan that did not cover everything, shown separately because silence from a detector that never
+# ran looks like a clean result. A zero row whose detail reads
+# `<n> source(s) failed to scan: <names>` is a partial run, counted as incomplete rather than as
+# could-not-run. `-s` comes first, so the common case costs no fork.
 leak_file="${CLAUDE_TRANSCRIPT_LEAK_PENDING:-$HOME/.claude/logs/transcript-leaks-pending}"
 if [[ -s "$leak_file" ]]; then
   read -r leak_found leak_down leak_partial < <(awk -F'\t' '
@@ -139,10 +125,8 @@ if [[ -s "$leak_file" ]]; then
   fi
 fi
 
-# Segment: otel-sweep-watch findings (red). Same shape as the transcript-leak segment above —
-# a standing "still true" state file rather than a one-shot notification, so it shows up here
-# on daniel-box, which has no desktop bus for the notify-send otel-sweep-watch also tries.
-# otel-sweep-watch itself clears the file on its next clean run; this segment only reads it.
+# otel-sweep-watch findings: a standing state file, because daniel-box has no desktop bus for the
+# notify-send it also tries. otel-sweep-watch clears the file on its next clean run.
 otel_findings_file="${XDG_STATE_HOME:-$HOME/.local/state}/otel-sweep-watch/findings-pending"
 if [[ -s "$otel_findings_file" ]]; then
   otel_count=$(grep -c . "$otel_findings_file" 2>/dev/null)
@@ -151,9 +135,8 @@ if [[ -s "$otel_findings_file" ]]; then
   fi
 fi
 
-# Segment: failed retention sweeps (red). retention-sweep-failed.service, the OnFailure=
-# handler of the hourly sweep, appends one line per failed run; the sweep unit deletes the
-# file after its next clean run. Same standing-state shape as the otel segment above.
+# Failed retention sweeps. retention-sweep-failed.service, the OnFailure= handler of the hourly
+# sweep, appends one line per failed run; the sweep unit deletes the file after a clean run.
 sweep_failed_file="${XDG_STATE_HOME:-$HOME/.local/state}/retention-sweep/failed"
 if [[ -s "$sweep_failed_file" ]]; then
   sweep_failed=$(grep -c . "$sweep_failed_file" 2>/dev/null)
@@ -174,8 +157,7 @@ add '\033[38;2;249;226;175m%s\033[0m' "$short_cwd"
 # Segment: worktree name (purple) — only shown in linked worktrees
 [[ -n "$worktree_name" ]] && add '\033[38;2;203;166;247m⎇ %s\033[0m' "$worktree_name"
 
-# Segment: git branch (aqua) + dirty indicator + ahead/behind
-# Cache git status for 3 seconds to avoid repeated forks on rapid redraws
+# Cache git status for 3 seconds, to avoid repeated forks on rapid redraws.
 if [[ -n "$git_branch" ]]; then
   _git_cache="${TMPDIR:-/tmp}/.claude-statusline-git-${cwd//\//_}"
   _cache_age=999
@@ -204,13 +186,10 @@ add '\033[38;2;137;180;250m%s\033[0m' "$model_label"
 # Segment: effort level (dim grey) — only shown when set and non-default (medium)
 [[ -n "$effort_level" && "$effort_level" != "medium" ]] && add '\033[38;2;108;112;134m%s\033[0m' "$effort_level"
 
-# Segment: context usage
-#
-# The CLI's own used_percentage divides by context_window_size, which it derives from a compiled
-# model table. Any model missing from that table falls back to 200000 — claude-opus-5 is absent
-# in 2.1.218, so 1M-window sessions pin at ctx:100% once past 200k tokens while the real usage is
-# a fifth of that. Recompute from the raw token count against the model's actual window, and
-# colour against the point where compaction really fires rather than a fixed 70/90.
+# The CLI's own used_percentage divides by context_window_size, and any model missing from its
+# compiled table falls back to 200000, which pins a 1M-window session at ctx:100%. Recompute from
+# the raw token count against the model's real window, and colour against the point where
+# compaction fires.
 ctx_window=""
 case "$model_id" in
   *'[1m]'*)                                        ctx_window=1000000 ;;
@@ -219,12 +198,10 @@ case "$model_id" in
   *claude-3-*|*haiku-4-5*|*sonnet-4-*|*opus-4-*)   ctx_window=200000 ;;
 esac
 
-# Unknown model — i.e. a release newer than both this script and the CLI's own table. Its
-# context_window_size is then the CLI's 200000 fallback and can't be trusted. A request can never
-# exceed its real window, so an observed token count above the declared size is proof the size is
-# understated; escalate on that proof rather than guessing a window up front. Escalations are
-# remembered per model id so the correction holds from token 0 in later sessions, instead of the
-# bar having to re-cross 200k every time.
+# Unknown model: its context_window_size is the CLI's 200000 fallback and cannot be trusted. A
+# request never exceeds its real window, so a token count above the declared size proves the size
+# understated, and only that proof escalates it. Escalations are remembered per model id, so the
+# correction holds from token 0 in later sessions.
 ctx_cache="${XDG_CACHE_HOME:-$HOME/.cache}/claude-statusline/context-windows"
 if [[ -z "$ctx_window" ]]; then
   ctx_window="$ctx_size"
@@ -286,8 +263,8 @@ if [[ -n "$used_int" ]]; then
   fi
 fi
 
-# Segment: prompt-cache expiry countdown — TTL tier auto-detected from the transcript
-# (ephemeral_1h vs ephemeral_5m cache_creation buckets). Hidden once the cache is cold.
+# Prompt-cache expiry countdown. The transcript's ephemeral_1h and ephemeral_5m cache_creation
+# buckets say which TTL applies. Hidden once the cache is cold.
 tp="$transcript_path"
 if [[ -z "$tp" && -n "$session_id" ]]; then
   # shellcheck disable=SC2012  # <session_id>.jsonl names are fixed-charset; ls|head just picks the first match
@@ -308,11 +285,8 @@ if [[ -n "$tp" && -r "$tp" ]]; then
       end' 2>/dev/null)
   if [[ -n "$cache_meta" ]]; then
     ts="${cache_meta%|*}"; ttl="${cache_meta#*|}"
-    # GNU `date -d` first, BSD `date -j -f` second — the same two-arm shape as the stat pair
-    # further up this file. Without the second arm the whole segment vanished on macOS rather
-    # than erroring: BSD date rejects -d, ts_epoch came back empty, and the guard below skipped
-    # in silence. BSD's parser also rejects fractional seconds and the trailing Z, so trim both
-    # off the transcript's ISO-8601 stamp first (it may carry either .mmmZ or a bare Z).
+    # GNU `date -d` first, BSD `date -j -f` second. BSD's parser rejects fractional seconds and
+    # the trailing Z, so trim both off the transcript's ISO-8601 stamp first.
     ts_epoch=$(date -d "$ts" +%s 2>/dev/null)
     if [[ -z "$ts_epoch" ]]; then
       bsd_ts="${ts%Z}"; bsd_ts="${bsd_ts%%.*}"
@@ -379,18 +353,15 @@ if [[ -n "$dur_ms" ]]; then
   add '\033[38;2;108;112;134m%s\033[0m' "$dstr"
 fi
 
-# Segment: Planka card (blue) — `planka status` reads the sidecar only, so this costs no
-# network call and no token. It prints nothing for an untracked branch or on a machine
-# with no work overlay, which is every machine but this one.
+# Planka card: `planka status` reads the sidecar only, so this costs no network call and no
+# token. It prints nothing for an untracked branch or on a machine with no work overlay.
 if command -v planka >/dev/null 2>&1; then
   planka_card="$(planka status 2>/dev/null | awk -F'\t' '$2 ~ /^card /{sub(/^card /, "", $2); print $2}')"
   [[ -n "$planka_card" ]] && add '\033[38;2;137;180;250m▤ %s\033[0m' "$planka_card"
 fi
 
-# Pack the buffered segments into terminal-width rows. Claude Code renders every line a status
-# line command emits but truncates any single line wider than the terminal, so without this the
-# right-hand segments (rate limits, cost, duration) just fall off the edge. COLUMNS is set by the
-# CLI for status line commands; the fallback only matters when running the script by hand.
+# Pack the buffered segments into terminal-width rows. The CLI sets COLUMNS for status line
+# commands; the fallback only matters when running the script by hand.
 end_seg
 width="${COLUMNS:-}"
 [[ "$width" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=100
@@ -406,7 +377,6 @@ for i in "${!segs[@]}"; do
     line_width=0
   fi
   # Segments carry no padding of their own; this is the one space between neighbours on a row.
-  # Per-segment padding on both sides used to double up into two.
   if (( line_width > 0 )); then
     line+=" "
     line_width=$(( line_width + 1 ))

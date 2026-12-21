@@ -227,7 +227,6 @@ const CITATION = /(?:^|[^/A-Za-z0-9_.-])([A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|py))
 // Bare names in the prose that are still not hooks. Each says why, and the last test below
 // fails on one that is no longer cited, so this list cannot quietly outlive its reasons.
 const NOT_A_HOOK = {
-  'allow-readonly-remote.sh': 'deleted in the claude-guard slice 3 cutover; homelab/SKILL.md cites it as what judge() ported',
   'conftest.py': 'pytest\'s own filename, in rules/python.md',
   'fanout.py': 'the server repo\'s fan-out entry point, in CLAUDE.md.tmpl\'s review-stage exemption (#837)',
   'land.sh': 'the server repo\'s merge tool, in pr-authoring/SKILL.md',

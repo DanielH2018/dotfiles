@@ -68,8 +68,6 @@ def log_lines(home_dir):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
 
-    # ── red-proof pair ───────────────────────────────────────────────────────────────
-
     home1 = root / "home-skill"
     home1.mkdir()
     run_hook(
@@ -104,8 +102,6 @@ with tempfile.TemporaryDirectory() as tmp:
         root,
     )
     check("a Bash event writes nothing", log_lines(home2) == [])
-
-    # ── name extraction, both kinds ─────────────────────────────────────────────────
 
     home3 = root / "home-agent"
     home3.mkdir()
@@ -165,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
         bool(lines) and lines[0].get("name") == "artifact-design",
     )
 
-    # ── ok reflects tool_response.is_error, IF the payload carries it ──────────────
+    # Ok reflects tool_response.is_error, IF the payload carries it
     # This pins the hook's own mapping (is_error:true -> ok:false), not a confirmed
     # harness contract -- no sampled PostToolUse payload was found carrying
     # tool_response.is_error for Skill/Agent. If the harness never sets it, `ok` is
@@ -190,7 +186,7 @@ with tempfile.TemporaryDirectory() as tmp:
         bool(lines) and lines[0].get("ok") is False,
     )
 
-    # ── a cwd outside any git repo still records the row ───────────────────────────
+    # A cwd outside any git repo still records the row
     # cwd_repo comes from `git rev-parse --git-common-dir`; when that lookup fails, the
     # fire count must still land, with cwd_repo falling back to the directory name.
 

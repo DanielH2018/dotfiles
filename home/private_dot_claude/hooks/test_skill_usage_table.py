@@ -174,10 +174,10 @@ with tempfile.TemporaryDirectory() as tmp:
         fired_idx is not None and never_idx is not None and fired_idx < never_idx,
     )
 
-    # ── the two red-proof cases: a naming mismatch and a corrupt line must be
+    # The two red-proof cases: a naming mismatch and a corrupt line must be
     #    VISIBLE, not silently absorbed into an all-zero table (this is the exact
     #    failure mode a scaffolding-delete-pass consumer cannot afford: it reads as
-    #    "delete everything installed"). ─────────────────────────────────────────
+    # "delete everything installed").
 
     check(
         "a log entry matching no installed name is surfaced as unmatched",
@@ -191,8 +191,6 @@ with tempfile.TemporaryDirectory() as tmp:
         "the corrupt line does not corrupt the count for a well-formed entry",
         fired_idx is not None and lines[fired_idx].split()[2] == "1",
     )
-
-    # ── worktree-prefixed names must fold into the bare skill, not split or vanish ──
 
     worktree_idx = next(
         (i for i, line in enumerate(lines) if "worktree-skill" in line), None

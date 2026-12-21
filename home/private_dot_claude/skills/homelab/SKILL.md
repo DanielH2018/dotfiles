@@ -36,7 +36,7 @@ server repo's `CLAUDE.md` is the authority for how a change reaches the cluster.
 ## Which ssh commands run without a prompt
 
 `ssh` sits in the permission `ask` list, but claude_guard's `readonly_remote_safe()` check
-(the claude-guard slice 3 port of `allow-readonly-remote.sh`) auto-approves a narrow
+auto-approves a narrow
 allowlist of provably read-only verbs. Anything outside it still prompts — that is working as
 intended, not a failure. Broadly allowed:
 

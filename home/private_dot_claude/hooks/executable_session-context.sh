@@ -28,12 +28,12 @@ case "$SOURCE" in
   *) exit 0 ;;
 esac
 
-# The transcript-leak SECURITY banner lived here until #693. Only the operator can act on
-# it, so it moved to the statusline (statusline-command.sh), out of the model's context.
+# The transcript-leak warning is in statusline-command.sh, because only the operator can act on it.
 
-# DECIDED: the git calls in this hook run without run_bounded, except `git status` below
-# (#661). The install-hook-shim run is bounded too (#664), since it is a script, not plumbing. They are local plumbing (rev-parse, log and rev-list over refs, stash list; no
-# fetch, no network), and they read refs and a few objects rather than the working tree.
+# DECIDED: the git calls in this hook run without run_bounded, except `git status` below. They
+# are local plumbing (rev-parse, log and rev-list over refs, stash list; no fetch, no network),
+# and they read refs and a few objects rather than the working tree. The install-hook-shim run is
+# bounded too, since it is a script.
 # A bound would add a tempfile and a timeout(1) fork to each for a hang no one has seen.
 # `git status --porcelain` is different: it walks the whole working tree, so its cost grows
 # with the repo, and it is bounded. The merge-conflict `git diff --diff-filter=U` also reads
@@ -71,11 +71,10 @@ if [ -n "$COMMON_DIR" ] && REPO_ROOT=$(cd "$COMMON_DIR/.." 2>/dev/null && pwd -P
     canon=$(cd "$entry" 2>/dev/null && pwd -P) || continue
     if [ "$canon" = "$REPO_ROOT" ]; then trusted=1; break; fi
   done
-  # Bounded (#664). A shim that hangs would otherwise hold this hook until the harness kills
-  # it at 5s, and that kill discards the whole repo-context block with nothing saying why.
-  # The shim measured 10ms, so 1s is wide headroom, and it leaves room for the 2s status
-  # bound below inside the 5s. SESSION_CONTEXT_TIMEOUT_S sets it, for the tests. A shim that
-  # did not finish, failed, or cannot run bounded is named instead of relayed.
+  # Bounded: a shim that hangs would hold this hook until the harness kills it at 5s, and that
+  # kill discards the whole repo-context block with nothing saying why. 1s leaves room for the 2s
+  # status bound below. SESSION_CONTEXT_TIMEOUT_S sets it, for the tests. A shim that did not
+  # finish, failed, or cannot run bounded is named instead of relayed.
   if [ "$trusted" -eq 1 ] && [ -x "$REPO_ROOT/bin/install-hook-shim" ]; then
     T_SHIM=${SESSION_CONTEXT_TIMEOUT_S:-1}
     if [ "$RB_LOADED" -ne 1 ]; then
@@ -95,13 +94,10 @@ if [ -n "$COMMON_DIR" ] && REPO_ROOT=$(cd "$COMMON_DIR/.." 2>/dev/null && pwd -P
   fi
 fi
 
-# Uncommitted changes, if any.
-#
-# Bounded (#581, #661), because status walks the working tree. Measured at 13-15ms warm and
-# 152ms cold on the server repo (2,358 tracked files), so 2s leaves wide headroom inside this
-# hook's 5s timeout. SESSION_CONTEXT_TIMEOUT_S sets it, for the tests. A status that did not
-# finish, failed, or cannot run bounded is named: silence here reads as a clean tree. A
-# byte-capped status is fine, since only its first 20 lines are shown.
+# Bounded, because status walks the working tree: 2s leaves wide headroom inside this hook's 5s
+# timeout. SESSION_CONTEXT_TIMEOUT_S sets it, for the tests. A status that did not finish,
+# failed, or cannot run bounded is named: silence here reads as a clean tree. A byte-capped
+# status is fine, since only its first 20 lines are shown.
 DIRTY=''
 T_STATUS=${SESSION_CONTEXT_TIMEOUT_S:-2}
 if [ "$RB_LOADED" -ne 1 ]; then

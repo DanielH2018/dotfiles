@@ -17,8 +17,6 @@ paths:
 
 Google publishes no SQL style guide. These rules apply `comments.md` to migrations and
 queries.
-A rule below that requires a doc comment or a header applies only where the repo already
-carries one; otherwise match the neighbouring files.
 
 - **A migration file opens with a header comment** stating the intent in one sentence and
   whether it is reversible. A destructive step names the expand → migrate → contract
@@ -31,4 +29,3 @@ carries one; otherwise match the neighbouring files.
   saying what the rows it selects mean in the domain.
 - **Use `--` line comments.** Reserve `/* */` for a block a formatter should re-wrap, and
   never for a hint syntax the engine reads (`/*+ ... */`) unless a hint is meant.
-- **TODO:** `-- TODO: <link> - <explanation>`.

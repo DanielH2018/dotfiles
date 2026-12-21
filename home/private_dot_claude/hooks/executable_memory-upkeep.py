@@ -117,19 +117,12 @@ PATHISH = re.compile(r"^[\w.@+-]+(?:/[\w.@+-]+)+/?$")
 # not one either, so a marker inside the same sentence's aside still counts.
 SENTENCE_BREAK = re.compile(r"[.!?][ \n]|\n[ \t]*\n")
 
-# Cap the report. A run that names thirty memories is not a nudge, it is a wall, and the
-# session start banner is not the place for it.
+# Cap the report: a run that names thirty memories is not read.
 MAX_REPORTED = 10
 
-# The index-size cap. Not a hard limit on anything — a point at which appending another
-# line should stop being automatic.
-#
-# A ratchet, set just above the current count rather than at some ideal size. The index
-# was cut from 92 entries to 80 in the same pass that added this check, so a cap of 50
-# would have fired at every session start with no reachable target — and a warning
-# nobody can satisfy is a warning everybody learns to skip. 85 stays silent after that
-# cleanup and speaks again once a few more entries accumulate. Lower it when the index
-# is genuinely smaller, not before.
+# The index-size cap: the point at which appending another line stops being automatic. A
+# ratchet set just above the count, because a cap no cleanup can reach fires at every
+# session start and teaches everyone to skip it. Lower it when the index is smaller.
 DEFAULT_MAX_ENTRIES = 85
 
 # Every entry in the index is a markdown link bullet. Prose lines, headings and blank
@@ -167,12 +160,8 @@ def memory_dir(config_dir: Path, repo: Path) -> Path | None:
 def candidate_paths(text: str) -> set[str]:
     found = set()
     for span in BACKTICKED.findall(text):
-        # A span is either a bare path or a command line that names one. Splitting on
-        # whitespace covers both: a bare path is a single word and survives unchanged.
-        # Without the split, the most common way a memory names a script — inside the
-        # command that runs it — was invisible, because the span holds spaces and
-        # PATHISH rejects it whole. `uv run python scripts/prune_worktrees.py --prune`
-        # was the live example, and that script had moved to scripts/dev/.
+        # A span is either a bare path or a command line that names one, and PATHISH
+        # rejects a span holding spaces whole, so split on whitespace first.
         for token in span.split():
             token = token.strip().rstrip(".,;:)")
             if PATHISH.match(token):
@@ -262,10 +251,9 @@ def already_says_it_is_gone(text: str, token: str) -> bool:
         "superseded",
         "which no longer",
     )
-    # The bare token, not a backtick-wrapped one. Since candidate_paths started reading
-    # inside command spans, a path can be mentioned without backticks of its own, and a
-    # backtick-wrapped needle finds no occurrence at all — which reads as "no mention
-    # carried a marker" and reports every such path unsuppressably.
+    # The bare token, not a backtick-wrapped one: candidate_paths also reads inside
+    # command spans, where a path has no backticks of its own, and a wrapped needle
+    # would find nothing and report every such path unsuppressably.
     needle = token
     seen = False
     start = 0
@@ -308,18 +296,14 @@ def stale_paths(text: str, tree: Tree) -> list[str]:
     return sorted(gone)
 
 
-# ── the enforced-entry half ──────────────────────────────────────────────────────────
+# An index entry marked [ENFORCED] or (SCOPED) points at a test or a hook, and nothing
+# re-reads the pointer when that check is renamed or retired. A pointer to nothing tells
+# the reader a hazard is handled when it is not.
 #
-# An index entry marked [ENFORCED] or (SCOPED) is prose that was promoted to a test or a
-# hook and kept as a pointer. The pointer outlives the check: nothing re-reads it when
-# the test is renamed or the hook retired, and a pointer to nothing is the worst memory
-# in the index — it tells the reader a hazard is handled when it is not.
-#
-# Two states, and the policy between them comes from the index's own definition. A FULL
-# entry (marked ENFORCED, not SCOPED) is a pointer-only stub: once its check is gone it
-# has nothing left to say and is reported as retirable. A SCOPED entry keeps a body
-# describing what the check does NOT cover, so its stale check is reported as a stale
-# reference and never as a retire suggestion.
+# A full entry (ENFORCED, not SCOPED) is a pointer-only stub, so once its check is gone
+# it is reported as retirable. A SCOPED entry keeps a body describing what the check
+# does not cover, so its stale check is reported as a stale reference and never as a
+# retire suggestion.
 
 # A bare `::name`, relative to the last file the same sentence named — the index writes
 # "paired in `a/test_b.py::test_c` (with `::test_d`)".
@@ -439,12 +423,9 @@ def count_pointers(text: str) -> int:
     return sum(1 for line in text.splitlines() if line.startswith(POINTER_PREFIX))
 
 
-# ── the report sections ──────────────────────────────────────────────────────────────
-#
-# Each prints nothing when it has nothing to say. This runs at every session start,
-# where an all-clear line every time is the fastest way to train someone to stop
-# reading. They are separate functions so that one section going quiet can never end
-# the run before the next one reads the tree.
+# Each section prints nothing when it has nothing to say, because an all-clear line at
+# every session start trains the reader to skip it. They are separate functions so that
+# one going quiet cannot end the run before the next one reads the tree.
 
 
 def report_stale_paths(memories: Path, tree: Tree) -> None:

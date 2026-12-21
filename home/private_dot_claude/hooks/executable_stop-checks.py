@@ -91,10 +91,8 @@ TAG = "[stop-checks:{}]"
 FEEDBACK_PREFIX = "Stop hook feedback:"
 
 # Messages the app or another session sends into the conversation. Each opens a turn the
-# operator did not, so the walk back to the operator's prompt reads past them. Without
-# this, a CI event or a side session's report reset every turn check: on 2026-10-21
-# git-state blocked one session six times in ten minutes, three of them after such a
-# message. A `<system-reminder>` is not here: it can open the operator's own prompt.
+# operator did not, so the walk back to the operator's prompt reads past them. A
+# `<system-reminder>` is not here: it can open the operator's own prompt.
 AUTOMATED_TURN_PREFIXES = (
     "<ci-monitor-event",
     "<task-notification",
@@ -348,17 +346,12 @@ class Session:
         return any(tag in text for text in self.feedback)
 
 
-# ------------------------------------------------------------------ git-state
-
 PROTECTED_BRANCHES = ("main", "master", "production", "release")
 
-# DECIDED: every git call here carries a 2s timeout, and a call that fails or times
-# out reads as "nothing to report" (#661). They are local ref and index reads. The
-# three that walk the tree (`diff --name-only`, `ls-files --others`, and
-# `diff --diff-filter=U` during a merge) measured 3-10ms on the server repo's 2,358
-# files. A check that could not run must let the stop stand: blocking on it forces a
-# turn for nothing the session can fix, and the harness lets the stop through at the
-# hook's 10s timeout anyway.
+# DECIDED: every git call here carries a 2s timeout, and a call that fails or times out
+# reads as "nothing to report". They are local ref and index reads. A check that could
+# not run must let the stop stand: blocking on it forces a turn for nothing the session
+# can fix, and the harness lets the stop through at the hook's 10s timeout anyway.
 GIT_TIMEOUT_S = 2
 
 
@@ -434,9 +427,8 @@ def git_state(turn: Turn) -> str | None:
     vault = _vault_dir(turn.env)
     if vault and _git(cwd, "rev-parse", "--show-toplevel") == vault:
         return None
-    # DanielH2018/server was exempt too until 2026-08-21. Its master is a production
-    # deploy trigger reachable only through a PR, so that exemption switched the guard
-    # off in the one repo where it mattered most. Only dotfiles commits to main.
+    # DanielH2018/server is not exempt: its master is a production deploy trigger
+    # reachable only through a PR. Only dotfiles commits to main.
     if "dotfiles" in (_git(cwd, "remote", "get-url", "origin") or ""):
         return None
 
@@ -475,11 +467,9 @@ def git_state(turn: Turn) -> str | None:
             "or confirm with the user that discarding them is intentional."
         )
     # Last, because an untracked file is the least likely of the three to be work in
-    # progress and the most likely to be deliberate. It is also the common case: of 54
-    # dirty_exit events in sessions.log, 52 were on master, and 12 in one afternoon were
-    # one finished evaluation nobody committed. `--exclude-standard` lets .gitignore
-    # answer for build output. The reason names every exit, including leaving the file,
-    # because an untracked file has no history to recover it from.
+    # progress and the most likely to be deliberate. `--exclude-standard` lets
+    # .gitignore answer for build output. The reason names every exit, including leaving
+    # the file, because an untracked file has no history to recover it from.
     untracked = _first_lines(_git(cwd, "ls-files", "--others", "--exclude-standard"))
     if untracked:
         return (
@@ -490,9 +480,6 @@ def git_state(turn: Turn) -> str | None:
             "not guess — say which you chose and why."
         )
     return None
-
-
-# ------------------------------------------------------------------ artifact-link-last
 
 
 def _artifact_url(env: dict) -> re.Pattern[str]:
@@ -529,8 +516,6 @@ def artifact_link_last(turn: Turn) -> str | None:
         "line is the link."
     )
 
-
-# ------------------------------------------------------------------ evidence-for-claims
 
 # A claim, and the Bash commands that count as having run the thing claimed. The
 # command patterns are a lower bound on test and lint runners: a claim backed by a
@@ -589,8 +574,6 @@ def evidence_for_claims(turn: Turn) -> str | None:
     )
 
 
-# ------------------------------------------------------------------ phone-handoff
-
 # A sentence that ends the reply's last paragraph on a question mark, allowing for
 # closing emphasis, quotes or brackets.
 ENDS_ON_QUESTION = re.compile(r"\?[*_\"')\]]*\s*$")
@@ -634,8 +617,6 @@ def phone_handoff(turn: Turn) -> str | None:
         "Do not repeat the reply. If the reply asks nothing of them, stop again."
     )
 
-
-# ------------------------------------------------------------------ tests-for-source
 
 SOURCE_EXT = re.compile(
     r"\.(?:py|js|mjs|cjs|ts|tsx|jsx|go|rs|java|kt|rb|sh|bash|php|swift|c|cc|cpp|h)$"
@@ -693,8 +674,6 @@ def tests_for_source(turn: Turn) -> str | None:
     )
 
 
-# ------------------------------------------------------------------ test-hygiene
-
 HYGIENE_SKILL = "test-scenario-hygiene"
 
 # A test definition in the frameworks the rules cover: pytest, node:test/jest/mocha,
@@ -751,8 +730,6 @@ def test_hygiene(turn: Turn) -> str | None:
         "again. This fires once per session."
     )
 
-
-# ------------------------------------------------------------------ migration
 
 MIGRATION_PATH = re.compile(
     r"/(?:migrations?|db/migrate)/[^/]+\.(?:sql|py|rb|js|ts|go)$"

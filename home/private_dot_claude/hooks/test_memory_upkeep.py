@@ -72,12 +72,9 @@ with tempfile.TemporaryDirectory() as tmp:
     def stale(text):
         return mod.stale_paths(text, mod.Tree(repo))
 
-    # ── it finds what it should ──────────────────────────────────────────────────────
-
     check(
         "a deleted file is reported",
-        stale("The check lives in `k8s/roles/gone.yml`.")
-        == ["k8s/roles/gone.yml"],
+        stale("The check lives in `k8s/roles/gone.yml`.") == ["k8s/roles/gone.yml"],
     )
     check(
         "a file that still exists is not reported",
@@ -91,8 +88,6 @@ with tempfile.TemporaryDirectory() as tmp:
         "trailing sentence punctuation is stripped",
         stale("See `docs/gone.md`.") == ["docs/gone.md"],
     )
-
-    # ── it stays quiet on everything that is not a repo path ─────────────────────────
 
     check("a git ref is not a path", stale("`refs/heads/main` is the default") == [])
     check(
@@ -115,7 +110,7 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     check("prose with a slash is ignored", stale("either `and/or` works") == [])
 
-    # ── a memory that names a path BECAUSE it is gone ────────────────────────────────
+    # A memory that names a path BECAUSE it is gone
     #
     # The dominant false positive on the first real run: three of the four memories
     # reported were describing an absence, not asserting a presence, and each was
@@ -190,7 +185,7 @@ with tempfile.TemporaryDirectory() as tmp:
         == ["docs/retired-hosts.md"],
     )
 
-    # ── the [ENFORCED]/(SCOPED) index pass ───────────────────────────────────────────
+    # The [ENFORCED]/(SCOPED) index pass
     #
     # A marked entry points at a check. The pointer outlives the check when the test is
     # renamed or moved, and a file that still exists says nothing about a symbol inside
@@ -249,8 +244,6 @@ with tempfile.TemporaryDirectory() as tmp:
         == [("a.md", False), ("b.md", True), ("c.md", True), ("d.md", False)],
     )
 
-    # ── end to end ───────────────────────────────────────────────────────────────────
-
     subprocess.run(
         ["git", "init", "-q", "-b", "main", "."], cwd=repo, capture_output=True
     )
@@ -285,7 +278,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("skips the index", "MEMORY.md" not in loud.stdout)
     check("exits 0 when it reports", loud.returncode == 0)
 
-    # ── the worktree case ────────────────────────────────────────────────────────────
+    # The worktree case
     # Memory is keyed to the main checkout, so a session in .claude/worktrees/<name>
     # has to resolve back to it or this hook is silent in most of the repo's sessions.
     # The default branch decides whether a path exists (`Tree`). A file the default
@@ -468,7 +461,7 @@ with tempfile.TemporaryDirectory() as tmp:
     )
 
 
-# ── index size: the counting rule ────────────────────────────────────────────────────
+# Index size: the counting rule
 
 check("a pointer line counts", mod.count_pointers("- [a](a.md) — thing\n") == 1)
 check(
@@ -484,7 +477,7 @@ check(
 check("an empty index counts zero", mod.count_pointers("") == 0)
 
 
-# ── index size: end to end ───────────────────────────────────────────────────────────
+# Index size: end to end
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -556,7 +549,7 @@ with tempfile.TemporaryDirectory() as tmp:
         outside.returncode == 0 and outside.stdout == "",
     )
 
-    # ── the worktree case, for the index ─────────────────────────────────────────────
+    # The worktree case, for the index
     # Memory is keyed to the main checkout, so a session in .claude/worktrees/<name>
     # must resolve back to it. Without that, the check is silent in exactly the
     # sessions this repo spends most of its time in.
@@ -596,7 +589,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a worktree is silent under the cap", run(wt).stdout == "")
     write_index(92)
 
-    # ── both halves in one run ───────────────────────────────────────────────────────
+    # Both halves in one run
     # What the merge added. Each section is gated on its own opt-out, and a section with
     # nothing to say must not end the run before the other one reads the tree.
     (repo / "docs").mkdir()
@@ -632,9 +625,6 @@ with tempfile.TemporaryDirectory() as tmp:
         "no index is a silent no-op",
         missing.returncode == 0 and missing.stdout == "",
     )
-
-
-# ── index findings ───────────────────────────────────────────────────────────────────
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()
