@@ -12,16 +12,18 @@ def read(*words: str) -> Reading:
     return TABLE.read([Known(word) for word in words])
 
 
-def test_each_spelling_gives_the_same_reading():
-    want = read("--force", "--option=x", "a")
-    assert want.options == (("force", None), ("option", Known("x")))
-    for words in ("-fox a", "-f -o x a", "--forc --opt x a", "a -f --option x"):
-        assert read(*words.split()) == want, words
-
-
 FLAGS = {"force": ["-f", "--force", "--fo"], "q": ["-q"]}
 VALUED = {
-    "option": ["-o{}", "-o {}", "--option={}", "--option {}", "--op={}", "-qo{}", "-fo {}"],
+    "option": [
+        "-o{}",
+        "-o {}",
+        "--option={}",
+        "--option {}",
+        "--op={}",
+        "--opt {}",
+        "-qo{}",
+        "-fo {}",
+    ],
     "with": ["--with={}", "--with {}"],
 }
 values = st.sampled_from(["x", "a=b", "-f", "1"])

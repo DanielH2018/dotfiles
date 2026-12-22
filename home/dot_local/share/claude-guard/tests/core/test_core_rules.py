@@ -1,9 +1,8 @@
 """Every rule against its own examples, and the promises the whole guard makes about them."""
 
-import json
 import shlex
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import fields, is_dataclass, replace
 
 import pytest
 from hypothesis import given
@@ -239,5 +238,15 @@ def test_rules_are_independent_of_their_order_and_of_each_other(example, rules, 
     assert refusals(text, kept) == refusals(text) & {rule.id for rule in kept}
 
 
+def is_data(value: object) -> bool:
+    """Whether a value is text, a number, or a tuple or dataclass of those."""
+    if is_dataclass(value):
+        return all(is_data(getattr(value, field.name)) for field in fields(value))
+    if isinstance(value, tuple):
+        return all(map(is_data, value))
+    return isinstance(value, str | int)
+
+
 def test_no_rule_holds_code():
-    json.dumps([vars(rule) for rule in RULES], default=lambda each: vars(each))
+    assert [rule.id for rule in RULES if not is_data(rule)] == []
+    assert not is_data(replace(RULES[0], when=(lambda command: True,)))

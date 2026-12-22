@@ -40,14 +40,21 @@ def test_no_stage_imports_a_later_one():
                 assert all(ORDER.index(each) < ORDER.index(name) for each in used), name
 
 
+def imported(tree: ast.Module) -> set[str]:
+    """Every module a file imports, in either form."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found |= {each.name for each in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            found.add(node.module or "")
+    return found
+
+
 def test_only_two_modules_run_a_program():
-    runs = {
-        name
-        for name, tree in trees().items()
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import) and any(each.name == "subprocess" for each in node.names)
-    }
+    runs = {name for name, tree in trees().items() if "subprocess" in imported(tree)}
     assert runs == {"syntax", "facts"}  # shfmt, and git for the current branch
+    assert "subprocess" in imported(ast.parse("from subprocess import run"))
 
 
 def test_only_the_key_file_rule_reads_the_text_as_typed():

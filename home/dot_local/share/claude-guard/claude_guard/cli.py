@@ -31,7 +31,6 @@ import sys
 from pathlib import Path
 
 from claude_guard import prompt_tool
-from claude_guard.core import explain as core
 from claude_guard.deny import deny
 from claude_guard.hook import (
     ASK_JSON,
@@ -44,6 +43,7 @@ from claude_guard.hook import (
 )
 from claude_guard.protected_paths import FILE_REASON, FILE_RULE, protects_file
 from claude_guard.segment import Parsed, parse
+from claude_guard.side_by_side import log_core_answer
 
 
 def to_json_shape(p: Parsed) -> dict:
@@ -84,6 +84,8 @@ def cmd_explain(args: argparse.Namespace) -> int:
 
 
 def cmd_core(args: argparse.Namespace) -> int:
+    from claude_guard.core import explain as core  # the hooks here have no use for it
+
     lines, silent = core.explain(args.command)
     print("\n".join(lines))
     return 0 if silent else 1
@@ -183,12 +185,15 @@ def cmd_permission_request(args: argparse.Namespace) -> int:
 
 def cmd_pre_tool_use(args: argparse.Namespace) -> int:
     # The deny-path failure contract: an exception reaching here prints ask, exit 0.
+    text = ""
     try:
-        out = pre_tool_use(sys.stdin.read(), os.environ)
+        text = sys.stdin.read()
+        out = pre_tool_use(text, os.environ)
     except Exception:
         out = ASK_JSON
     if out:
         print(out)
+    log_core_answer(text, out, os.environ)
     return 0
 
 

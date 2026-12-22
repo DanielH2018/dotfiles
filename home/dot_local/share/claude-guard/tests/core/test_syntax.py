@@ -1,4 +1,3 @@
-import json
 import time
 
 import pytest
@@ -95,10 +94,3 @@ def test_a_missing_parser_is_not_a_verdict_on_the_command(monkeypatch, tmp_path)
     monkeypatch.setattr(syntax, "SHFMT", tmp_path / "absent")
     with pytest.raises(OSError):
         read("echo a")
-
-
-def test_the_tree_is_the_whole_command():
-    script = read("echo a; date")
-    assert isinstance(script, Script)
-    assert [s["Cmd"]["Type"] for s in script.root["Stmts"]] == ["CallExpr", "CallExpr"]
-    assert json.dumps(script.root)

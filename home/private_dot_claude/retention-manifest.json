@@ -220,6 +220,17 @@
     "notes": "one line per Skill/Agent tool call, appended by executable_skill-usage-log.sh; same shape and cap as G13 (history.jsonl). Not from an audit finding -- added with the hook itself, since an unbounded per-invocation log is the exact failure mode G13/G8 already exist to cap."
   },
   {
+    "id": "G22",
+    "path": "~/.claude/logs/guard-core.jsonl",
+    "kind": "file",
+    "rule": "truncate-lines",
+    "cap": "keep last 100000",
+    "grace": null,
+    "owner": "retention-sweep",
+    "finding": null,
+    "notes": "one line per Bash or file-tool call, appended by claude_guard/side_by_side.py where CLAUDE_GUARD_CORE_LOG is 1. The cap holds more than two weeks of one host's calls, and the comparison needs one."
+  },
+  {
     "id": "G20",
     "path": "~/.claude/artifacts/**/*",
     "kind": "file-glob",

@@ -22,8 +22,15 @@ env switch. Spec: `docs/specs/2026-09-06-claude-guard-design.md` (dotfiles repo)
 ## The rewritten core
 
 `claude_guard/core/` is the replacement for the deny rules, built one stage at a time beside the
-code it replaces. No hook uses it. `claude-guard core '<command>'` prints what it makes of a
-command.
+code it replaces. It decides nothing yet. `claude-guard core '<command>'` prints what it makes of
+a command.
+
+Where `CLAUDE_GUARD_CORE_LOG` is `1`, the PreToolUse hook also logs the core's answer beside its
+own, in `~/.claude/logs/guard-core.jsonl`. `side_by_side.py` runs the core in a process of its own
+after the hook has answered. The log holds the call's id and never its command. To list the calls
+where only one of the two refuses:
+
+    jq -c 'select((.old == "deny") != (.new != []))' ~/.claude/logs/guard-core.jsonl
 
 - **It refuses or stays silent, and never approves.** Auto mode's classifier decides the rest.
 - **A command it cannot read is refused, with a request to rewrite it.** A word whose value is
