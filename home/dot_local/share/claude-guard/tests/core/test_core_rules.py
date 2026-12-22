@@ -66,7 +66,7 @@ def with_condition(name: str) -> list[tuple[Rule, str]]:
 
 def test_a_secret_kept_in_a_variable_is_not_shown():
     examples = with_condition("shown")
-    assert {rule.id for rule, _ in examples} == {"print-credential"}
+    assert {rule.id for rule, _ in examples} == {"print-credential", "unit-environment"}
     for rule, text in examples:
         assert refusals(f"x=$({text})", (rule,)) == set(), text
         assert refusals(f"{{ {text}; }} > /dev/null", (rule,)) == set(), text
@@ -200,7 +200,7 @@ CONTEXTS = [
     "echo $( {}\n)",
     'echo "$( {}\n)"',
     "f() {{ {}\n}}; f",
-    "{{ {}\n}} &",
+    DETACHED := "{{ {}\n}} &",
 ]
 
 
@@ -209,7 +209,8 @@ def test_a_refused_command_stays_refused_inside_other_shell(example, contexts):
     name, text = example
     for context in contexts:
         text = context.format(text)
-    assert name in refusals(text), text
+    # A wait that the shell goes on without holds nobody up.
+    assert name in refusals(text) or (name == "wait-by-hand" and DETACHED in contexts), text
 
 
 QUOTED = [

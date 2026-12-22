@@ -45,6 +45,11 @@ def last(text: str) -> Command:
         ("ssh host git push", ["ssh"]),
         ("ssh -o A=b -p 22 u@host 'git push'", ["ssh"]),
         ("ssh host <<'E'\ngit push\nE", ["ssh"]),
+        ("ssh host -t -p 22 git push", ["ssh"]),
+        ("ssh -t host -- git push", ["ssh"]),
+        ("ssh host bash -s <<'E'\ngit push\nE", ["ssh", "bash"]),
+        ("ssh host 'cd a && bash' <<'E'\ngit push\nE", ["ssh", "bash"]),
+        ("env - A=1 git push", ["env"]),
         ("ssh host \"bash -c 'git push'\"", ["ssh", "bash"]),
         ("find . -name x -exec git push \\;", ["find"]),
         ("find . -execdir git push +", ["find"]),
@@ -65,6 +70,20 @@ def test_a_wrapped_command_is_listed(text, via):
 )
 def test_a_wrapper_that_runs_nothing_lists_only_itself(text):
     assert len(commands(text)) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ssh host 'cat > a' <<'E'\ngit push\nE",
+        "ssh host 'a | bash' <<'E'\ngit push\nE",
+        "ssh host 'bash < a' <<'E'\ngit push\nE",
+        "bash 3<<'E'\ngit push\nE",
+        "bash <<'E'\nbash\nE",
+    ],
+)
+def test_a_heredoc_that_no_shell_reads_runs_nothing(text):
+    assert "git" not in [command.name for command in commands(text)]
 
 
 def test_the_words_a_wrapper_adds_are_unknown():
@@ -157,6 +176,18 @@ def test_a_wildcard_and_the_home_folder_keep_their_names():
     assert last('ls "$HOME"/a').words[1] == made([HOME, "/a"])
     assert last("ls '~/a' \\*").words[1:] == (Known("~/a"), Known("*"))
     assert last('ls ~"/a"').words[1] == made([Hole(), "/a"])
+
+
+def test_braces_keep_what_is_before_them():
+    assert last("ls ~/a/{b,c}.d").words[1] == Partial((HOME, "/a/", Hole()), "any")
+    assert last("ls x\\{y{b,c}").words[1] == Partial(("x", Hole()), "any")
+    assert last("ls {b,c}").words[1] == ANY
+
+
+def test_a_test_is_listed_with_every_word_it_looks_at():
+    (test, inner) = commands("[[ -f a && ( ~/b == c || -n $(d) ) ]]")
+    assert test.words == (Known("[["), Known("a"), made([HOME, "/b"]), Known("c"), ANY)
+    assert (inner.name, inner.inside, inner.captured) == ("d", 0, True)
 
 
 @pytest.mark.parametrize("text", ["env " * 50 + "a", "eval a;" * 200])

@@ -90,13 +90,13 @@ class Scene:
                 family.add(other)
         return {self.commands[member].name or "" for member in family}
 
-    def readers(self, index: int) -> list[Invocation | None]:
-        """The commands that the output of the one at `index` is piped into, without the
-        wrappers around them."""
+    def readers(self, index: int) -> list[int]:
+        """The indexes of the commands that the output of the one at `index` is piped into,
+        without the wrappers around them."""
         source: int | None = index
         while source is not None:
             fed = [
-                self.invocations[other]
+                other
                 for other, command in enumerate(self.commands)
                 if command.stdin_from == source
                 and all(each.wrapper != other for each in self.commands)
@@ -163,7 +163,7 @@ class Runs:
             and (not self.fed_by or _any(self.fed_by, scene.names(command.stdin_from)))
             and (not self.inside or _any(self.inside, scene.names(command.inside)))
             and not (self.shown and command.captured)
-            and not (self.foreground and scene.facts.background)
+            and not (self.foreground and (scene.facts.background or command.background))
             and (not self.sets or _any(self.sets, {each.name for each in command.assigns}))
             and (not self.installed or (here and scene.facts.has(self.installed)))
         )

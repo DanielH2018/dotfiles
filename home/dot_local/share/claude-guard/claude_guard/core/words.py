@@ -104,19 +104,22 @@ def text(words: Sequence[Word], holes: list[Hole]) -> str:
 def word(node: Any, holes: Sequence[Hole] = ()) -> Word:
     """The word that a shfmt Word node stands for."""
     nodes = node.get("Parts") or ()
-    if _has_braces(nodes):
-        return ANY
+    braces = _has_braces(nodes)
     found: list[str | Hole] = []
     split = False
     for index, part in enumerate(nodes):
         match part["Type"]:
             case "Lit":
                 after = "".join(_unescaped(later) for later in nodes[index + 1 :])
-                for piece in _bare(part["Value"], after, first=index == 0):
+                value = part["Value"]
+                value, brace, rest = value.partition("{") if braces else (value, "", "")
+                for piece in _bare(value, brace + rest + after, first=index == 0):
                     filled = _filled(piece, holes)
                     split |= piece == WILDCARD
                     split |= isinstance(piece, str) and _splits(filled)
                     found += filled
+                if brace:  # every word the braces make starts with what is before them
+                    return made([*found, Hole()], "any")
             case "SglQuoted":
                 value = part.get("Value", "")
                 found += [Hole()] if part.get("Dollar") else _filled(value, holes)

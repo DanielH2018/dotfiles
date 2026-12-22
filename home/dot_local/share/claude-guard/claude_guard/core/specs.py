@@ -8,7 +8,7 @@ option leaves its reading incomplete, so a rule with an exception stays silent o
 from collections.abc import Mapping
 
 from claude_guard.core.options import Table, table
-from claude_guard.core.wrappers import SHELL
+from claude_guard.core.wrappers import SHELL, SHELLS
 
 LENIENT = table()
 
@@ -25,10 +25,9 @@ PROGRAMS: Mapping[str, Table] = {
         "--git-dir,work-tree,namespace,super-prefix,config-env=", "--exec-path[=]",
         "--bare,no-replace-objects,literal-pathspecs,no-optional-locks,no-advice",
     ),
-    "git diff": table("s no-patch", "q quiet", "-pwbRz", "U unified[=]", "-GSOMCDB[=]",
-                      _GIT_LOG, _GIT_LOG_VALUES, abbreviates=True),
-    "git show": table("s no-patch", "q quiet", "-pwbRz", "U unified[=]", "-GSOMCDB[=]",
-                      _GIT_LOG, _GIT_LOG_VALUES, abbreviates=True),
+    **dict.fromkeys(("git diff", "git show"), table(
+        "s no-patch", "q quiet", "-pwbRz", "U unified[=]", "-GSOMCDB[=]", _GIT_LOG,
+        _GIT_LOG_VALUES, abbreviates=True)),
     "git log": table("s no-patch", "q quiet", "p patch", "u patch", "-wbRzcm", "U unified[=]",
                      "n max-count=", "-0123456789", "-GSOMCDBL[=]", _GIT_LOG, _GIT_LOG_VALUES,
                      abbreviates=True),
@@ -50,7 +49,7 @@ PROGRAMS: Mapping[str, Table] = {
     "git config": table(
         "f file=", "--global,system,local,worktree,get,get-all,get-regexp,unset,unset-all,add",
         "--replace-all,list,show-origin,show-scope,name-only,bool,int,path,includes", "l list",
-        "e edit", "z null", "--blob,type,default=",
+        "e edit", "z null", "--blob,type,default=", "--remove-section,rename-section",
     ),
     "gh": table("R repo=", "--hostname,json,jq,template=", "q jq="),
     "gh auth status": table("t show-token", "h hostname=", "a active", "--json,jq,template="),
@@ -86,8 +85,7 @@ PROGRAMS: Mapping[str, Table] = {
     "docker": table("H host=", "c context=", "l log-level=", "D debug", "--config="),
     "docker inspect": table("f format=", "s size", "--type="),
     "docker container inspect": table("f format=", "s size"),
-    "fdisk": table("l list"),
-    "sfdisk": table("l list"),
+    **dict.fromkeys(("fdisk", "sfdisk"), table("l list")),
     "parted": table("l list", "s script"),
     "env": table("i ignore-environment", "0 null", "v debug", "u unset=", "C chdir=",
                  "S split-string=", permutes=False),
@@ -97,12 +95,14 @@ PROGRAMS: Mapping[str, Table] = {
     "set": table(permutes=False),
     "op": table("--reveal", "--account,vault,format,fields="),
     "security": table("-gw", "-alsDcCjGr="),
-    "grep": table("c count", "q quiet", "-EFGPivwxhHnosaILrRzZlTUub", "-efmABCdD=",
-                  "--include,exclude,exclude-dir,color,max-count,regexp,file="),
-    "bash": SHELL,
-    "sh": SHELL,
-    "zsh": SHELL,
-    "dash": SHELL,
+    **dict.fromkeys(("grep", "egrep", "fgrep"), table(
+        "c count", "q quiet", "-EFGPivwxhHnosaILrRzZlTUub", "-efmABCdD=",
+        "--include,exclude,exclude-dir,color,max-count,regexp,file=")),
+    "rg": table("c count", "q quiet", "-FHILNPSUVabhilnopsuvwxz0", "-ABCEMTdefgjmrt=", """--hidden,
+                no-ignore,files,ignore-case,smart-case,fixed-strings,line-number,no-line-number,
+                files-with-matches,no-heading,word-regexp,only-matching,multiline,no-filename""",
+                "--glob,type,type-not,max-count,context,after-context,before-context,regexp,sort="),
+    **dict.fromkeys(SHELLS, SHELL),
     "rm": table("r recursive", "R recursive", "f force", "-idvI", "--one-file-system,verbose",
                 "--preserve-root,no-preserve-root,dir", "--interactive[=]"),
     "cp": table("t target-directory=", "S suffix=", "-abdfHiLlnPpRrsTuvxZ"),
@@ -121,6 +121,8 @@ PROGRAMS: Mapping[str, Table] = {
     "sed": table("n quiet", "E regexp-extended", "r regexp-extended", "s separate", "u unbuffered",
                  "z null-data", "e expression=", "f file=", "l line-length=", "i in-place[=]",
                  "--follow-symlinks,posix,debug,sandbox"),
+    "perl": table("-01234567aclnpsuwW", "i in-place[=]", "E e=", "-FImM="),
+    "yq": table("i inplace in-place", "-rnejPCMNs0", "-oIpf="),
     "awk": table("F field-separator=", "v assign=", "f file="),
     "jq": table("-cnrRsSjaCMe", "f from-file=", "L=", "--tab,raw-output0,seq,stream,args,jsonargs",
                 "--indent="),

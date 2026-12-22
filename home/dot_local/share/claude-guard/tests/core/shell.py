@@ -89,7 +89,9 @@ joined_lines = st.sampled_from(["a\\\nb", '"a\\\nb"', "'a\\\nb'"])
 argument = st.one_of(quoted, expanding, joined_lines)
 name = st.sampled_from(["rec", "'rec'", '"rec"', "r\\ec", "re''c", 'r"e"c'])
 PREFIXES = """|A=1 |>/dev/null |2>&1 |A='x y' B=2 |env |env A=1 |env -u A |timeout 5 |
-timeout -k 1 5 |timeout -s TERM 5 |command |nice |nice -n 1 |nohup |builtin command |! |exec """
+timeout -k 1 5 |timeout -s TERM 5 |command |nice |nice -n 1 |nohup |builtin command |! |exec |
+env - PATH="$PATH" RECLOG="$RECLOG" |env --unset=A |env -uA A=1 |timeout --signal=KILL 5 |
+timeout --kill-after 1 5 |nice -5 |exec -a x |command -- |A+=1 |A=$V |{fd}>&1 |</dev/null """
 prefix = st.sampled_from([p.lstrip("\n") for p in PREFIXES.split("|")])
 leaf = st.builds(
     lambda before, program, args: before + " ".join([program, *args]),
@@ -132,6 +134,19 @@ FORMS = {
     "comment": "true # rec DECOY\nA\nB",
     "quoted text": "true 'rec DECOY; $(rec DECOY)'\nA; B",
     "time": "time A; B",
+    "for over output": "for i in $(A\n); do :; done; B",
+    "select": "select i in 1; do A\nbreak; done <<< 1; B",
+    "subshell function": "f() ( A\n); f; B",
+    "local": "f() { local q=$(A\n); }; f; B",
+    "array element": "x[0]=$(A\n); B",
+    "array index": "x[$({ A\n} >/dev/null; echo 0)]=1; B",
+    "append": "x+=$(A\n); B",
+    "assigned default": ": ${zy:=$(A\n)}; B",
+    "replacement": "true ${HOME/x/$(A\n)}; B",
+    "read": "read -r q < <(A\n); B",
+    "pattern": "case x in $(A\n)) ;; *) B;; esac",
+    "output to a process": "true > >(A\n); wait; B",
+    "tested output": "[[ -n $(A\n) ]]; B",
     "coproc": "coproc { A\n}; wait; B",
 }
 NESTED = {
@@ -140,6 +155,8 @@ NESTED = {
     "eval": lambda a: f"eval {shlex.quote(a)}",
     "bash heredoc": lambda a: f"bash <<'EOS'\n{a}\nEOS",
     "bash with an option": lambda a: f"bash -o pipefail -c {shlex.quote(a)}",
+    "bash fed through bash -c": lambda a: f"bash -c bash <<'EOS'\n{a}\nEOS",
+    "backticks": lambda a: a if "`" in a else "true `" + re.sub(r"([\\$])", r"\\\1", a) + "\n`",
 }
 
 

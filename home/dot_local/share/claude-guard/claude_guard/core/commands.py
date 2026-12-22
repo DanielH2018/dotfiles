@@ -38,6 +38,7 @@ from claude_guard.core.wrappers import Text, Words, opened
 # Each text a wrapper parses again costs one shfmt call.
 MAX_TEXTS = 100
 MAX_NESTING = 8
+SILENT = ("[", "[[", "test")  # programs that print none of their words
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ class Command:
       wrapper: the index of the command that wraps it, or None.
       inside: the index of the command whose words or input its output fills, or None.
       captured: whether its output goes into a variable or /dev/null, where nobody sees it.
+      background: whether an `&` lets the shell go on without it.
     """
 
     words: tuple[Word, ...]
@@ -98,6 +100,7 @@ class Command:
     wrapper: int | None = None
     inside: int | None = None
     captured: bool = False
+    background: bool = False
 
     @property
     def name(self) -> str | None:
@@ -110,7 +113,8 @@ class Command:
     @property
     def stdin(self) -> Word | None:
         """The text a heredoc or herestring feeds it, or None."""
-        return next((r.body for r in reversed(self.redirects) if r.body), None)
+        inputs = [r for r in self.redirects if r.op.startswith("<") and r.fd in ("", "0")]
+        return inputs[-1].body if inputs else None
 
 
 def within(folder: Word | None, path: Word) -> Word:
@@ -137,14 +141,6 @@ def _discards_output(redirect: Redirect) -> bool:
         redirect.op in (">", ">>") and redirect.fd in ("", "1")
     )
     return output and redirect.target == Known("/dev/null")
-
-
-def _is_substitution(value: Any) -> bool:
-    """Whether a value is one `$( )` and nothing else, quoted or not."""
-    match (value or {}).get("Parts"):
-        case [{"Type": "CmdSubst"}] | [{"Type": "DblQuoted", "Parts": [{"Type": "CmdSubst"}]}]:
-            return True
-    return False
 
 
 class _Refused(Exception):
@@ -185,7 +181,18 @@ class _Lister:
                 return self._apart(syntax.children(node), at)
             case "FuncDecl":
                 return self._function(node, at)
+            case "TestClause":
+                words = (Known("[["), *self._tested(node["X"]))
+                index = self._list(replace(at, words=words, cwd=self.cwd))
+                self._each(syntax.children(node), replace(at, inside=index, captured=True))
+                return index
         return self._each(syntax.children(node), at)
+
+    def _tested(self, node: Any) -> list[Word]:
+        """The words that a `[[ ]]` looks at."""
+        if "Parts" in node:
+            return [word(node, self.holes)]
+        return [each for side in ("X", "Y") if side in node for each in self._tested(node[side])]
 
     def _each(self, nodes: Any, at: Command) -> int | None:
         last = None
@@ -216,7 +223,7 @@ class _Lister:
     def _binary(self, node: Any, at: Command) -> int | None:
         if node["Op"] in ("|", "|&"):
             source = self._apart([node["X"]], at)
-            return self._apart([node["Y"]], replace(at, stdin_from=source))
+            return self._apart([node["Y"]], replace(at, stdin_from=source, redirects=()))
         if node["Op"] == "||":
             return self._branches([node["Y"], None], at, node["X"])
         return self._each([node["X"], node["Y"]], at)
@@ -234,10 +241,10 @@ class _Lister:
         before = self.cwd
         command = node.get("Cmd") or {}
         redirects = tuple(map(self._redirect, node.get("Redirs", ())))
-        if any(map(_discards_output, redirects)):
-            at = replace(at, captured=True)
+        unseen = at.captured or any(map(_discards_output, redirects))
+        at = replace(at, captured=unseen, background=at.background or "Background" in node)
         if command.get("Type") in ("CallExpr", "DeclClause", None):
-            index = self._simple(command, replace(at, redirects=redirects))
+            index = self._simple(command, replace(at, redirects=(*at.redirects, *redirects)))
         else:
             if redirects:
                 self._list(replace(at, redirects=redirects, cwd=self.cwd))
@@ -258,8 +265,8 @@ class _Lister:
         index = self._list(replace(at, words=tuple(words), assigns=assigns, cwd=self.cwd))
         at = replace(at, redirects=())
         for each in (*node.get("Assigns", ()), *node.get("Args", ())):
-            kept = "Name" in each and _is_substitution(each.get("Value"))
-            self.visit(each, replace(at, inside=index, captured=at.captured or kept))
+            unseen = at.captured or "Name" in each or self.found[index].name in SILENT
+            self.visit(each, replace(at, inside=index, captured=unseen))
         self._open(index, here=True)
         return index
 
@@ -291,7 +298,9 @@ class _Lister:
                         here=here and name in ("command", "builtin"),
                     )
                 case Text(words, same_shell=same_shell):
-                    at = replace(command, words=(), assigns=(), redirects=(), via=via, cwd=None)
+                    own = words == (command.stdin,)
+                    fed = tuple(each for each in command.redirects if each.body and not own)
+                    at = replace(command, words=(), assigns=(), redirects=fed, via=via, cwd=None)
                     at = replace(at, wrapper=index)
                     self._read(words, at, cwd, here=here and same_shell)
 

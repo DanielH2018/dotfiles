@@ -67,6 +67,8 @@ def _prefix(options: Table, *, skip: int = 0, assigns: bool = False, chdir: str 
         read = options.read(args)
         words = read.operands[skip:]
         found = []
+        if assigns and words[:1] == (Known("-"),):  # `env -` is `env -i`
+            words = words[1:]
         while assigns and words and "=" in start(words[0]):
             name, _, value = start(words[0]).partition("=")
             found.append((name, made([value, *parts(words[0])[1:]])))
@@ -128,8 +130,8 @@ def _trap(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
 
 def _ssh(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     read = _SSH.read(args)
-    if len(read.operands) > 1:
-        yield Text(read.operands[1:], cwd=UNKNOWN)
+    if words := _SSH.read(read.operands[1:]).operands:  # options may follow the host too
+        yield Text(words, cwd=UNKNOWN)
     elif read.operands and stdin:
         yield Text((stdin,), cwd=UNKNOWN)
 
@@ -172,10 +174,11 @@ def _each(word: Word, mark: str) -> Word:
     return made(found, word.count if isinstance(word, Partial) else "one")
 
 
-_NOTHING = table(permutes=False)
 SHELL = table(
-    "-abcefhiklmnprstuvxBCDEHPT", "-oO=", "--rcfile,init-file=", permutes=False
+    "-abcefhiklmnprstuvxBCDEHPT", "-oO=", "--rcfile,init-file=",
+    "--norc,noprofile,login,posix,restricted,verbose", permutes=False,
 )  # fmt: skip
+SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 _SSH = table("-BbcDEeFIiJLlmOoPpQRSWw=", "-46AaCfGgKkMNnqsTtVvXxYy", permutes=False)
 _EXEC = table(
     "-dituT", "-euwn=", "--detach,interactive,tty,privileged,no-TTY,stdin",
@@ -205,25 +208,18 @@ WRAPPERS: dict[str, Opener] = {
         chdir="chdir",
     ),
     "nice": _prefix(table("-0123456789", "n adjustment=", permutes=False)),
-    "nohup": _prefix(_NOTHING),
-    "setsid": _prefix(_NOTHING),
+    **dict.fromkeys(("nohup", "setsid", "builtin"), _prefix(table(permutes=False))),
     "stdbuf": _prefix(table("-ioe=", "--input,output,error=", permutes=False)),
     "time": _prefix(table("-apv", "-fo=", "--format,output=", permutes=False)),
     "command": _prefix(table("-p", "v opaque", "V opaque", permutes=False)),
-    "builtin": _prefix(_NOTHING),
     "exec": _prefix(table("-cl", "-a=", permutes=False)),
     "uv": _uv,
-    "redproof": _after_dashes,
-    "runlog": _after_dashes,
-    "bash": _shell,
-    "sh": _shell,
-    "zsh": _shell,
-    "dash": _shell,
+    **dict.fromkeys(("redproof", "runlog"), _after_dashes),
+    **dict.fromkeys(SHELLS, _shell),
     "eval": _eval,
     "trap": _trap,
     "ssh": _ssh,
     "find": _find,
     "xargs": _xargs,
-    "docker": _container,
-    "kubectl": _container,
+    **dict.fromkeys(("docker", "kubectl"), _container),
 }

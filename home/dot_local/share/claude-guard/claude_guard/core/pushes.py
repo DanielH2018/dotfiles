@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from claude_guard.core.invocation import Invocation
-from claude_guard.core.words import Known, Word, start
+from claude_guard.core.words import Hole, Known, Word, parts, start
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,8 @@ def updates(push: Invocation, current: str | None) -> Iterator[Update]:
         return
     force = _last(push, "force") or reading.has("mirror")
     refspecs = push.arguments[1:] or configured
-    if reading.has("all", "branches", "mirror", "tags"):
+    only_tags = reading.has("tags") and not push.arguments[1:]
+    if only_tags or reading.has("all", "branches", "mirror"):
         if force:
             yield Update(None, force=True)
         return
@@ -41,9 +42,12 @@ def updates(push: Invocation, current: str | None) -> Iterator[Update]:
 def _update(refspec: Word, force: bool, current: str | None) -> Update:
     force |= start(refspec).startswith("+")
     source, colon, target = start(refspec).removeprefix("+").partition(":")
-    name = target if colon else source
     if not isinstance(refspec, Known):
-        return Update(None, force)
+        # `$SHA:main` updates main, whatever it pushes there.
+        colon, target = str(parts(refspec)[-1]).rpartition(":")[1:]
+        if not colon or isinstance(parts(refspec)[-1], Hole):
+            return Update(None, force)
+    name = target if colon else source
     if name in ("HEAD", "@"):
         return Update(current, force)
     return Update(name.removeprefix("refs/").removeprefix("heads/"), force)

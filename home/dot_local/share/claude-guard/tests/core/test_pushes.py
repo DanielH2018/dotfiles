@@ -70,7 +70,7 @@ GLOBAL = ["-C .", "--git-dir=.git", "--git-dir .git", "--no-pager", "-P", "-c us
 OPTIONS = ["-f", "--force", "--forc", "--no-force", "-fv", "-vf", "-uf", "-fu", "-v", "-ox", "-o x",
            "-vo x", "--push-option=x", "--push-option x", "--atomic", "--no-verify", "--verbose",
            "--force-if-includes", "--thin", "--recurse-submodules=no", "--signed=no",
-           "--no-signed", "--repo=other", "--receive-pack=git-receive-pack"]  # fmt: skip
+           "--no-signed", "--tags", "--repo=other", "--receive-pack=git-receive-pack"]  # fmt: skip
 SOURCES = ["master", "feat", "HEAD", "@", "refs/heads/master", "refs/heads/feat", "heads/master"]
 TARGETS = ["master", "feat", "new", "refs/heads/master", "refs/heads/new"]
 sources = st.sampled_from(SOURCES)
@@ -140,6 +140,12 @@ def test_an_unknown_refspec_is_forced_but_not_named():
     assert modelled(["push", "-f", "origin", "HEAD:$B"]) == {Update(None, force=True)}
     assert modelled(["push", "origin", "+$B"]) == {Update(None, force=True)}
     assert modelled(["push", "origin", "HEAD:$B"]) == {Update(None, force=False)}
+    assert modelled(["push", "origin", '"$A:$B"']) == {Update(None, force=False)}
+
+
+def test_an_unknown_source_still_names_the_branch():
+    assert modelled(["push", "origin", '"$A:master"']) == {Update("master", force=False)}
+    assert modelled(["push", "origin", '"+$A":refs/heads/new']) == {Update("new", force=True)}
 
 
 def test_a_plain_push_updates_the_branch_the_repository_names(repo, monkeypatch):

@@ -68,8 +68,9 @@ class Table:
                 break
             first, *after = parts(word)
             if isinstance(first, Hole) or not first.startswith("-") or word == Known("-"):
-                # `$DIR/a` is a path. Only a bare `$X` may turn out to be an option.
-                complete &= not isinstance(first, Hole) or first == HOME or "/" in str(after[:1])
+                # `$DIR/a` is a path, `$A:b` a pair. Only a bare `$X` may turn out to be an option.
+                plain = first == HOME or re.search("[/:]", str(after[:1]))
+                complete &= not isinstance(first, Hole) or bool(plain)
                 operands.append(word)
                 if not self.permutes:
                     operands += rest
