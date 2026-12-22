@@ -72,11 +72,13 @@ class Scene:
       commands: every command the call runs.
       invocations: how each command's program reads it, or None when its name is unknown.
       facts: what the host says.
+      text: the call as it was typed. Only the key-file rule reads it.
     """
 
     commands: tuple[Command, ...]
     invocations: tuple[Invocation | None, ...]
     facts: Facts
+    text: str = ""
 
     def names(self, index: int | None) -> set[str]:
         """The program at `index` and every program it wraps."""
@@ -89,14 +91,15 @@ class Scene:
         return {self.commands[member].name or "" for member in family}
 
     def readers(self, index: int) -> list[Invocation | None]:
-        """The commands that the output of the one at `index` is piped into."""
+        """The commands that the output of the one at `index` is piped into, without the
+        wrappers around them."""
         source: int | None = index
         while source is not None:
             fed = [
                 self.invocations[other]
                 for other, command in enumerate(self.commands)
                 if command.stdin_from == source
-                and command.wrapper is None
+                and all(each.wrapper != other for each in self.commands)
                 # A substitution shares its command's input, but its output is only a word.
                 and (command.inside is None or self.commands[command.inside].stdin_from != source)
             ]
@@ -111,17 +114,17 @@ class Runs:
     """Matches a command by its program and words. Every string holds names split by spaces.
 
     Attributes:
-      programs: the programs, any of them.
+      programs: the programs, any of them. `*` is every program.
       words: the operands it starts with. `a|b` in one place matches either.
       has: options of which one was given.
       lacks: options of which none was given. An unreadable word may be one, so it counts.
-      more: how many operands follow `words`, at least.
       bare: whether nothing may follow `words`.
       via: wrappers, one of which the command was found inside.
       fed_by: programs, one of which is piped into it. `*` is any.
       inside: programs, one of which takes its output as words or input.
       shown: whether its output reaches the session, not a variable.
-      in_loop: whether it runs in a loop.
+      foreground: whether the call holds the session until it ends.
+      sets: variables, one of which is set in front of it.
       installed: a program the host must have, or the rule does not apply.
     """
 
@@ -129,24 +132,24 @@ class Runs:
     words: str = ""
     has: str = ""
     lacks: str = ""
-    more: int = 0
     bare: bool = False
     via: str = ""
     fed_by: str = ""
     inside: str = ""
     shown: bool = False
-    in_loop: bool = False
+    foreground: bool = False
+    sets: str = ""
     installed: str = ""
 
     def matches(self, index: int, scene: Scene) -> bool:
         """Whether the command at `index` is certainly one of these."""
         invocation, command = scene.invocations[index], scene.commands[index]
-        if invocation is None or invocation.program not in self.programs.split():
+        if invocation is None or not _any(self.programs, {invocation.program}):
             return False
         reading, words = invocation.reading, self.words.split()
         operands = reading.operands
         return (
-            len(operands) >= len(words) + self.more
+            len(operands) >= len(words)
             and all(
                 isinstance(operand, Known) and operand.text in word.split("|")
                 for operand, word in zip(operands, words, strict=False)
@@ -158,7 +161,8 @@ class Runs:
             and (not self.fed_by or _any(self.fed_by, scene.names(command.stdin_from)))
             and (not self.inside or _any(self.inside, scene.names(command.inside)))
             and not (self.shown and command.captured)
-            and (command.in_loop or not self.in_loop)
+            and not (self.foreground and scene.facts.background)
+            and (not self.sets or _any(self.sets, {each.name for each in command.assigns}))
             and (not self.installed or scene.facts.has(self.installed))
         )
 

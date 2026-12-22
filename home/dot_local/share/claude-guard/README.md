@@ -41,6 +41,21 @@ runs. A program missing from that table can run a command nobody sees, so add an
 recorded commands use one. `core/words.py` says what bash passes for each word: its exact text,
 or the parts that are fixed with a named hole for the rest.
 
+`core/rules.py` holds every rule as data: what it matches, why, what to run instead, examples it
+must and must not refuse, and the evidence for it. `when` takes two kinds of condition. `Runs`
+matches a command's program, words and options. An effect from `core/effects.py`, such as
+`WritesPath("guard")`, covers what no list of spellings can. Both report only what is certain, so
+an option that might be there counts against the refusal.
+
+- **To add a rule,** write its examples first. `tests/core/test_growth.py` fails when no example
+  proves one of its conditions.
+- **To turn a rule off,** set its `mode` to `log` or `off`.
+- **To read another option of a program,** add it to `core/specs.py`.
+
+`tests/core/test_growth.py` also fails when a stage imports a later one, when a module other than
+`syntax` and `facts` runs a program, or when the code outgrows its line limit.
+`tests/core/test_pushes.py` compares the `git push` model with a dry run of real git.
+
 The property tests in `tests/core` need that `shfmt`, at its deployed path or named by
 `CLAUDE_GUARD_TEST_SHFMT`. CI runs them with a fixed seed, and
 `.github/workflows/property-sweep.yml` runs them with fresh inputs every night. The judge is a

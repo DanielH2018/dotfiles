@@ -26,11 +26,13 @@ class Words:
       words: the inner command.
       cwd: the folder the wrapper moves to first, or None when it stays.
       keeps_stdin: whether the inner command reads the wrapper's own input.
+      assigns: the variables the wrapper sets for it, by name.
     """
 
     words: tuple[Word, ...]
     cwd: Word | None = None
     keeps_stdin: bool = True
+    assigns: tuple[tuple[str, Word], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -64,10 +66,16 @@ def _prefix(options: Table, *, skip: int = 0, assigns: bool = False, chdir: str 
     def opener(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
         read = options.read(args)
         words = read.operands[skip:]
+        found = []
         while assigns and words and "=" in start(words[0]):
+            name, _, value = start(words[0]).partition("=")
+            found.append((name, made([value, *parts(words[0])[1:]])))
             words = words[1:]
-        if words and not read.has("opaque"):
-            yield Words(words, next(iter(read.values(chdir)), None))
+        own = args[: len(args) - len(read.operands)]
+        # `command -$X a` may only look `a` up.
+        unsure = any(isinstance(each, Partial) and start(each).startswith("-") for each in own)
+        if words and not unsure and not read.has("opaque"):
+            yield Words(words, next(iter(read.values(chdir)), None), assigns=tuple(found))
 
     return opener
 
@@ -102,7 +110,7 @@ def _container(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
 
 
 def _shell(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
-    read = _SHELL.read(args)
+    read = SHELL.read(args)
     if read.has("c"):
         yield Text(read.operands[:1])
     elif stdin and (not read.operands or read.has("s")):
@@ -165,7 +173,7 @@ def _each(word: Word, mark: str) -> Word:
 
 
 _NOTHING = table(permutes=False)
-_SHELL = table(
+SHELL = table(
     "-abcefhiklmnprstuvxBCDEHPT", "-oO=", "--rcfile,init-file=", permutes=False
 )  # fmt: skip
 _SSH = table("-BbcDEeFIiJLlmOoPpQRSWw=", "-46AaCfGgKkMNnqsTtVvXxYy", permutes=False)

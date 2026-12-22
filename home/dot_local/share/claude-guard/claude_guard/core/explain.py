@@ -1,20 +1,26 @@
-"""What the core makes of a command, as lines for a person to read."""
+"""What the core makes of a command and what it answers, as lines for a person to read."""
 
 import shlex
 
 from claude_guard.core import syntax
 from claude_guard.core.commands import Command, listed
+from claude_guard.core.facts import here
+from claude_guard.core.policy import judge
+from claude_guard.core.rules import RULES
 from claude_guard.core.syntax import Unreadable
 from claude_guard.core.words import Hole, Known, Word
 
 
 def explain(text: str) -> tuple[list[str], bool]:
-    """One line per command in `text`, and whether the core could read it."""
+    """One line per command in `text` and per refusal, and whether the guard stays silent."""
     script = syntax.read(text)
     commands = script if isinstance(script, Unreadable) else listed(script)
     if isinstance(commands, Unreadable):
         return [f"unreadable: {commands.shape}. {commands.instead}"], False
-    return [f"[{index}] {_line(command)}" for index, command in enumerate(commands)], True
+    refusals = judge(text, here(), RULES)
+    lines = [f"[{index}] {_line(command)}" for index, command in enumerate(commands)]
+    answers = [f"refused by {refusal.rule}: {refusal.message}" for refusal in refusals]
+    return [*lines, *(answers or ["silent"])], not refusals
 
 
 def _line(command: Command) -> str:

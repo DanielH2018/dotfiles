@@ -84,9 +84,9 @@ def cmd_explain(args: argparse.Namespace) -> int:
 
 
 def cmd_core(args: argparse.Namespace) -> int:
-    lines, readable = core.explain(args.command)
+    lines, silent = core.explain(args.command)
     print("\n".join(lines))
-    return 0 if readable else 1
+    return 0 if silent else 1
 
 
 def _records(path: str) -> list[dict]:

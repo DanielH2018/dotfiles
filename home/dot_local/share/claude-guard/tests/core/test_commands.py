@@ -130,9 +130,9 @@ def test_a_piped_command_names_its_source():
     assert last("curl $(a) | env cat").stdin_from == 0
 
 
-def test_only_a_loop_body_is_in_the_loop():
+def test_only_a_while_or_until_counts_as_a_loop():
     looped = {c.name: c.in_loop for c in commands("for i in $(a); do b; done; while c; do d; done")}
-    assert looped == {"a": False, "b": True, "c": True, "d": True}
+    assert looped == {"a": False, "b": False, "c": True, "d": True}
 
 
 def test_a_redirect_is_listed_with_its_command_or_alone():

@@ -6,10 +6,12 @@ from typing import Literal
 
 from claude_guard.core import syntax
 from claude_guard.core.commands import listed
-from claude_guard.core.effects import Effect, effects
+from claude_guard.core.effects import Effect, NamesKeyFile, WritesPath, effects, names_key_file
 from claude_guard.core.facts import Facts
 from claude_guard.core.invocation import Runs, Scene, invoke
+from claude_guard.core.paths import groups, resolved
 from claude_guard.core.syntax import Unreadable
+from claude_guard.core.words import Known
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,7 @@ def judge(text: str, facts: Facts, rules: Sequence[Rule]) -> tuple[Refuse, ...]:
     if isinstance(commands, Unreadable):
         message = f"claude-guard can't read this command: it holds {commands.shape}."
         return (Refuse(UNREADABLE, f"{message} {commands.instead}"),)
-    scene = Scene(commands, tuple(map(invoke, commands)), facts)
+    scene = Scene(commands, tuple(map(invoke, commands)), facts, text)
     done = [frozenset(effects(index, scene)) for index in range(len(commands))]
     return tuple(
         Refuse(rule.id, f"Blocked: {rule.reason} {rule.instead}")
@@ -64,7 +66,20 @@ def judge(text: str, facts: Facts, rules: Sequence[Rule]) -> tuple[Refuse, ...]:
     )
 
 
+def judge_file(path: str, facts: Facts, rules: Sequence[Rule]) -> tuple[Refuse, ...]:
+    """Every refusal the rules make of a file tool writing `path`."""
+    target = resolved(Known(path), None, facts)
+    written = {WritesPath(group) for group in groups(target, facts, writes=True)}
+    return tuple(
+        Refuse(rule.id, f"Blocked: {rule.reason} {rule.instead}")
+        for rule in rules
+        if rule.mode == "enforce" and written & {*rule.when}
+    )
+
+
 def _matches(when: Runs | Effect, scene: Scene, done: Sequence[frozenset[Effect]]) -> bool:
     if isinstance(when, Runs):
         return any(when.matches(index, scene) for index in range(len(scene.commands)))
+    if isinstance(when, NamesKeyFile):
+        return names_key_file(scene)
     return any(when in each for each in done)

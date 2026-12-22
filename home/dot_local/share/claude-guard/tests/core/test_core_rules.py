@@ -3,6 +3,7 @@
 import json
 import shlex
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from hypothesis import given
@@ -10,16 +11,20 @@ from hypothesis import strategies as st
 
 from claude_guard.core import syntax
 from claude_guard.core.facts import Facts
+from claude_guard.core.invocation import Runs
 from claude_guard.core.policy import UNREADABLE, Rule, judge
 from claude_guard.core.rules import RULES
 from claude_guard.core.syntax import Script, read
 
 
 class Host(Facts):
-    """A host with every program installed."""
+    """A host with every program installed, whose repositories are all on branch feat."""
 
     def has(self, program: str) -> bool:
         return True
+
+    def push_branch(self, folder: str) -> str | None:
+        return "feat"
 
 
 HOST = Host(home="/home/u", cwd="/home/u/repo")
@@ -48,6 +53,61 @@ def test_every_rule_has_a_name_of_its_own_and_examples_and_evidence():
     for rule in RULES:
         assert rule.refuses and rule.allows and rule.evidence, rule.id
         assert rule.reason.endswith(".") and rule.instead.endswith("."), rule.id
+
+
+def with_condition(name: str) -> list[tuple[Rule, str]]:
+    """The examples of each rule that sets a condition in every one of its Runs."""
+    return [
+        (rule, text)
+        for rule, text in REFUSED
+        if all(getattr(when, name) for when in rule.when if isinstance(when, Runs))
+        and any(isinstance(when, Runs) for when in rule.when)
+    ]
+
+
+def test_a_secret_kept_in_a_variable_is_not_shown():
+    examples = with_condition("shown")
+    assert {rule.id for rule, _ in examples} == {"print-credential"}
+    for rule, text in examples:
+        assert refusals(f"x=$({text})", (rule,)) == set(), text
+        assert refusals(f"{{ {text}; }} > /dev/null", (rule,)) == set(), text
+
+
+def test_a_wait_in_the_background_holds_nobody_up():
+    examples = with_condition("foreground")
+    assert {rule.id for rule, _ in examples} == {"wait-by-hand"}
+    background = replace(HOST, background=True)
+    for rule, text in examples:
+        assert judge(text, background, (rule,)) == (), text
+    assert judge("sudo ls", background, RULES)
+
+
+def test_a_rule_that_names_a_tool_needs_it_on_the_host():
+    class Bare(Host):
+        def has(self, program: str) -> bool:
+            return False
+
+    examples = with_condition("installed")
+    assert {rule.id for rule, _ in examples} == {"use-ghread"}
+    for rule, text in examples:
+        assert judge(text, Bare(HOST.home, HOST.cwd), (rule,)) == (), text
+    assert judge("sudo ls", Bare(HOST.home, HOST.cwd), RULES)
+
+
+def test_a_plain_push_is_judged_by_the_branch_its_folder_is_on():
+    class OnMain(Host):
+        def push_branch(self, folder: str) -> str | None:
+            return {"/home/u/repo": "main", "/home/u/repo/sub": "feat"}.get(folder)
+
+    host = OnMain(HOST.home, HOST.cwd)
+    pushes = ("git push", "git push origin HEAD", "git status && git push", "cd sub/.. && git push",
+              "git commit -m x && git push", "git -C sub/.. push", "ls && git push")  # fmt: skip
+    for text in pushes:
+        assert [refusal.rule for refusal in judge(text, host, RULES)] == ["push-main"], text
+    for text in ("git -C sub push", "cd sub && git push", "cd $X && git push", "git -C $X push",
+                 "git switch x && git push", "git $X && git push",
+                 "$X && git push"):  # fmt: skip
+        assert judge(text, host, RULES) == (), text
 
 
 def test_a_rule_that_is_off_or_only_logged_refuses_nothing():
@@ -130,8 +190,8 @@ def _slice(text: str, span: tuple[int, int]) -> str:
 
 CONTEXTS = [
     "true; {}",
-    "true && {}",
-    "false || {}",
+    "true && {{ {}\n}}",
+    "false || {{ {}\n}}",
     "{{ {}\n}}",
     "( {}\n)",
     "if true; then {}\nfi",
@@ -167,7 +227,8 @@ QUOTED = [
 def test_a_refused_command_as_text_is_not_refused(example, holder):
     _, text = example
     whole = "<<" in holder
-    assert refusals(holder.format(text if whole else shlex.quote(text))) == set()
+    found = refusals(holder.format(text if whole else shlex.quote(text)))
+    assert found <= {"key-file"}  # the one rule that reads text on purpose
 
 
 @given(refused, st.permutations(RULES), st.integers(0, len(RULES)))

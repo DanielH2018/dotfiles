@@ -11,6 +11,7 @@ Typical usage example:
           for command in commands: ...
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -20,6 +21,7 @@ from claude_guard.core.syntax import Script, Unreadable
 from claude_guard.core.words import (
     HOME,
     UNKNOWN,
+    WILDCARD,
     Hole,
     Known,
     Partial,
@@ -46,11 +48,19 @@ class Redirect:
       op: the operator, such as ">" or "<<".
       target: the file, or the marker of a heredoc.
       body: a heredoc's or herestring's text, or None.
+      fd: the number in front of the operator, or "".
     """
 
     op: str
     target: Word
     body: Word | None
+    fd: str = ""
+
+    @property
+    def is_file(self) -> bool:
+        """Whether the target is a file, not text or another descriptor such as `2>&1`."""
+        number = self.op in (">&", "<&") and re.fullmatch(r"\d*-?", start(self.target))
+        return not self.op.startswith("<<") and not number
 
 
 @dataclass(frozen=True)
@@ -72,10 +82,10 @@ class Command:
       via: the wrappers it was found inside, outermost first.
       cwd: the folder it runs in, relative to the session's, or None for the session's own.
       stdin_from: the index of the command piped into it, or None.
-      in_loop: whether it runs inside a `for`, `while` or `until`.
+      in_loop: whether it runs inside a `while` or `until`, which can wait on something.
       wrapper: the index of the command that wraps it, or None.
       inside: the index of the command whose words or input its output fills, or None.
-      captured: whether its output goes into a variable, where nobody sees it.
+      captured: whether its output goes into a variable or /dev/null, where nobody sees it.
     """
 
     words: tuple[Word, ...]
@@ -107,7 +117,7 @@ def within(folder: Word | None, path: Word) -> Word:
     """`path` as seen from the session's folder, when it is written from `folder`."""
     if folder is None or start(path).startswith("/") or parts(path)[:1] == (HOME,):
         return path
-    if start(path) == "" and isinstance(path, Partial):
+    if start(path) == "" and isinstance(path, Partial) and path.parts[0] != WILDCARD:
         return UNKNOWN
     return made([*parts(folder), "/", *parts(path)])
 
@@ -120,6 +130,13 @@ def listed(script: Script) -> tuple[Command, ...] | Unreadable:
     except _Refused as refused:
         return refused.why
     return tuple(lister.found)
+
+
+def _discards_output(redirect: Redirect) -> bool:
+    output = redirect.op in ("&>", "&>>") or (
+        redirect.op in (">", ">>") and redirect.fd in ("", "1")
+    )
+    return output and redirect.target == Known("/dev/null")
 
 
 def _is_substitution(value: Any) -> bool:
@@ -161,7 +178,7 @@ class _Lister:
                 return self._branches([node["Do"], None], replace(at, in_loop=True), node["Cond"])
             case "ForClause":
                 self.visit(node["Loop"], at)
-                return self._branches([node["Do"], None], replace(at, in_loop=True), ())
+                return self._branches([node["Do"], None], at, ())
             case "BinaryCmd":
                 return self._binary(node, at)
             case "Subshell" | "CmdSubst" | "ProcSubst" | "CoprocClause":
@@ -217,6 +234,8 @@ class _Lister:
         before = self.cwd
         command = node.get("Cmd") or {}
         redirects = tuple(map(self._redirect, node.get("Redirs", ())))
+        if any(map(_discards_output, redirects)):
+            at = replace(at, captured=True)
         if command.get("Type") in ("CallExpr", "DeclClause", None):
             index = self._simple(command, replace(at, redirects=redirects))
         else:
@@ -265,6 +284,8 @@ class _Lister:
                 case Words(words):
                     stdin = command.stdin_from if run.keeps_stdin else None
                     inner = replace(command, words=words, via=via, cwd=cwd, stdin_from=stdin)
+                    added = tuple(Assign(name, value) for name, value in run.assigns)
+                    inner = replace(inner, assigns=(*inner.assigns, *added))
                     self._open(
                         self._list(replace(inner, wrapper=index)),
                         here=here and name in ("command", "builtin"),
@@ -316,7 +337,7 @@ class _Lister:
             marker = node["Word"]["Parts"]
             quoted = any(part["Type"] != "Lit" or "\\" in part["Value"] for part in marker)
             fed = body(node["Hdoc"], quoted=quoted, holes=self.holes)
-        return Redirect(node["Op"], target, fed)
+        return Redirect(node["Op"], target, fed, node.get("N", {}).get("Value", ""))
 
     def _declared(self, node: Any) -> Word:
         """An argument of `export`, `local` or `declare`, as it was written."""

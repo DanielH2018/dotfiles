@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
 
-from claude_guard.core.words import Hole, Known, Word, made, parts
+from claude_guard.core.words import HOME, Hole, Known, Word, made, parts
 
 
 class Takes(Enum):
@@ -66,9 +66,10 @@ class Table:
             if word == Known("--"):
                 operands += rest
                 break
-            first, *_ = parts(word)
+            first, *after = parts(word)
             if isinstance(first, Hole) or not first.startswith("-") or word == Known("-"):
-                complete &= not isinstance(first, Hole)
+                # `$DIR/a` is a path. Only a bare `$X` may turn out to be an option.
+                complete &= not isinstance(first, Hole) or first == HOME or "/" in str(after[:1])
                 operands.append(word)
                 if not self.permutes:
                     operands += rest

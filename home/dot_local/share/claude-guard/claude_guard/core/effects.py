@@ -4,12 +4,16 @@ An effect is reported only when it holds whatever the unknown words turn out to 
 less certain is left to auto mode's classifier.
 """
 
+import posixpath
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
+from claude_guard.core.commands import within
 from claude_guard.core.invocation import Invocation, Scene
-from claude_guard.core.words import Hole, Known, Partial, Word, parts, start
+from claude_guard.core.paths import groups, is_everything, resolved
+from claude_guard.core.pushes import updates
+from claude_guard.core.words import HOME, Hole, Known, Partial, Word, made, parts, start
 
 
 @dataclass(frozen=True)
@@ -25,7 +29,75 @@ class PrintsSecret:
     kind: str
 
 
-type Effect = PrintsSecret
+@dataclass(frozen=True)
+class ReadsPath:
+    """Puts a protected file's contents where the session or another program sees them.
+
+    Attributes:
+      group: "secret", from paths.groups.
+    """
+
+    group: str
+
+
+@dataclass(frozen=True)
+class WritesPath:
+    """Changes, replaces or removes a protected file.
+
+    Attributes:
+      group: any of paths.groups.
+    """
+
+    group: str
+
+
+@dataclass(frozen=True)
+class PushesRef:
+    """Updates a remote branch.
+
+    Attributes:
+      how: "main" when it is main or master, "force" when it may drop commits.
+    """
+
+    how: str
+
+
+@dataclass(frozen=True)
+class SkipsHooks:
+    """Commits or pushes without running the repository's hooks."""
+
+
+@dataclass(frozen=True)
+class DeletesEverything:
+    """Deletes the root folder, the home folder, or all that is in one of them."""
+
+
+@dataclass(frozen=True)
+class NamesKeyFile:
+    """Names a private key or credential file anywhere in its text, other than to list it."""
+
+
+@dataclass(frozen=True)
+class Titles:
+    """Titles a pull request with a type prefix or a ticket number."""
+
+
+@dataclass(frozen=True)
+class Sleeps:
+    """Sleeps for 10 seconds or more, or in a polling loop."""
+
+
+type Effect = (
+    PrintsSecret
+    | ReadsPath
+    | WritesPath
+    | PushesRef
+    | SkipsHooks
+    | DeletesEverything
+    | NamesKeyFile
+    | Titles
+    | Sleeps
+)
 
 SECRET_NAME = re.compile(
     r"(?i)(?:^|_)(?:token|secret|password|passwd|api_?key|private_?key|access_?key|credentials?)"
@@ -34,19 +106,181 @@ SECRET_NAME = re.compile(
 SOPS_FILE = re.compile(r"(?:^|/)(?:secrets?|[^/]+\.sops)\.(?:ya?ml|json|env|ini)$")
 
 
+# The one pattern matched against the raw text, so that it also sees inside a Python or Node
+# one-liner. Kubeconfig is left out, because `kubectl --kubeconfig` names it all the time.
+KEY_FILE = re.compile(
+    r"\.ssh/id_(?:rsa|ed25519|ecdsa)(?!\.pub)|\.config/sops/age|\.agekey\b|\.aws/credentials"
+    r"|\.claude/\.credentials\.json|\.docker/config\.json|\.git-credentials|\.netrc\b"
+    r"|/etc/g?shadow\b|\.config/gh/hosts|\.gnupg/"
+)
+TITLE = re.compile(
+    r"(?i)^\s*(?:feat|fix|chore|docs|refactor|tests?|ci|build|perf|style|revert)(?:\([^)]*\))?!?\s*:"
+)
+# Names that share a ticket's shape, such as SHA-256.
+TICKET = re.compile(
+    r"\b(?!(?:SHA|UTF|CVE|CWE|ISO|RFC|PEP|TLS|SSL|HTTP|AES|RSA|ECMA|IEEE|MD|ED|ES|IPV|ADR)-)"
+    r"[A-Z]{2,10}-\d+\b"
+)
+# Programs that show a file's contents, and which operand is the first file.
+READERS = {
+    "cat": 0, "tac": 0, "nl": 0, "head": 0, "tail": 0, "less": 0, "more": 0, "bat": 0,
+    "strings": 0, "xxd": 0, "hexdump": 0, "od": 0, "base64": 0, "base32": 0, "cut": 0, "sort": 0,
+    "uniq": 0, "source": 0, ".": 0, "diff": 0, "cmp": 0, "paste": 0, "grep": 1, "egrep": 1,
+    "fgrep": 1, "rg": 1, "sed": 1, "awk": 1, "gawk": 1, "jq": 1, "yq": 1,
+}  # fmt: skip
+COPIERS = ("cp", "mv", "install", "ln", "rsync", "scp")
+CHANGERS = {"tee": 0, "touch": 0, "truncate": 0, "rm": 0, "unlink": 0, "shred": 0, "rmdir": 0,
+            "chmod": 1, "chown": 1, "chgrp": 1, "chattr": 1}  # fmt: skip
+
+
 def effects(index: int, scene: Scene) -> Iterator[Effect]:
     """Everything the command at `index` certainly does."""
-    invocation = scene.invocations[index]
-    if invocation and not scene.commands[index].captured:
+    invocation, command = scene.invocations[index], scene.commands[index]
+
+    def touched(words: Iterable[Word], *, writes: bool) -> Iterator[Effect]:
+        for word in words:
+            path = resolved(word, command.cwd, scene.facts)
+            for group in groups(path, scene.facts, writes=writes):
+                yield WritesPath(group) if writes else ReadsPath(group)
+
+    for redirect in command.redirects:
+        yield from touched([redirect.target], writes=redirect.op != "<") if redirect.is_file else ()
+    if invocation is None:
+        return
+    if not command.captured:
         yield from _printed(index, invocation, scene)
+        yield from touched(_read(invocation), writes=False)
+    yield from touched(_written(invocation), writes=True)
+    if invocation.program == "rm" and invocation.reading.has("recursive"):
+        paths = [resolved(word, command.cwd, scene.facts) for word in invocation.arguments]
+        if any(is_everything(path, scene.facts) for path in paths):
+            yield DeletesEverything()
+    yield from _git(index, invocation, scene)
+    if invocation.subcommand in ("gh pr create", "gh pr edit"):
+        for title in invocation.reading.values("title"):
+            if TITLE.search(start(title)) or TICKET.search(start(title)):
+                yield Titles()
+    if invocation.program == "sleep" and not scene.facts.background:
+        long = sum(map(_seconds, invocation.arguments)) >= 10
+        if long or command.in_loop:
+            yield Sleeps()
+
+
+def names_key_file(scene: Scene) -> bool:
+    """Whether the text names a key file outside an `ls`, `stat`, `test` or unknown program."""
+    listing = [
+        KEY_FILE.search("".join(part for part in parts(word) if isinstance(part, str)))
+        for command in scene.commands
+        if command.name in (None, "ls", "stat", "test", "[")
+        for word in command.words
+    ]
+    return len(KEY_FILE.findall(scene.text)) > sum(found is not None for found in listing)
+
+
+def _read(it: Invocation) -> tuple[Word, ...]:
+    """The files whose contents a command shows or copies."""
+    reading = it.reading
+    if it.program in COPIERS and it.program != "ln":
+        return it.arguments if reading.has("target-directory") else it.arguments[:-1]
+    if it.program == "curl":
+        sent = reading.values("data", "data-binary", "form", "d", "F", "T", "upload-file")
+        return tuple(made([start(word).partition("@")[2], *parts(word)[1:]]) for word in sent)
+    first = READERS.get(it.program)
+    if first is None:
+        return ()
+    has_script = reading.has("expression", "file", "e", "f", "regexp", "from-file")
+    if has_script or not first:
+        return it.arguments
+    # An unknown word may be an option, and then the next one is the pattern.
+    return it.arguments[first if reading.complete else first + 1 :]
+
+
+def _written(it: Invocation) -> tuple[Word, ...]:
+    """The files a command creates, changes or removes."""
+    reading, arguments = it.reading, it.arguments
+    if it.program in COPIERS:
+        folder = reading.values("target-directory")
+        sources, target = (arguments, folder[0]) if folder else (arguments[:-1], None)
+        if target is None:
+            if not sources or not reading.complete:  # an unknown word may be `-t`
+                return ()
+            target = arguments[-1]
+        where_known = all(isinstance(part, str) or part == HOME for part in parts(target))
+        inside = [
+            made([*parts(target), "/", posixpath.basename(word.text)])
+            for word in sources
+            if isinstance(word, Known) and where_known
+        ]
+        return (target, *inside, *(sources if it.program == "mv" else ()))
+    if it.program == "sed":
+        return _read(it) if reading.has("in-place") else ()
+    if it.program == "dd":
+        outputs = [word for word in arguments if start(word).startswith("of=")]
+        return tuple(made([start(word)[3:], *parts(word)[1:]]) for word in outputs)
+    if it.program in ("curl", "wget", "sort"):
+        return reading.values("output", "output-document")
+    if it.subcommand == "git config" and reading.has("global") and _changes_config(it):
+        return (made([HOME, "/.gitconfig"]),)
+    first = CHANGERS.get(it.program)
+    if it.program == "chmod" and reading.has(*"rwxXst"):  # `chmod -x file`, a mode
+        first = 0
+    return () if first is None else arguments[first:]
+
+
+def _changes_config(it: Invocation) -> bool:
+    reads = ("get", "get-all", "get-regexp", "list", "show-origin", "show-scope", "name-only")
+    if not it.reading.complete or it.reading.has(*reads):
+        return False
+    if it.reading.has("unset", "unset-all", "edit"):
+        return True
+    match it.arguments:
+        case (Known(first), _, *_):
+            return first not in ("get", "list")
+    return False
+
+
+def _git(index: int, it: Invocation, scene: Scene) -> Iterator[Effect]:
+    if it.subcommand not in ("git push", "git commit"):
+        return
+    keys = [start(word).partition("=")[0].lower() for word in it.reading.values("config")]
+    if it.reading.has("no-verify") or "core.hookspath" in keys:
+        yield SkipsHooks()
+    if it.subcommand == "git push":
+        for update in updates(it, _current_branch(index, it, scene)):
+            if update.branch in ("main", "master"):
+                yield PushesRef("main")
+            if update.force:
+                yield PushesRef("force")
+
+
+def _current_branch(index: int, push: Invocation, scene: Scene) -> str | None:
+    """The branch a plain push updates, unless an earlier command may have changed it."""
+    moves = {"checkout", "switch", "init", "clone", "worktree", "branch", "symbolic-ref"}
+    for other in scene.invocations[:index]:
+        if other is None:
+            return None
+        if other.program == "git":
+            verb = next(iter(other.reading.operands), None)
+            if not isinstance(verb, Known) or verb.text in moves:
+                return None
+    folder = scene.commands[index].cwd
+    for each in push.reading.values("C"):
+        folder = within(folder, each)
+    return scene.facts.push_branch(resolved(folder or Known("."), None, scene.facts))
+
+
+def _seconds(word: Word) -> float:
+    """How long a `sleep` operand is at least."""
+    found = re.fullmatch(r"(\d+(?:\.\d+)?)([smhd]?)", start(word))
+    unit = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+    return float(found[1]) * unit[found[2]] if found else 0.0
 
 
 def _printed(index: int, it: Invocation, scene: Scene) -> Iterator[PrintsSecret]:
     reading = it.reading
     match it.subcommand:
         case "env" | "printenv" | "export" | "declare" | "set":
-            dumps = not reading.operands and (it.program != "set" or not reading.options)
-            dumps &= it.program not in ("export", "declare") or not reading.has("f", "F")
+            dumps = not reading.operands and not reading.has("f", "F")
             if dumps and reading.complete and not _names_only(index, scene):
                 yield PrintsSecret("environment")
             if it.program == "printenv" and any(map(_names_secret, reading.operands)):
