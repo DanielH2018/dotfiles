@@ -12,10 +12,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from _gui_html import GUI_HTML
-from _page_scripts import OUTLINE_JS
 
 import artifact_server as srv
+from _gui_html import GUI_HTML
+from _page_scripts import OUTLINE_JS
 
 INSTALLED = [
     shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser")
