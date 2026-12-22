@@ -203,7 +203,7 @@ test('the acting and rotating row sets are source literals covering their rules 
   const mr = src.match(/^ROTATE_ROWS = "([^"]*)"/m);
   assert.ok(mr, 'ROTATE_ROWS literal not found');
   const rotateRows = mr[1].trim().split(/\s+/).sort();
-  assert.deepStrictEqual(rotateRows, ['G10', 'G13', 'G19', 'G8', 'G9'].sort());
+  assert.deepStrictEqual(rotateRows, ['G10', 'G13', 'G19', 'G22', 'G8', 'G9'].sort());
   assert.ok(!rotateRows.includes('G11'),
     'G11 stays cwd-skipped at runtime for every rule and must not gain a rotate row');
   assert.strictEqual((codeOf(SWEEP).match(/^ROTATE_ROWS\s*=/gm) || []).length, 1, 'the rotate row set must be assigned exactly once, from the literal');
@@ -214,11 +214,11 @@ test('the acting and rotating row sets are source literals covering their rules 
 // G18 (cmdparse-shadow.jsonl, the M02 census sink) left with its writer: claude-guard slice 6
 // deleted block-dangerous-bash.sh, so nothing appends to that log any more and the row is
 // gone rather than renumbered. G20 and G21 replaced the SessionStart artifact prune hook.
-test('manifest has all 22 rows (the 19-row spec table plus G19-G21, minus G18) with required schema fields', () => {
+test('manifest has all 23 rows (the 19-row spec table plus G19-G22, minus G18) with required schema fields', () => {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
-  assert.strictEqual(manifest.length, 22);
+  assert.strictEqual(manifest.length, 23);
   const ids = manifest.map((r) => r.id).sort();
-  const expected = ['N1', 'N2', ...Array.from({ length: 21 }, (_, i) => `G${i + 1}`)]
+  const expected = ['N1', 'N2', ...Array.from({ length: 22 }, (_, i) => `G${i + 1}`)]
     .filter((id) => id !== 'G18')
     .sort();
   assert.deepStrictEqual(ids, expected);
