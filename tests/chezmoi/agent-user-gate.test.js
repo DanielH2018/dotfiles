@@ -30,14 +30,12 @@ const AGENT_IGNORED = [
   '.claude/CLAUDE.md',
   '.local/bin/sudo',
   '.local/bin/tmux-askpass',
-  '.local/bin/claude-changelog-watch',
   '.local/bin/otel-sweep',
   '.local/bin/otel-sweep-watch',
   '.local/bin/otel-savings-rollup',
   '.local/bin/claude-rc-resume',
   '.local/bin/pr-dash',
   '.local/share/pr-dash',
-  '.config/systemd/user/claude-changelog-watch.*',
   '.config/systemd/user/otel-sweep-watch.*',
   '.config/systemd/user/otel-savings-rollup.*',
 ];
@@ -154,7 +152,7 @@ test('the agent skips the scripts that need sudo, a tty or a toolchain its host 
 });
 
 test("daniel-box's once-per-host timers stay off under the agent", { skip }, () => {
-  for (const name of ['changelog-watch', 'otel-sweep', 'otel-savings-rollup']) {
+  for (const name of ['otel-sweep', 'otel-savings-rollup']) {
     const file = srcPath('.chezmoiscripts', 'os-linux', `run_onchange_after_enable-${name}-timer.sh.tmpl`);
     assert.match(onBox(file, true), /disable --now/, `${name} enables under the agent`);
     assert.match(onBox(file, false), /enable --now/, `${name} no longer enables for the operator`);
@@ -188,7 +186,6 @@ test("the retention-sweep timer enables on daniel-box and daniel-server, and now
 
 test("disabling a timer clears its verdict, and the host that runs it keeps it", { skip }, () => {
   for (const [name, unit] of [
-    ['changelog-watch', 'claude-changelog-watch'],
     ['otel-sweep', 'otel-sweep-watch'],
     ['otel-savings-rollup', 'otel-savings-rollup'],
     ['retention-sweep', 'retention-sweep'],

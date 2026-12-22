@@ -135,12 +135,12 @@ test('outside systemd, with no SERVICE_RESULT, it refuses rather than guess a ve
 test("--clear deletes the calling user's verdict and leaves another user's", (t) => {
   const h = host(t);
   for (const user of ['ubuntu', 'claude']) {
-    h.run(['claude-changelog-watch', '108000'], { env: { SERVICE_RESULT: 'success' }, user });
+    h.run(['claude-transcript-scan', '108000'], { env: { SERVICE_RESULT: 'success' }, user });
   }
-  const r = h.run(['--clear', 'claude-changelog-watch'], { user: 'ubuntu' });
+  const r = h.run(['--clear', 'claude-transcript-scan'], { user: 'ubuntu' });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(!fs.existsSync(h.prom('claude-changelog-watch@ubuntu')));
-  assert.ok(fs.existsSync(h.prom('claude-changelog-watch@claude')));
+  assert.ok(!fs.existsSync(h.prom('claude-transcript-scan@ubuntu')));
+  assert.ok(fs.existsSync(h.prom('claude-transcript-scan@claude')));
 });
 
 test('--clear empties a verdict file the caller can write but not delete', (t) => {
@@ -156,7 +156,6 @@ test('--clear empties a verdict file the caller can write but not delete', (t) =
 test('every Claude user timer reports its verdict after each run', () => {
   for (const [unit, deadline] of [
     ['claude-transcript-scan', 108000],
-    ['claude-changelog-watch', 108000],
     ['otel-sweep-watch', 108000],
     ['otel-savings-rollup', 108000],
     ['retention-sweep', 10800],

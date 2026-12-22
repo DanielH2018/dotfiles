@@ -397,3 +397,10 @@ AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url
 .claude/skills/security-audit/validate-coverage-ledger.test.cjs
 .claude/skills/security-audit/validate-findings.cjs
 .claude/skills/security-audit/validate-findings.test.cjs
+
+# 2026-12-22: the daily unattended /changelog-watch run, which skipped permission checks as the
+# operator over text fetched from the internet. The /changelog-watch command stays for use by
+# hand. run_onchange_before_disable-changelog-watch-timer disables the timer before these go.
+.local/bin/claude-changelog-watch
+.config/systemd/user/claude-changelog-watch.service
+.config/systemd/user/claude-changelog-watch.timer

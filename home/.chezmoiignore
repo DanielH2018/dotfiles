@@ -78,12 +78,11 @@ Scripts
 # ignores exactly the same set of files and takes the directory with it.
 .config/systemd
 
-# claude-changelog-watch and otel-sweep-watch stay OS-gated (not desktop-gated) rather than
-# joining the desktop-only block below: both run on daniel-box, a headless server, by the
-# operator's choice (see the enable-*-timer.sh.tmpl scripts, which enable each only on
-# daniel-box and disable it everywhere else). The binary sitting unused on a Linux desktop or
-# on daniel-server costs nothing; what matters is which host's timer enables it.
-.local/bin/claude-changelog-watch
+# otel-sweep-watch stays OS-gated (not desktop-gated) rather than joining the desktop-only block
+# below: it runs on daniel-box, a headless server, by the operator's choice (see
+# enable-otel-sweep-timer.sh.tmpl, which enables it only on daniel-box and disables it everywhere
+# else). The binary sitting unused on a Linux desktop or on daniel-server costs nothing; what
+# matters is which host's timer enables it.
 .local/bin/otel-sweep-watch
 # takeover-check fronts a sudoers wrapper the server repo installs on daniel-box alone; on
 # another Linux host it exits 3. Its `#!/usr/bin/python3` would be the Command Line Tools
@@ -424,14 +423,12 @@ AppData
 .claude/CLAUDE.md
 .local/bin/sudo
 .local/bin/tmux-askpass
-.local/bin/claude-changelog-watch
 .local/bin/otel-sweep
 .local/bin/otel-sweep-watch
 .local/bin/otel-savings-rollup
 .local/bin/claude-rc-resume
 .local/bin/pr-dash
 .local/share/pr-dash
-.config/systemd/user/claude-changelog-watch.*
 .config/systemd/user/otel-sweep-watch.*
 .config/systemd/user/otel-savings-rollup.*
 {{ else }}

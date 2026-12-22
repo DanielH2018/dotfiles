@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# The daily unattended /changelog-watch run is retired. Disable its timer before this apply's
+# .chezmoiremove entries delete the unit files, or timers.target.wants keeps a dangling link.
+# Idempotent; a no-op where user systemd isn't running.
+set -eu
+{{ includeTemplate "user-systemd" . }}
+if user_systemd; then
+  systemctl --user disable --now claude-changelog-watch.timer 2>/dev/null || true
+  systemctl --user stop claude-changelog-watch.service 2>/dev/null || true
+fi
+# A verdict no timer refreshes pages HostCheckOverdue until someone deletes it.
+if [ -x "$HOME/.local/bin/unit-verdict" ] && [ -d /var/lib/node-exporter-textfile ]; then
+  "$HOME/.local/bin/unit-verdict" --clear claude-changelog-watch || true
+fi
