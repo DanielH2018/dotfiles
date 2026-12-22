@@ -20,11 +20,6 @@ from claude_guard.hook import pre_tool_use
 from claude_guard.rules import parse_rule
 
 PROMPTED = {
-    # forms the Linux sandbox must still pass (dotfiles #1247)
-    "sudo -n /usr/local/sbin/homelab-takeover-check": (
-        "the template denies sudo on every host but daniel-box; `takeover-check` is the"
-        " headless form"
-    ),
     "scripts/deploy_tools/land.sh --pr 123 --arm-merge --await-merge --detach": (
         "landing merges a PR, which a session does only when asked"
     ),
@@ -72,7 +67,6 @@ HEADLESS = [
     "kubectl -n observability logs deploy/loki --tail=50 | grep -i error",
     # forms the Linux sandbox must still pass
     "rootq --help",
-    "takeover-check --help",
     "cc-wait --list",
     "cc-wait gh-pr 123",
     # interpreters, one class however spelled (dotfiles #967's consequence table)

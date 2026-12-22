@@ -3578,7 +3578,7 @@ LOADER_REFUSE = [
     "typeset -x PYTHONPATH=./pp; jsonq 1 f.json",
     "PYTHONPATH=./pp; export PYTHONPATH; ghread pr view 1",
     "BASH_ENV=./x.sh claude-guard replay f.jsonl --judge",
-    "cd /tmp && PATH=. takeover-check --help",
+    "cd /tmp && PATH=. rootq --help",
     "if true; then PATH=./bin; fi; ghread pr view 1",
     # the export reaches every later command, `tail` included (two of these in a week)
     "export PATH=$HOME/.local/share/fnm/aliases/default/bin:$PATH; node --test t.js | tail -12",
