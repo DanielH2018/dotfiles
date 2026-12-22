@@ -238,6 +238,59 @@ def test_one_prune_removes_a_worktree_and_deletes_the_branch_it_freed(
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores a directory's mode")
+def _landed_tree_with_eval_result(repo: Path, text: str) -> tuple[Path, Path]:
+    """A removable tree holding one git-ignored eval result, and that file's store path."""
+    tree = _work_tree(repo, "evals")
+    _land_branches(repo, "worktree-evals")
+    run = Path("2026-12-18T20-31-02Z") / "summary.json"
+    result = tree / claude_worktree.EVAL_RESULTS / run
+    result.parent.mkdir(parents=True)
+    result.write_text(text)
+    return tree, claude_worktree.EVAL_STORE / run
+
+
+def test_a_prune_saves_unsaved_eval_results_before_it_removes_the_tree(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    tree, stored = _landed_tree_with_eval_result(repo, "scored")
+
+    assert _main(repo, monkeypatch, capsys, "--prune").returncode == 0
+
+    assert not tree.exists()
+    assert stored.read_text() == "scored"
+
+
+def test_a_prune_keeps_a_tree_whose_eval_results_it_cannot_save(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    tree, _ = _landed_tree_with_eval_result(repo, "scored")
+    claude_worktree.EVAL_STORE.write_text("a file where the store directory belongs\n")
+
+    done = _main(repo, monkeypatch, capsys, "--prune")
+
+    assert done.returncode == 1
+    assert "eval results were not saved" in done.stderr
+    assert (tree / claude_worktree.EVAL_RESULTS).is_dir()
+
+
+def test_a_prune_does_not_overwrite_a_newer_stored_eval_result(
+    tmp_path, monkeypatch, capsys, own_processes_only
+):
+    repo = _repo(tmp_path)
+    tree, stored = _landed_tree_with_eval_result(repo, "before label")
+    stored.parent.mkdir(parents=True)
+    stored.write_text("after label")
+    result = tree / claude_worktree.EVAL_RESULTS / stored.parent.name / stored.name
+    os.utime(result, (1_000_000, 1_000_000))
+
+    _main(repo, monkeypatch, capsys, "--prune")
+
+    assert not tree.exists()
+    assert stored.read_text() == "after label"
+
+
 @pytest.mark.parametrize("argv", [["--prune", "--brief"], ["--prune"]])
 def test_prune_exits_1_when_a_removal_failed(
     tmp_path, monkeypatch, capsys, own_processes_only, argv

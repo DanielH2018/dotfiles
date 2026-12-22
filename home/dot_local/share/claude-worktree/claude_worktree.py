@@ -36,6 +36,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -1428,8 +1429,58 @@ def classify(
     )
 
 
+# Where `claude code-review eval` writes its runs, relative to a checkout. git ignores the
+# folder, so neither `is_dirty` nor `git worktree remove` protects it.
+EVAL_RESULTS = Path(".claude") / "code-review" / "eval" / "results"
+# The host's copy, which the server repo's `scripts/dev/review_eval_results.py` also
+# saves to and restores from.
+EVAL_STORE = Path.home() / ".local" / "state" / "code-review-eval" / "results"
+
+
+def save_eval_results(tree_path: str) -> str | None:
+    """Copy the tree's eval results to EVAL_STORE; return why that failed, or None.
+
+    A file is copied when the store lacks it or holds an older copy, the rule
+    `review_eval_results.py save` follows. Each copy is renamed into place, because a
+    partial file under the final name would read as saved to the next sweep.
+    """
+    results = Path(tree_path) / EVAL_RESULTS
+    if not os.path.lexists(results):
+        return None
+
+    def stop(error: OSError) -> None:
+        raise error
+
+    try:
+        for top, _, names in os.walk(results, onerror=stop):
+            for name in names:
+                _save_file(
+                    Path(top) / name,
+                    EVAL_STORE / Path(top).relative_to(results) / name,
+                )
+    except OSError as exc:
+        return f"its code-review eval results were not saved to {EVAL_STORE}: {exc}"
+    return None
+
+
+def _save_file(source: Path, target: Path) -> None:
+    """Copy `source` over `target` unless `target` is at least as new."""
+    if target.exists() and target.stat().st_mtime >= source.stat().st_mtime:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(f".{target.name}.{os.getpid()}.partial")
+    try:
+        shutil.copy2(source, partial)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def remove(repo: str, tree: Worktree) -> tuple[bool, str]:
-    """Refuse while a process uses the tree; otherwise unlock if needed, then remove.
+    """Refuse while a process uses the tree; otherwise save, unlock and remove it.
+
+    The save copies the tree's code-review eval results to the host's store
+    (`save_eval_results`), and a save that fails refuses the removal.
 
     The process check runs right before the unlock, so a refusal leaves the lock
     exactly as it was, and a session that started in the tree after the caller
@@ -1446,6 +1497,9 @@ def remove(repo: str, tree: Worktree) -> tuple[bool, str]:
         held = in_use_reason(tree.path)
         if held:
             return False, held
+        unsaved = save_eval_results(tree.path)
+        if unsaved:
+            return False, unsaved
     if tree.locked:
         git("worktree", "unlock", tree.path, cwd=repo)
     result = git("worktree", "remove", tree.path, cwd=repo)

@@ -22,7 +22,9 @@ A worktree is removed only when all of these hold. `claude_worktree` owns each c
   `CLAUDE_PROJECT_DIR`. A detached landing keeps running from its tree after the merge
   that makes it removable, so the process check runs right before each removal.
 
-Removal never passes `--force`.
+Removal never passes `--force`. It first copies the tree's `claude code-review eval`
+results to the host's store, and keeps the tree when that copy fails
+(`claude_worktree.save_eval_results`).
 
 The sweep then deletes the session branches no worktree holds, by the same ladder
 (`judge_branches`), and in a full `--prune` also removes orphan directories that hold

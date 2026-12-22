@@ -33,6 +33,15 @@ SessionStart sweep runs. `claude_worktree_sweep.read_policy` documents each key:
 An unknown key is refused, and a file that does not parse stops every mode before it
 removes anything.
 
+## What a removal saves first
+
+`claude code-review eval` writes its paid runs under `.claude/code-review/eval/results/`,
+which git ignores. `claude_worktree.remove` copies each file the host's store,
+`~/.local/state/code-review-eval/results/`, lacks or holds an older copy of. A copy that
+fails keeps the worktree, and `--prune` exits 1. Archiving a session in the desktop app
+removes its worktree without running this code, so run the server repo's
+`scripts/dev/review_eval_results.py save` before archiving.
+
 ## Calling it from outside this repo
 
 Callers reach the deployed copy at `~/.local/share/claude-worktree`, or wherever

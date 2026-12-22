@@ -9,7 +9,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _sealed(monkeypatch, tmp_path):
-    """Keep a sweep under test off the forge, Docker, the real log and inherited git.
+    """Keep a sweep under test off the forge, Docker, the host's files and inherited git.
 
     `GH_BIN=true` answers every forge read with nothing, which is a forge with no
     pull requests. A test that needs one that fails sets `GH_BIN=false`.
@@ -21,6 +21,7 @@ def _sealed(monkeypatch, tmp_path):
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("CLAUDE_WORKTREE_AUTOPRUNE", raising=False)
     monkeypatch.setattr(claude_worktree_sweep, "LOG_PATH", tmp_path / "sessions.log")
+    monkeypatch.setattr(claude_worktree, "EVAL_STORE", tmp_path / "eval-store")
     # A process-lifetime memo: one test's forge answer must not reach the next.
     monkeypatch.setattr(claude_worktree, "_FORGE_MEMO", {})
 
