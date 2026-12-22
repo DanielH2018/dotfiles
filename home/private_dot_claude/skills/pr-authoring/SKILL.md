@@ -27,7 +27,7 @@ rule below serves that one job.
 ## The title
 
 **The title is the commit subject.** A squash merge makes the PR title the subject line
-on the default branch, so the `## Git conventions` commit rules apply to it unchanged.
+on the default branch, so write it as one.
 
 - Imperative mood, sentence case. `Stop node-exporter's probes flooding Loki with reset errors`.
 - **No type prefix, no ticket, no scope tag.** Not `fix:`, not `feat(probes):`, not `[INFRA-12]`.

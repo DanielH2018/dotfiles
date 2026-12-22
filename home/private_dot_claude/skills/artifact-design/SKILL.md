@@ -63,18 +63,11 @@ substance into the repo's docs in the same PR that acts on it.
 
 - **Local by default.** Write one self-contained `.html` file to `~/.claude/artifacts/` and tell Daniel the path.
   - If that directory doesn't exist yet, create it first — don't skip the artifact because the directory is missing.
-- **Write the file with the Write tool, never a Bash heredoc.** `link-artifact.sh` is a
-  `PostToolUse` hook on matcher `Edit|Write`, and it reads the path from
-  `.tool_input.file_path`. A `cat > file <<'EOF'` carries no `file_path` and does not match
-  the matcher, so the hook never runs, no link is emitted, and the closing line degrades to a
-  hand-built `file://` path — the one thing *Where the link points* says never to do. Auto
-  mode's standing "prefer Bash for file changes" instruction points the other way; this is the
-  exception to it. `chezmoi-guard.sh` shares that matcher and is skipped the same way,
-  so a Bash-written file also bypasses the chezmoi source re-sync.
-  - `bash-write-fanout.sh` narrows this; it does not close it. That hook reads the written
-    paths out of the Bash command and re-drives both, but a write inside `python3 -c` or
-    a called script is invisible in the command text, and only a path that exists as a regular
-    file afterwards is handed on. Use the Write tool and the question does not arise.
+- **Write the file with the Write tool, never a Bash heredoc.** This holds even where auto
+  mode prefers Bash for file changes. `link-artifact.sh` and `chezmoi-guard.sh` run on the
+  Write tool's `file_path`. For a Bash write, `bash-write-fanout.sh` re-drives both only when
+  it can read the path from the command text. It misses a write inside `python3 -c` or a
+  called script, and then no link is emitted and the chezmoi source is not re-synced.
 - **The link goes after the written plan.** Write the plan out in the chat first, then write the HTML file, then put the path on its own line after the plan and after any `**Takeaway**`. If the link lands above the written plan, Daniel has to scroll back up through the plan to open the file. Relay the link `link-artifact.sh` emits verbatim.
 - **In the Claude desktop app, also load that URL in the Browser pane.** The pane is the only surface that renders `.html` inside the app, and it refuses `file://`. Open the pane *and* close with the link.
 - **Never publish to claude.ai** or call the Artifact tool unless Daniel explicitly asks for it. Serving an artifact inside the homelab is not publishing — see *Where the link points* below; the rule is about claude.ai, not about the LAN.

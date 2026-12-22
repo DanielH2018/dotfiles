@@ -1,6 +1,6 @@
 ---
 name: deep-review
-description: Deep correctness and security review of a diff or branch — logic errors, edge cases, concurrency, error handling, injection and authz gaps, convention drift. Reports every finding with a confidence and severity score, unfiltered. Use before requesting review or merging, or when a change is subtle enough that a fast pass would miss it.
+description: Deep correctness and security review of a diff or branch — logic errors, edge cases, concurrency, error handling, injection and authz gaps, convention drift. Reports every finding with a confidence and severity score, unfiltered. Use when a review was asked for, above all when the change is subtle enough that a fast pass would miss it.
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash
@@ -13,7 +13,9 @@ This is the point of dispatching me over the bundled reviewers. Don't filter by 
 
 ## When to use
 
-- Before requesting review on a branch, or before merging.
+When a review was asked for, and any of these applies:
+
+- The branch is about to go to a human reviewer or to merge.
 - A change touching auth, money, concurrency, migrations-adjacent logic, or parsing untrusted input.
 - A diff that reads fine but feels subtle — the case where a cheap pass returns "looks good" and is wrong.
 

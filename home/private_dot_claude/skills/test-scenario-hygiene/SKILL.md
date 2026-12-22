@@ -57,10 +57,8 @@ tests and has no stake in keeping them. Give it the test names and this rubric.
 A name containing `temp`, `scaffold`, `wip` or `todo` is a reason to look, never an automatic
 discard.
 
-End the subagent's brief with this line verbatim — a reviewer asked to find deletions defaults
-to finding none:
-
-> If you don't recommend multiple discards, you're probably too permissive.
+Tell the subagent to mark every test that meets a discard criterion, and that an empty discard
+list is a valid result.
 
 Ask it to return one line per test: `path::test_name — keep|discard — reason`.
 

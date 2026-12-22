@@ -149,7 +149,5 @@ and the outcome statement in full, never a summary.
 
 ## Trigger
 
-The natural trigger is a model upgrade, which `changelog-watch` already surfaces. When that skill
-reports a new model, it should name this pass as a follow-up rather than only proposing additions.
-An upgrade is the one moment when both directions are worth considering, and before this pass
-only one of them had an owner.
+The trigger is a model upgrade. `changelog-watch` names this pass as a follow-up when it
+reports a new default model.

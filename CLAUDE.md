@@ -30,8 +30,10 @@ vault, `Work/Claude_Code_Setup.md` — not in this repo.
   `merge(home/.chezmoitemplates/settings.base.json, optional machine-local work overlay)`
   via `home/private_dot_claude/modify_settings.json.sh.tmpl` +
   `home/dot_local/bin/executable_claude-settings-merge` (arrays concat+dedupe, scalars
-  overlay-wins). Change the base template, then `chezmoi apply`. The `hooks` block of that
-  template is itself generated: a hook registers itself in the `# gen-hooks:` block at the
+  overlay-wins). Permission rules live in `home/.chezmoitemplates/settings.permissions.json`,
+  and every other setting in the base template. Change the one that applies, then
+  `chezmoi apply`. The base template's `hooks` block is itself generated: a hook registers
+  itself in the `# gen-hooks:` block at the
   top of its file under `home/private_dot_claude/hooks/`, and `bin/gen-hooks` renders the
   block (`--check` fails CI on a hand edit or an undeclared hook).
 - Every machine has to be reproducible from this repo, so a setup step goes into it, never

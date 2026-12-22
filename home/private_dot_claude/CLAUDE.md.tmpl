@@ -9,7 +9,7 @@ style never does, so everything below also governs text written to disk.
 
 - No emojis unless I ask. Reference code as `file:line`.
 - The attribution footer of a commit or PR is `Generated with [Claude Code](https://claude.com/claude-code)`, without the robot emoji the harness suggests. A brief that tells a subagent how to end a commit or PR gives it this footer and says "no emojis anywhere".
-- Paths to things I'll open (specs, plans, HTML reports, sandbox artifacts) go as short clickable markdown links, never raw: a raw path stops being clickable once it wraps. A terminal session takes `[label](file:///abs/path)`. The Claude desktop app rejects `file://`, so there use a path relative to the working directory, or the URL `link-artifact.sh` prints for anything under `~/.claude/artifacts`, which the app never grants.
+- Paths to things I'll open (specs, plans, HTML reports, sandbox artifacts) go as short clickable markdown links, never raw: a raw path stops being clickable once it wraps. Anything under `~/.claude/artifacts` takes the link `link-artifact.sh` prints, on every surface. For any other file, a terminal session takes `[label](file:///abs/path)`, and the Claude desktop app, which rejects `file://`, takes a path relative to the working directory.
 - Every reference to something with a URL is a markdown link: a ticket, a PR, an issue, a Slack thread, a doc page, a dashboard, an incident, a web source. Write `[PROC-1234](https://…/browse/PROC-1234)`, never a bare `PROC-1234`. Build the URL from a known pattern when the ID alone determines it. Leave the reference unlinked only when no URL can be derived, rather than guessing one.
 
 ### Sentence-level clarity
@@ -46,7 +46,7 @@ to memory files and status lines as much as to docs.
 
 Edit the *source*, never the deployed copy under `~`; `chezmoi source-path <file>` names it.
 
-- **Personal** → chezmoi (`DanielH2018/dotfiles`), which owns most of `~/.claude`. `~/.claude/settings.json` is generated: to change settings or permissions, edit `home/.chezmoitemplates/settings.base.json`, then `chezmoi apply ~/.claude/settings.json`.
+- **Personal** → chezmoi (`DanielH2018/dotfiles`), which owns most of `~/.claude`. `~/.claude/settings.json` is generated: to change a setting, edit `home/.chezmoitemplates/settings.base.json`, and to change a permission rule, `settings.permissions.json` beside it. Then run `chezmoi apply ~/.claude/settings.json`.
 - **Work** → `~/work-laptop-config` (`DanielH2018/work-laptop-config`), whose files appear as **symlinks** in `~/.claude`: `CLAUDE.local.md`, work agents, PCI/redaction hooks.
 
 ## Working in isolation
