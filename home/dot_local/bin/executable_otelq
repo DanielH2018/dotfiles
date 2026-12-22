@@ -642,7 +642,8 @@ def _read_jsonl(path, stamp, cutoff, end):
                     record = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(record, dict) and cutoff <= (record.get(stamp) or 0) <= end:
+                at = record.get(stamp) or 0 if isinstance(record, dict) else None
+                if at is not None and cutoff <= at <= end:
                     records.append(record)
     except OSError:
         return []
