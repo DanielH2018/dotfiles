@@ -111,8 +111,7 @@ def word(node: Any, holes: Sequence[Hole] = ()) -> Word:
         match part["Type"]:
             case "Lit":
                 after = "".join(_unescaped(later) for later in nodes[index + 1 :])
-                value = part["Value"]
-                value, brace, rest = value.partition("{") if braces else (value, "", "")
+                value, brace, rest = part["Value"].partition("{" if braces else "\0")
                 for piece in _bare(value, brace + rest + after, first=index == 0):
                     filled = _filled(piece, holes)
                     split |= piece == WILDCARD
