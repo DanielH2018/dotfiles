@@ -173,7 +173,7 @@ def names_key_file(scene: Scene) -> bool:
     an unknown program is given."""
     harmless = 0
     for command in scene.commands:
-        for word in command.words if command.name in (None, "ls", "stat", *SILENT) else ():
+        for word in command.words if command.name in ("ls", "stat", *SILENT) else ():
             named = "".join(part for part in parts(word) if isinstance(part, str))
             # An unknown program may be `ls`, but not when the file is inside a longer text.
             is_path = command.name or re.fullmatch(r"[\w./-]+", named)

@@ -38,7 +38,7 @@ from claude_guard.core.wrappers import Text, Words, opened
 # Each text a wrapper parses again costs one shfmt call.
 MAX_TEXTS = 100
 MAX_NESTING = 8
-SILENT = ("[", "[[", "test")  # programs that print none of their words
+SILENT = (None, "[", "[[", "test")  # print none of their words. None may be one of them.
 
 
 @dataclass(frozen=True)
