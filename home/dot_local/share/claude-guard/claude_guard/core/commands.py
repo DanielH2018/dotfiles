@@ -73,6 +73,9 @@ class Command:
       cwd: the folder it runs in, relative to the session's, or None for the session's own.
       stdin_from: the index of the command piped into it, or None.
       in_loop: whether it runs inside a `for`, `while` or `until`.
+      wrapper: the index of the command that wraps it, or None.
+      inside: the index of the command whose words or input its output fills, or None.
+      captured: whether its output goes into a variable, where nobody sees it.
     """
 
     words: tuple[Word, ...]
@@ -82,6 +85,9 @@ class Command:
     cwd: Word | None = None
     stdin_from: int | None = None
     in_loop: bool = False
+    wrapper: int | None = None
+    inside: int | None = None
+    captured: bool = False
 
     @property
     def name(self) -> str | None:
@@ -114,6 +120,14 @@ def listed(script: Script) -> tuple[Command, ...] | Unreadable:
     except _Refused as refused:
         return refused.why
     return tuple(lister.found)
+
+
+def _is_substitution(value: Any) -> bool:
+    """Whether a value is one `$( )` and nothing else, quoted or not."""
+    match (value or {}).get("Parts"):
+        case [{"Type": "CmdSubst"}] | [{"Type": "DblQuoted", "Parts": [{"Type": "CmdSubst"}]}]:
+            return True
+    return False
 
 
 class _Refused(Exception):
@@ -210,7 +224,7 @@ class _Lister:
                 self._list(replace(at, redirects=redirects, cwd=self.cwd))
             index = self.visit(command, at)
         for redirect in node.get("Redirs", ()):
-            self.visit(redirect, at)
+            self.visit(redirect, replace(at, inside=index))
         if node.get("Background"):
             self.cwd = before
         return index
@@ -223,16 +237,20 @@ class _Lister:
             Assign(each["Name"]["Value"], self._value(each)) for each in node.get("Assigns", ())
         )
         index = self._list(replace(at, words=tuple(words), assigns=assigns, cwd=self.cwd))
-        self._each(syntax.children(node), replace(at, redirects=()))
-        self._open(self.found[index], here=True)
+        at = replace(at, redirects=())
+        for each in (*node.get("Assigns", ()), *node.get("Args", ())):
+            kept = "Name" in each and _is_substitution(each.get("Value"))
+            self.visit(each, replace(at, inside=index, captured=at.captured or kept))
+        self._open(index, here=True)
         return index
 
     def _list(self, command: Command) -> int:
         self.found.append(command)
         return len(self.found) - 1
 
-    def _open(self, command: Command, *, here: bool) -> None:
+    def _open(self, index: int, *, here: bool) -> None:
         """Lists what a command runs in turn. `here` says a `cd` in it moves this shell."""
+        command = self.found[index]
         name = command.name
         if name is None:
             return
@@ -247,10 +265,13 @@ class _Lister:
                 case Words(words):
                     stdin = command.stdin_from if run.keeps_stdin else None
                     inner = replace(command, words=words, via=via, cwd=cwd, stdin_from=stdin)
-                    self._list(inner)
-                    self._open(inner, here=here and name in ("command", "builtin"))
+                    self._open(
+                        self._list(replace(inner, wrapper=index)),
+                        here=here and name in ("command", "builtin"),
+                    )
                 case Text(words, same_shell=same_shell):
                     at = replace(command, words=(), assigns=(), redirects=(), via=via, cwd=None)
+                    at = replace(at, wrapper=index)
                     self._read(words, at, cwd, here=here and same_shell)
 
     def _read(self, words: Sequence[Word], at: Command, cwd: Word | None, *, here: bool) -> None:

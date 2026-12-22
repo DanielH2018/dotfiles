@@ -11,7 +11,7 @@ Typical usage example:
           case Text(words): ...     # shell text to parse again
 """
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from claude_guard.core.options import Table, table
@@ -49,10 +49,10 @@ class Text:
 
 
 type Run = Words | Text
-type Opener = Callable[[Sequence[Word], Word | None], Iterator[Run]]
+type Opener = Callable[[tuple[Word, ...], Word | None], Iterator[Run]]
 
 
-def opened(name: str, args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def opened(name: str, args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     """What `name` runs when given `args`, with `stdin` as its heredoc if it has one."""
     if opener := WRAPPERS.get(name):
         yield from opener(args, stdin)
@@ -61,7 +61,7 @@ def opened(name: str, args: Sequence[Word], stdin: Word | None) -> Iterator[Run]
 def _prefix(options: Table, *, skip: int = 0, assigns: bool = False, chdir: str = "") -> Opener:
     """A wrapper whose own options are followed by the command, such as `timeout`."""
 
-    def opener(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+    def opener(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
         read = options.read(args)
         words = read.operands[skip:]
         while assigns and words and "=" in start(words[0]):
@@ -72,12 +72,12 @@ def _prefix(options: Table, *, skip: int = 0, assigns: bool = False, chdir: str 
     return opener
 
 
-def _after_dashes(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def _after_dashes(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     if Known("--") in args:
-        yield Words(tuple(args[args.index(Known("--")) + 1 :]))
+        yield Words(args[args.index(Known("--")) + 1 :])
 
 
-def _uv(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def _uv(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     before = _UV.read(args)
     if before.operands[:1] != (Known("run"),):
         return
@@ -91,7 +91,17 @@ def _uv(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
         )
 
 
-def _shell(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def _container(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
+    """`docker exec C cmd` and `kubectl exec P -- cmd`, which run the command elsewhere."""
+    if Known("--") in args and Known("exec") in args[: args.index(Known("--"))]:
+        yield Words(args[args.index(Known("--")) + 1 :], UNKNOWN)
+    elif args[:1] == (Known("exec"),) or args[:2] == (Known("compose"), Known("exec")):
+        words = _EXEC.read(args[args.index(Known("exec")) + 1 :]).operands[1:]
+        if words:
+            yield Words(words, UNKNOWN)
+
+
+def _shell(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     read = _SHELL.read(args)
     if read.has("c"):
         yield Text(read.operands[:1])
@@ -99,16 +109,16 @@ def _shell(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
         yield Text((stdin,))
 
 
-def _eval(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
-    yield Text(tuple(args[1:] if args[:1] == [Known("--")] else args), same_shell=True)
+def _eval(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
+    yield Text(args[1:] if args[:1] == (Known("--"),) else args, same_shell=True)
 
 
-def _trap(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def _trap(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     if len(args) > 1 and args[0] not in (Known("-"), Known("-p"), Known("-l")):
         yield Text((args[1] if args[0] == Known("--") else args[0],), cwd=UNKNOWN)
 
 
-def _ssh(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def _ssh(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     read = _SSH.read(args)
     if len(read.operands) > 1:
         yield Text(read.operands[1:], cwd=UNKNOWN)
@@ -116,7 +126,7 @@ def _ssh(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
         yield Text((stdin,), cwd=UNKNOWN)
 
 
-def _find(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def _find(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     rest = list(args)
     while rest:
         flag = rest.pop(0)
@@ -128,7 +138,7 @@ def _find(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
         yield Words(tuple(words), UNKNOWN if start(flag).endswith("dir") else None)
 
 
-def _xargs(args: Sequence[Word], stdin: Word | None) -> Iterator[Run]:
+def _xargs(args: tuple[Word, ...], stdin: Word | None) -> Iterator[Run]:
     read = _XARGS.read(args)
     if not read.operands:
         return
@@ -159,6 +169,10 @@ _SHELL = table(
     "-abcefhiklmnprstuvxBCDEHPT", "-oO=", "--rcfile,init-file=", permutes=False
 )  # fmt: skip
 _SSH = table("-BbcDEeFIiJLlmOoPpQRSWw=", "-46AaCfGgKkMNnqsTtVvXxYy", permutes=False)
+_EXEC = table(
+    "-dituT", "-euwn=", "--detach,interactive,tty,privileged,no-TTY,stdin",
+    "--env,env-file,user,workdir,index,detach-keys,container,namespace=", permutes=False,
+)  # fmt: skip
 _XARGS = table(
     "-0rtpxo", "-adELnPs=", "--arg-file,delimiter,max-args,max-procs,max-chars=",
     "I replace-word=", "i replace[=]", "-el[=]", "--eof,max-lines[=]", permutes=False,
@@ -202,4 +216,6 @@ WRAPPERS: dict[str, Opener] = {
     "ssh": _ssh,
     "find": _find,
     "xargs": _xargs,
+    "docker": _container,
+    "kubectl": _container,
 }

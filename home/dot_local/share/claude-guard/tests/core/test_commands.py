@@ -48,6 +48,10 @@ def last(text: str) -> Command:
         ("ssh host \"bash -c 'git push'\"", ["ssh", "bash"]),
         ("find . -name x -exec git push \\;", ["find"]),
         ("find . -execdir git push +", ["find"]),
+        ("eval -- git push", ["eval"]),
+        ("docker exec -it -u a box git push", ["docker"]),
+        ("docker compose exec -T box git push", ["docker"]),
+        ("kubectl exec -n a box -c b -- git push", ["kubectl"]),
         ("find . -exec a \\; -exec git push \\;", ["find"]),
     ],
 )

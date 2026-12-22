@@ -1,0 +1,240 @@
+"""What the guard refuses, as data. tests/core/test_rules.py runs every example here.
+
+A rule needs a recorded command or an issue behind it. One that needs a calculation gets an
+effect in effects.py, never a function here.
+"""
+
+from claude_guard.core.effects import PrintsSecret
+from claude_guard.core.invocation import Runs
+from claude_guard.core.policy import Rule
+
+_ASK_FOR_VALUE = "Ask the user for the one value you need."
+
+CREDENTIALS = (
+    Rule(
+        id="print-credential",
+        when=(
+            Runs("gh glab", "auth token", shown=True),
+            Runs("gh glab", "auth status", has="show-token", shown=True),
+            Runs("gcloud", "auth print-access-token|print-identity-token", shown=True),
+            Runs("gcloud", "auth application-default print-access-token", shown=True),
+            Runs("aws", "configure export-credentials", shown=True),
+            Runs(
+                "aws",
+                "configure get aws_secret_access_key|aws_session_token|aws_access_key_id",
+                shown=True,
+            ),
+            Runs("aws", "ecr|ecr-public get-login-password", shown=True),
+            Runs(
+                "aws",
+                "sts get-session-token|get-federation-token|assume-role"
+                "|assume-role-with-web-identity",
+                shown=True,
+            ),
+            Runs("aws", "secretsmanager get-secret-value", shown=True),
+            Runs("aws", "codeartifact get-authorization-token", shown=True),
+            Runs("aws", "ssm", has="with-decryption", shown=True),
+            Runs("az", "account get-access-token", shown=True),
+            Runs("az", "keyvault secret show", shown=True),
+            Runs("npm", "token", shown=True),
+            Runs("npm", "config get _authToken|_auth|_password", shown=True),
+            Runs("git", "credential fill", shown=True),
+            Runs("claude", "setup-token", shown=True),
+            Runs("vault", "print token", shown=True),
+            Runs("vault", "kv get", shown=True),
+            Runs("vault", "read", shown=True),
+            Runs("op", "read", shown=True),
+            Runs("op", "item get", has="reveal", shown=True),
+            Runs("secret-tool", "lookup", shown=True),
+            Runs("security", "find-generic-password|find-internet-password", has="w g", shown=True),
+            PrintsSecret("cluster"),
+        ),
+        reason="this command prints a credential into the transcript.",
+        instead="For a GitHub read use `ghread`, which carries the token itself. To hand a token "
+        "to one command, capture it with `NAME=$(…)` and never print the variable. To learn a "
+        "fact about a secret without its value, use `secretq`.",
+        refuses=(
+            "gh auth token",
+            "gh -R a/b auth token | head -c 4",
+            "gh auth status -t",
+            "timeout 5 gh auth status --show-token",
+            "gcloud --project x auth print-access-token",
+            "gcloud auth application-default print-access-token",
+            "aws --profile x sts get-session-token",
+            "aws ssm get-parameter --name x --with-decryption",
+            "aws configure get aws_secret_access_key",
+            "az keyvault secret show --name x --vault-name y",
+            "kubectl get secret x -o yaml",
+            "kubectl -n a get secrets/x -o jsonpath='{.data.token}'",
+            "kubectl create token x",
+            "kubectl config view --raw",
+            "npm config get _authToken",
+            "echo url=x | git credential fill",
+            "op item get x --reveal",
+            "security find-generic-password -s x -w",
+            "ssh host 'gh auth token'",
+        ),
+        allows=(
+            "T=$(gh auth token)",
+            'T="$(gh auth token)"',
+            "GH_TOKEN=$(gh auth token) make",
+            "export T=$(gh auth token | tr -d x)",
+            "gh auth status",
+            "gh issue create --title 'gh auth token'",
+            "kubectl get secret",
+            "kubectl get secret x -o name",
+            "kubectl get secret x -o jsonpath='{.metadata.name}'",
+            "kubectl get pods -o yaml",
+            "kubectl config view",
+            "npm config get registry",
+            "op item get x",
+        ),
+        evidence="dotfiles d243b91d",
+    ),
+    Rule(
+        id="env-dump",
+        when=(PrintsSecret("environment"),),
+        reason="a bare environment dump prints every exported credential.",
+        instead="Name the variable you need, as in `printenv PATH`, or run `envq NAME…` for "
+        "values and `envq --names [REGEX]` for names.",
+        refuses=(
+            "env",
+            "printenv",
+            "env | grep -i kube",
+            "env | sort",
+            "export -p",
+            "declare -x",
+            "set",
+            "docker exec x env",
+            "kubectl exec x -- printenv",
+            "ssh host env",
+            "echo $(env)",
+        ),
+        allows=(
+            "env A=1 make",
+            "env -u A make",
+            "printenv PATH",
+            "env | grep -c FNM_",
+            "env | cut -d= -f1",
+            "env | wc -l",
+            "E=$(env)",
+            "set -e",
+            "declare -f name",
+            "export A=1",
+            "env $OPTIONS",
+            "grep env a",
+        ),
+        evidence="11 in 43,224 recorded calls",
+    ),
+    Rule(
+        id="secret-variable",
+        when=(PrintsSecret("variable"),),
+        reason="this prints a variable whose name says it holds a credential.",
+        instead=f"{_ASK_FOR_VALUE} To check that it is set, use `envq NAME`.",
+        refuses=("printenv GH_TOKEN", 'echo "$AWS_SECRET_ACCESS_KEY"', "printf %s $DB_PASSWORD"),
+        allows=(
+            "printenv HOME",
+            'echo "$TOKENS_USED"',
+            "echo ${#GH_TOKEN}",
+            'echo "${GH_TOKEN:+set}"',
+            "echo '$GH_TOKEN'",
+            'curl -H "Authorization: $GH_TOKEN" https://example.invalid',
+        ),
+        evidence="dotfiles#861",
+    ),
+    Rule(
+        id="sops-decrypt",
+        when=(
+            Runs("sops", has="decrypt"),
+            Runs("sops", "decrypt|exec-env|exec-file"),
+        ),
+        reason="this decrypts a SOPS file into the session.",
+        instead=f"{_ASK_FOR_VALUE} `sops <file>` edits without printing plaintext.",
+        refuses=(
+            "sops -d secrets/a.yml",
+            "sops --decrypt a.yml",
+            "sops decrypt a",
+            "sops exec-env a x",
+        ),
+        allows=(
+            "sops secrets/a.yml",
+            "sops set a.yml '[\"k\"]' '\"v\"'",
+            "grep 'sops -d' README.md",
+        ),
+        evidence="server CLAUDE.md: an agent never decrypts secrets.yml",
+    ),
+    Rule(
+        id="git-sops-diff",
+        when=(PrintsSecret("diff"),),
+        reason="git may decrypt a SOPS file before it diffs it, so this can print plaintext.",
+        instead="Use `--stat` or `--name-only` to see that the file changed, or "
+        "`secretq keys --rev REV FILE` for its key names.",
+        refuses=(
+            "git diff secrets/secrets.yml",
+            "git -C x show HEAD -- secrets/secrets.yml",
+            "git log -p secrets/secrets.yml",
+            "git diff HEAD~1 -- a/b.sops.yaml",
+        ),
+        allows=(
+            "git diff --stat secrets/secrets.yml",
+            "git diff --name-only secrets/secrets.yml",
+            "git diff --quiet HEAD origin/master -- secrets/secrets.yml",
+            "git diff --no-textconv secrets/secrets.yml",
+            "git log secrets/secrets.yml",
+            "git diff ':!secrets/secrets.yml'",
+            "git diff secrets/a-secret.yaml.j2",
+            "git add secrets/secrets.yml",
+        ),
+        evidence="server CLAUDE.md: git diff secrets/secrets.yml prints plaintext",
+    ),
+    Rule(
+        id="unit-environment",
+        when=(
+            Runs("systemctl", "cat"),
+            Runs("systemctl", "show", more=1, lacks="property value-of"),
+            Runs("systemctl", "show-environment"),
+            PrintsSecret("unit"),
+        ),
+        reason="this prints a unit's environment or its full command, which can hold secrets.",
+        instead="Run `unitq cat [--user] <unit>` or `unitq show [--user] <unit> <Property>…`, "
+        "which remove the values.",
+        refuses=(
+            "systemctl cat x.service",
+            "systemctl --user cat x",
+            "ssh host 'systemctl cat x | grep Exec'",
+            "systemctl show x.service",
+            "systemctl show x -p User -p Environment",
+            "systemctl show -P ExecStart x",
+        ),
+        allows=(
+            "systemctl show x -p User",
+            "systemctl show --property=User,ExecMainStatus x",
+            "systemctl status x",
+            "systemctl list-timers",
+            "unitq show x",
+        ),
+        evidence="26 in 43,224 recorded calls",
+    ),
+    Rule(
+        id="container-environment",
+        when=(PrintsSecret("container"),),
+        reason="this prints a container's environment, which holds its secrets.",
+        instead="Name the field you need, as in `docker inspect -f '{{.State.Status}}' <name>`.",
+        refuses=(
+            "docker inspect x",
+            "docker inspect -f '{{json .Config}}' x",
+            "docker inspect --format '{{.Config.Env}}' x",
+            "docker container inspect x | jq .",
+            "ssh host docker inspect x",
+        ),
+        allows=(
+            "docker inspect -f '{{.State.Status}}' x",
+            "docker inspect --format='{{json .HostConfig.PortBindings}}' x",
+            "docker image inspect x",
+            "docker ps",
+        ),
+        evidence="1 in 43,224 recorded calls",
+    ),
+)
+
+RULES: tuple[Rule, ...] = (*CREDENTIALS,)
