@@ -37,7 +37,7 @@
          prefers when there is a graphical session to draw on. */}}
     "SUDO_ASKPASS": "{{ .chezmoi.homeDir }}/.local/bin/tmux-askpass",
 {{ end }}
-{{ if eq .chezmoi.hostname "daniel-box" }}
+{{ if has .chezmoi.hostname (list "daniel-box" "daniel-server") }}
     {{/* Logs what claude-guard's rewritten core would answer beside what the guard answers, for
          a week of comparison before the core decides (claude_guard/side_by_side.py). Remove the
          line to stop the logging. */}}
