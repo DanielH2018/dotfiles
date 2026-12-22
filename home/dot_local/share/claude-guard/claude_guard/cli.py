@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 from claude_guard import prompt_tool
-from claude_guard.core import syntax
+from claude_guard.core import explain as core
 from claude_guard.deny import deny
 from claude_guard.hook import (
     ASK_JSON,
@@ -84,12 +84,9 @@ def cmd_explain(args: argparse.Namespace) -> int:
 
 
 def cmd_core(args: argparse.Namespace) -> int:
-    match syntax.read(args.command):
-        case syntax.Unreadable(shape, instead):
-            print(f"unreadable: {shape}. {instead}")
-            return 1
-    print("readable")
-    return 0
+    lines, readable = core.explain(args.command)
+    print("\n".join(lines))
+    return 0 if readable else 1
 
 
 def _records(path: str) -> list[dict]:

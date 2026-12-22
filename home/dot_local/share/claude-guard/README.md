@@ -35,9 +35,17 @@ command.
 `.chezmoiexternal.toml.tmpl` pins by SHA-256 and places inside the package folder. Its limits are
 64 KB of text, 4 MB of tree and 2 seconds.
 
+`core/commands.py` lists every command the script runs. A command inside a wrapper, such as
+`timeout`, `ssh` or `bash -c`, is listed after it. `core/wrappers.py` holds what each wrapper
+runs. A program missing from that table can run a command nobody sees, so add an entry when
+recorded commands use one. `core/words.py` says what bash passes for each word: its exact text,
+or the parts that are fixed with a named hole for the rest.
+
 The property tests in `tests/core` need that `shfmt`, at its deployed path or named by
 `CLAUDE_GUARD_TEST_SHFMT`. CI runs them with a fixed seed, and
-`.github/workflows/property-sweep.yml` runs them with fresh inputs every night.
+`.github/workflows/property-sweep.yml` runs them with fresh inputs every night. The judge is a
+real bash, which runs random scripts whose only program records its own arguments. The macOS
+job repeats that against bash 3.2.
 
 ## The segmenter's contract
 

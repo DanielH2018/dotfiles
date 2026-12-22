@@ -470,3 +470,15 @@ jobs:
           login_shell="$(dscl . -read "/Users/$(id -un)" UserShell | awk '{print $2}')"
           [ "$login_shell" = /bin/zsh ] || missing="$missing zsh-login-shell(set-default-shell,got:$login_shell)"
           [ -z "$missing" ] || { echo "::error::bootstrap left these missing:$missing"; exit 1; }
+
+      # macOS's own bash is 3.2, which reads some shapes unlike the bash 5 the suite runs. The
+      # test for commands bash did NOT run stays on Linux: macOS has no `timeout` to run.
+      - name: claude-guard's core against bash 3.2
+        working-directory: home/dot_local/share/claude-guard
+        env:
+          CLAUDE_GUARD_TEST_BASH: /bin/bash
+          PYTHONPATH: .
+        run: |
+          uv run --no-project --python 3.15 --with 'pytest>=8.0' --with 'hypothesis>=6.170' \
+            pytest -p no:cacheprovider -q tests/core/test_against_bash.py \
+            --deselect tests/core/test_against_bash.py::test_nothing_is_listed_that_bash_did_not_run
