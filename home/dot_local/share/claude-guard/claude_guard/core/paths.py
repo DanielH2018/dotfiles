@@ -61,12 +61,11 @@ def groups(path: str, facts: Facts, *, writes: bool) -> set[str]:
     unknown folder counts."""
     if path.startswith(("/tmp/", "/var/tmp/", "/private/tmp/")):
         return set()
-    found = set()
-    if _matches(path.lower(), _secret_arms(), facts) and not _may_be_public(path):
-        found.add("secret")
+    arms = _secret_arms() if writes else (*_secret_arms(), "*.env")
+    secret = _matches(path.lower(), arms, facts) and not _may_be_public(path)
+    found = {"secret"} if secret else set()
     if writes:
-        guarded = (f"~/{name}" for name in GUARD)
-        found |= {"guard"} if any(_under(path, each, facts) for each in guarded) else set()
+        found |= {"guard"} if any(_under(path, f"~/{each}", facts) for each in GUARD) else set()
         named = {"secret": _SOPS, "git": _GIT, "startup": _STARTUP, "device": _DEVICE}
         found |= {name for name, arms in named.items() if _matches(path, arms, facts)}
     return found
@@ -94,10 +93,11 @@ def _under(path: str, name: str, facts: Facts) -> bool:
 
 
 def _may_be_public(path: str) -> bool:
-    """Whether the path is a public key, or some value of its unknown parts makes it a template."""
-    name = path.rpartition("/")[2]
-    pattern = "".join(".*" if c in (UNKNOWN, "*") else re.escape(c) for c in name)
-    return name.endswith(".pub") or any(re.fullmatch(pattern, each) for each in _TEMPLATES)
+    """Whether some value of its unknown parts makes it a public key, ciphertext or a template."""
+    name = path.rpartition("/")[2].replace("*", UNKNOWN)
+    pattern = "".join(".*" if c == UNKNOWN else re.escape(c) for c in name)
+    public = name.endswith((".pub", ".sops.env", f"{UNKNOWN}.env"))
+    return public or any(re.fullmatch(pattern, each) for each in _TEMPLATES)
 
 
 @cache

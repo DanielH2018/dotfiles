@@ -40,9 +40,10 @@ def test_a_word_resolves_to_the_path_the_command_opens(word, folder, path):
 
 
 SECRET = ["/home/u/repo/.env", "/home/u/repo/.env.local", "/home/u/.netrc", "/x/a.pem", "/x/A.PEM",
-          f"{UNKNOWN}/.env", f"/x/{UNKNOWN}.pem", "/x/*.pem"]  # fmt: skip
+          f"{UNKNOWN}/.env", f"/x/{UNKNOWN}.pem", "/x/*.pem", "/x/a.env", f"{UNKNOWN}/a.env"]  # fmt: skip
 NOT_SECRET = ["/tmp/a/.env", "/x/.env.example", "/x/environment", "/x/a.pub", "/x/*", "/x/.env.*",
-              f"/x/{UNKNOWN}", f"/x/.env.{UNKNOWN}"]  # fmt: skip
+              f"/x/{UNKNOWN}", f"/x/.env.{UNKNOWN}", "/x/a.env.j2", "/x/a.sops.env",
+              f"/x/{UNKNOWN}.env", "/x/*.env"]  # fmt: skip
 
 
 def test_a_secret_is_known_by_its_name():
@@ -87,5 +88,6 @@ def test_a_file_tool_is_refused_where_a_command_is():
     assert rules(".env") == ["secret-write"]
     assert rules("/home/u/repo/.git/hooks/pre-push") == ["git-file-write"]
     assert rules("/home/u/repo/src/a.py") == []
+    assert rules("/home/u/repo/a.env") == []
     quiet = [replace(rule, mode="log") for rule in RULES]
     assert judge_file(".env", HOST, quiet) == ()
