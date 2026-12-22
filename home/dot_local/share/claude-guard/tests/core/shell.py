@@ -143,10 +143,10 @@ FORMS = {
     "append": "x+=$(A\n); B",
     "assigned default": ": ${zy:=$(A\n)}; B",
     "replacement": "true ${HOME/x/$(A\n)}; B",
-    "read": "read -r q < <(A\n); B",
+    "read": "while read -r q; do :; done < <(A\n); B",
     "pattern": "case x in $(A\n)) ;; *) B;; esac",
     "output to a process": "true > >(A\n); wait; B",
-    "tested output": "[[ -n $(A\n) ]]; B",
+    "tested output": "[[ $(A\n) == * ]]; B",
     "coproc": "coproc { A\n}; wait; B",
 }
 NESTED = {
