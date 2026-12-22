@@ -234,7 +234,7 @@ const PYTEST_PROJECTS = [
   { root: VAULT_TOOLING, dir: 'vault-index', deps: ['pytest>=8.0', 'duckdb>=1.1.0'], env: { PYTHONPATH: '.' } },
   // claude-guard is 3.15-only by design (spec: docs/specs/2026-09-06-claude-guard-design.md),
   // so it names its interpreter; uv fetches a managed 3.15 on a cold machine.
-  { root: SHARE, dir: 'claude-guard', deps: ['pytest>=8.0'], env: { PYTHONPATH: '.' }, python: '3.15' },
+  { root: SHARE, dir: 'claude-guard', deps: ['pytest>=8.0', 'hypothesis>=6.170'], env: { PYTHONPATH: '.' }, python: '3.15' },
   // cc-wait runs under the same managed 3.15 (spec: docs/specs/2026-10-04-cc-wait-design.md).
   { root: SHARE, dir: 'cc-wait', deps: ['pytest>=8.0'], env: { PYTHONPATH: '.' }, python: '3.15' },
   // The artifact server runs under the managed 3.15 on a workstation and the image's 3.15 in
@@ -265,3 +265,16 @@ for (const project of PYTEST_PROJECTS) {
     }
   });
 }
+
+// The core's stages end each `match` in `assert_never`, which only a type checker reads: a new
+// word or effect that a stage forgot is an error here and nothing at run time.
+test('ty: claude_guard/core', { skip: skipPytest }, () => {
+  const pin = /^ty = "([^"]+)"$/m.exec(fs.readFileSync(srcPath('.chezmoidata', 'tools.toml'), 'utf8'))[1];
+  try {
+    execFileSync('uvx', [`ty@${pin}`, 'check', '--python-version', '3.15', '--error-on-warning', 'claude_guard/core'], {
+      cwd: path.join(SHARE, 'claude-guard'), stdio: 'pipe',
+    });
+  } catch (err) {
+    throw new Error([err.stdout, err.stderr].filter(Boolean).join('').trim() || String(err));
+  }
+});

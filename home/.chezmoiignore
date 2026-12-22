@@ -21,6 +21,10 @@ Brewfile
 # deployed copy would be a test directory nothing reads.
 .local/share/cc-wait/tests
 
+# The core's property tests need Hypothesis and the repo's own templates, so they run from the
+# repo too.
+.local/share/claude-guard/tests/core
+
 # The artifact server's pytest suite and its project file run from the repo
 # (tests/python-suites.test.js); serve-artifacts.sh needs only the modules.
 .claude/hooks/artifact-server/tests

@@ -1,5 +1,7 @@
 """claude-guard command line.
 
+    claude-guard core "<command>"          # how the rewritten core reads the command; no
+                                            # hook uses it
     claude-guard permission-request        # hook entry: hook JSON on stdin, allow line or
                                             # nothing on stdout
     claude-guard segment --json            # decomposition of the command on stdin,
@@ -29,6 +31,7 @@ import sys
 from pathlib import Path
 
 from claude_guard import prompt_tool
+from claude_guard.core import syntax
 from claude_guard.deny import deny
 from claude_guard.hook import (
     ASK_JSON,
@@ -78,6 +81,15 @@ def cmd_explain(args: argparse.Namespace) -> int:
         print(f"sub[{i}]: {sub.strip()}")
     print(f"decision: {'allow' if d.allow else 'defer'} rule={d.rule}")
     return 0 if p.ok else 1
+
+
+def cmd_core(args: argparse.Namespace) -> int:
+    match syntax.read(args.command):
+        case syntax.Unreadable(shape, instead):
+            print(f"unreadable: {shape}. {instead}")
+            return 1
+    print("readable")
+    return 0
 
 
 def _records(path: str) -> list[dict]:
@@ -217,6 +229,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", required=True, help="print cmdparse.sh's JSON shape"
     )
     s.set_defaults(fn=cmd_segment)
+
+    co = sub.add_parser("core", help="show how the rewritten core reads a command")
+    co.add_argument("command")
+    co.set_defaults(fn=cmd_core)
 
     e = sub.add_parser("explain", help="show how a command segments")
     e.add_argument("command")

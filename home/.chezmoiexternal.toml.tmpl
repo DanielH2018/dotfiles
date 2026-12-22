@@ -18,3 +18,22 @@
     path = "flux"
     executable = true
 {{- end }}
+{{- /* Every platform claude-guard's core runs on, with the SHA-256 of its shfmt release. */ -}}
+{{- $shfmt := dict
+      "linux/amd64" "f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41"
+      "linux/arm64" "80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a"
+      "darwin/arm64" "f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9" }}
+{{- $platform := printf "%s/%s" .chezmoi.os .chezmoi.arch }}
+{{- if hasKey $shfmt $platform }}
+# The parser under claude-guard's core (claude_guard/core/syntax.py). It sits inside the package
+# folder, so the server repo's triage and Renovate setups copy it with the code. shfmt promises
+# nothing about its JSON output, so an upgrade changes the version and all three digests together
+# and has to pass the property tests in tests/core. Renovate does not track it, because it cannot
+# recompute a digest. The digests are GitHub's own, from `gh release view v<version> -R mvdan/sh
+# --json assets`.
+[".local/share/claude-guard/claude_guard/core/shfmt"]
+    type = "file"
+    url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_{{ replace "/" "_" $platform }}"
+    checksum.sha256 = "{{ index $shfmt $platform }}"
+    executable = true
+{{- end }}

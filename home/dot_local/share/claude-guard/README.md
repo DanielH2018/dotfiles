@@ -19,6 +19,26 @@ their node suites, `CLAUDE_GUARD_DENY_SHADOW`, `claude-guard-deny-shadow.jsonl`,
 `shadow-report` and `replay --deny --compare-hook`. Both hooks are live-only and take no
 env switch. Spec: `docs/specs/2026-09-06-claude-guard-design.md` (dotfiles repo).
 
+## The rewritten core
+
+`claude_guard/core/` is the replacement for the deny rules, built one stage at a time beside the
+code it replaces. No hook uses it. `claude-guard core '<command>'` prints what it makes of a
+command.
+
+- **It refuses or stays silent, and never approves.** Auto mode's classifier decides the rest.
+- **A command it cannot read is refused, with a request to rewrite it.** A word whose value is
+  only known at run time is different: the guard stays silent on it.
+- **Each stage takes the previous stage's type and nothing else:**
+  `syntax` → `commands` → `invocation` → `effects` → `policy`.
+
+`core/syntax.py` is the only module that runs a parser. It calls the `shfmt` that
+`.chezmoiexternal.toml.tmpl` pins by SHA-256 and places inside the package folder. Its limits are
+64 KB of text, 4 MB of tree and 2 seconds.
+
+The property tests in `tests/core` need that `shfmt`, at its deployed path or named by
+`CLAUDE_GUARD_TEST_SHFMT`. CI runs them with a fixed seed, and
+`.github/workflows/property-sweep.yml` runs them with fresh inputs every night.
+
 ## The segmenter's contract
 
 `claude_guard.segment.parse(command)` returns a `Parsed` whose `status` is `ok` or

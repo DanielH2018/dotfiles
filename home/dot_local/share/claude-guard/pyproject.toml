@@ -6,7 +6,7 @@ requires-python = ">=3.15"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "hypothesis>=6.170"]
 
 # Not built or installed: the hooks reach it by PYTHONPATH at its deployed path,
 # the same way jsonq and tq are laid out. `package = false` keeps `uv run` from

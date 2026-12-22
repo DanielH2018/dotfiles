@@ -167,6 +167,13 @@ jobs:
           chezmoi execute-template --source home '{{ .profile }} {{ .chezmoi.os }}'
           echo
 
+      # claude-guard's tests read shell through the pinned shfmt. chezmoi fetches it and checks
+      # its digest, the same way a machine gets it.
+      - name: Fetch the pinned shfmt
+        run: |
+          chezmoi --source "$PWD" apply --parent-dirs --exclude scripts \
+            "$HOME/.local/share/claude-guard/claude_guard/core/shfmt"
+
       - name: Run the gate
         env:
           # tq digests output for a human reading a terminal. CI wants the failing test's

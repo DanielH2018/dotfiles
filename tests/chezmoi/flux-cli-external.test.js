@@ -30,9 +30,9 @@ test('daniel-box installs the flux binary from a pinned release', { skip }, () =
   assert.match(body, /^\s*executable = true$/m);
 });
 
-test('no other host renders any external', { skip }, () => {
+test('no other host renders the flux external', { skip }, () => {
   for (const host of ['daniel-server', 'work-laptop']) {
-    assert.strictEqual(renderExternalsAs(host).trim(), '', host);
+    assert.doesNotMatch(renderExternalsAs(host), /fluxcd/, host);
   }
 });
 

@@ -249,6 +249,10 @@ chezmoi = "2.75.0"
 gh_pr_artifact = "0.5.1"
 # renovate: datasource=npm depName=oxlint
 oxlint = "1.98.0"
+# The type checker tests/python-suites.test.js runs over claude_guard/core. Pinned exactly,
+# because any release can add a rule.
+# renovate: datasource=pypi depName=ty
+ty = "1.5.0"
 # The two language runtimes .github/workflows/ci.yml sets up, three-part: a two-part request
 # leaves the patch level to resolve at run time, so two runs of one commit can use different
 # interpreters. The machines take node from fnm, so no template renders that one. Python is
