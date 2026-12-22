@@ -13,6 +13,7 @@
 .ruff_cache/
 .pytest_cache/
 __pycache__/
+.hypothesis/
 *.pyc
 
 # Second layer: even if a *.local.* file lands in the source tree, never commit it.

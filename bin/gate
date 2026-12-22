@@ -48,6 +48,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR \
 # temp files there, while parallel test files make chezmoi walk the same tree. chezmoi
 # then lstat()s a .pyc.<pid> that was renamed away mid-walk and the test fails, at random.
 export PYTHONDONTWRITEBYTECODE=1
+# Hypothesis writes its cache into the suite's directory, under home/, and loses the same race.
+export HYPOTHESIS_STORAGE_DIRECTORY="$ROOT/.hypothesis"
 
 # Colors only when stdout is a terminal.
 if [ -t 1 ]; then
