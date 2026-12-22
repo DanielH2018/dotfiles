@@ -125,7 +125,8 @@ class Runs:
       shown: whether its output reaches the session, not a variable.
       foreground: whether the call holds the session until it ends.
       sets: variables, one of which is set in front of it.
-      installed: a program the host must have, or the rule does not apply.
+      installed: a program this host must have, or the rule does not apply. The rule never
+        applies to a command that runs on another host or in a container.
     """
 
     programs: str
@@ -148,6 +149,7 @@ class Runs:
             return False
         reading, words = invocation.reading, self.words.split()
         operands = reading.operands
+        here = not {"ssh", "docker", "kubectl"} & {*command.via}
         return (
             len(operands) >= len(words)
             and all(
@@ -163,7 +165,7 @@ class Runs:
             and not (self.shown and command.captured)
             and not (self.foreground and scene.facts.background)
             and (not self.sets or _any(self.sets, {each.name for each in command.assigns}))
-            and (not self.installed or scene.facts.has(self.installed))
+            and (not self.installed or (here and scene.facts.has(self.installed)))
         )
 
 

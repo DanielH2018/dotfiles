@@ -64,7 +64,7 @@ class PushesRef:
 
 @dataclass(frozen=True)
 class SkipsHooks:
-    """Commits or pushes without running the repository's hooks."""
+    """Commits or pushes without the repository's hooks, or points git at other hooks."""
 
 
 @dataclass(frozen=True)
@@ -167,14 +167,16 @@ def effects(index: int, scene: Scene) -> Iterator[Effect]:
 
 
 def names_key_file(scene: Scene) -> bool:
-    """Whether the text names a key file outside an `ls`, `stat`, `test` or unknown program."""
-    listing = [
-        KEY_FILE.search("".join(part for part in parts(word) if isinstance(part, str)))
-        for command in scene.commands
-        if command.name in (None, "ls", "stat", "test", "[")
-        for word in command.words
-    ]
-    return len(KEY_FILE.findall(scene.text)) > sum(found is not None for found in listing)
+    """Whether the text names a key file other than as a word that only `ls`, `stat`, `test` or
+    an unknown program is given."""
+    harmless = 0
+    for command in scene.commands:
+        for word in command.words if command.name in (None, "ls", "stat", "test", "[") else ():
+            named = "".join(part for part in parts(word) if isinstance(part, str))
+            # An unknown program may be `ls`, but not when the file is inside a longer text.
+            is_path = command.name or re.fullmatch(r"[\w./-]+", named)
+            harmless += bool(is_path and KEY_FILE.search(named))
+    return len(KEY_FILE.findall(scene.text)) > harmless
 
 
 def _read(it: Invocation) -> tuple[Word, ...]:
@@ -240,6 +242,9 @@ def _changes_config(it: Invocation) -> bool:
 
 
 def _git(index: int, it: Invocation, scene: Scene) -> Iterator[Effect]:
+    named = [start(word).lower() for word in it.arguments[:2]]
+    if it.subcommand == "git config" and "core.hookspath" in named and _changes_config(it):
+        yield SkipsHooks()
     if it.subcommand not in ("git push", "git commit"):
         return
     keys = [start(word).partition("=")[0].lower() for word in it.reading.values("config")]

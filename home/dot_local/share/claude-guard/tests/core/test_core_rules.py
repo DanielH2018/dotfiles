@@ -88,7 +88,7 @@ def test_a_rule_that_names_a_tool_needs_it_on_the_host():
             return False
 
     examples = with_condition("installed")
-    assert {rule.id for rule, _ in examples} == {"use-ghread"}
+    assert {rule.id for rule, _ in examples} == {"use-ghread", "use-dockq"}
     for rule, text in examples:
         assert judge(text, Bare(HOST.home, HOST.cwd), (rule,)) == (), text
     assert judge("sudo ls", Bare(HOST.home, HOST.cwd), RULES)
