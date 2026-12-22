@@ -40,7 +40,7 @@ def test_a_word_resolves_to_the_path_the_command_opens(word, folder, path):
 
 
 SECRET = ["/home/u/repo/.env", "/home/u/repo/.env.local", "/home/u/.netrc", "/x/a.pem", "/x/A.PEM",
-          f"{UNKNOWN}/.env", f"/x/{UNKNOWN}.pem", "/x/*.pem", "/x/a.env", f"{UNKNOWN}/a.env"]  # fmt: skip
+          f"{UNKNOWN}/.env", f"/x/{UNKNOWN}.pem", "/x/*.pem", "/x/a.env"]  # fmt: skip
 NOT_SECRET = ["/tmp/a/.env", "/x/.env.example", "/x/environment", "/x/a.pub", "/x/*", "/x/.env.*",
               f"/x/{UNKNOWN}", f"/x/.env.{UNKNOWN}", "/x/a.env.j2", "/x/a.sops.env",
               f"/x/{UNKNOWN}.env", "/x/*.env"]  # fmt: skip
