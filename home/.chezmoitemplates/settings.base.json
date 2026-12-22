@@ -614,16 +614,7 @@
            SHA the promote's settle job and revert rule read. Sets ran about once a week, so the
            operator chose a prompt per set over a wrapper (server#6880, 2026-11-01). */}}
       "`git push --force-with-lease` (bare, or with `=<branch>:<sha>`) to a feature branch is routine after a rebase in DanielH2018/server and DanielH2018/dotfiles: the repos' rule is to prefer rebase over merge, the lease refuses the push if the remote branch moved since the agent last fetched it, and the replaced tip stays recoverable from the reflog. This covers a branch the session created and a `worktree-*` or fan-out branch it was handed. It does not cover `master` or `main`, plain `--force` or `-f`, or deleting a remote branch",
-      "`./scripts/deploy_tools/land.sh --pr <n>` in ~/server or one of its worktrees, with `--arm-merge`, `--await-merge`, `--detach` or `--ci-timeout`, is routine for a PR this session authored and was asked to ship. The server repo's CLAUDE.md ('After a PR Merges — Pull, Deploy, Verify', operator ruling 2026-08-25) names it the sanctioned way to merge and deploy: it waits for master CI, merges through GitHub's `master CI gate` ruleset, which has no bypass actors, and deploys only the services the PR changed. It does not cover `--any-author` on another session's PR, or a `--tags` override wider than the PR's own services"{{ if eq .chezmoi.hostname "daniel-box" }},
-      {{/* The operator granted this on 2026-10-17 ("Let's add those 3 to your allowed
-           commands") so a flip batch can run the D5 pre-merge checks without a round trip.
-           server#5494 installs the wrapper and a NOPASSWD sudoers line for that one path,
-           on daniel-box only, hence the host gate. The classifier reads any `sudo` as a
-           privilege escalation, so this states what the wrapper does and what it does not.
-
-           The entry names only `takeover-check`, because permissions.deny refuses a typed
-           `sudo` on every host. The tool runs that one sudoers line itself. */}}
-      "On daniel-box, `takeover-check --label … --render … --src … --tags …` or `takeover-check --help` is routine, piped or redirected or not: the operator granted it on 2026-10-17 for the D5 flip pre-merge checks. The tool runs exactly `sudo -n /usr/local/sbin/homelab-takeover-check` with those four flags, with stderr merged into stdout, and refuses any other argument. The wrapper runs only dry-run checks with hard-coded flags (`flux diff`, server-side `kubectl diff`, `kubectl get`, `kubectl apply --dry-run=server`), validates every argument, and prints only object names and field paths, never values. This covers that one tool and nothing else: any `sudo` command, and any `kubectl` or `flux` invocation outside the wrapper, gets no exception from this entry"{{ end }}
+      "`./scripts/deploy_tools/land.sh --pr <n>` in ~/server or one of its worktrees, with `--arm-merge`, `--await-merge`, `--detach` or `--ci-timeout`, is routine for a PR this session authored and was asked to ship. The server repo's CLAUDE.md ('After a PR Merges — Pull, Deploy, Verify', operator ruling 2026-08-25) names it the sanctioned way to merge and deploy: it waits for master CI, merges through GitHub's `master CI gate` ruleset, which has no bypass actors, and deploys only the services the PR changed. It does not cover `--any-author` on another session's PR, or a `--tags` override wider than the PR's own services"
     ],
 
     {{/* Destructive risks specific to this environment that the built-ins miss. Note what is NOT
