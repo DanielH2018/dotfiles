@@ -6,6 +6,10 @@
 # same number a quarter ago has to keep its own copy, and this is it: one
 # `otelq savings all` line per day, appended, never rewritten.
 #
+# A row covers the 24h ending at 23:50 UTC, the timer's schedule. Each run appends
+# every completed day after the last row, so a failed or missed night is filled by
+# the next run, and a second run on the same day adds nothing.
+#
 # Deliberately not a Prometheus recording rule. The figures come from LogQL over
 # event lines, not from a scraped series, so there is nothing for Prometheus to
 # record — and a rollup that outlives the stack it queries cannot live inside it.
@@ -13,43 +17,59 @@ set -uo pipefail
 
 OTELQ=${OTELQ:-otelq}
 OUT="${XDG_DATA_HOME:-$HOME/.local/share}/claude-metrics/daily.jsonl"
-# A catch-up run can land hours after the scheduled one (Persistent=true), and
-# two records for one day plot as a real change rather than as a repeat.
-MIN_GAP_SECONDS=43200
+DAY=86400
+SLOT=85800 # 23:50 UTC, as seconds into the day
+# Loki keeps 31 days (observability_loki_retention in the server repo). An older
+# window would come back as a row of zeros.
+MAX_DAYS=30
 
 if ! command -v "$OTELQ" >/dev/null 2>&1; then
   printf 'otel-savings-rollup: %s not on PATH\n' "$OTELQ" >&2
   exit 2
 fi
 
-if ! record=$("$OTELQ" savings all --since 1d 2>&1); then
-  printf 'otel-savings-rollup: query failed: %s\n' "$record" >&2
-  exit 1
-fi
-
-# A truncated or error-shaped record is worse than a missing day: the gap is
-# visible in the trend and the half-record is not.
-case $record in
-  '{"report": "all"'*) ;;
-  *)
-    printf 'otel-savings-rollup: unexpected output: %.120s\n' "$record" >&2
-    exit 1
-    ;;
-esac
-
 if ! mkdir -p "$(dirname "$OUT")"; then
   printf 'otel-savings-rollup: cannot create %s\n' "$(dirname "$OUT")" >&2
   exit 1
 fi
 
+newest=$((($(date +%s) - SLOT) / DAY * DAY + SLOT))
+last=
 if [ -f "$OUT" ]; then
   last=$(tail -1 "$OUT" | sed -n 's/.*"generated_at": \([0-9]*\).*/\1/p')
-  now=$(date +%s)
-  if [ -n "$last" ] && [ "$((now - last))" -lt "$MIN_GAP_SECONDS" ]; then
-    printf 'otel-savings-rollup: last record is %ss old, skipping\n' "$((now - last))"
-    exit 0
-  fi
 fi
 
-printf '%s\n' "$record" >>"$OUT"
-printf 'otel-savings-rollup: appended one record to %s\n' "$OUT"
+if [ -z "$last" ]; then
+  first=$newest
+else
+  # The first slot more than half a day after the last row. A row stamped a few
+  # minutes after its slot has covered that slot.
+  first=$(((last + DAY / 2 - SLOT) / DAY * DAY + DAY + SLOT))
+  oldest=$((newest - (MAX_DAYS - 1) * DAY))
+  [ "$first" -lt "$oldest" ] && first=$oldest
+fi
+
+if [ "$first" -gt "$newest" ]; then
+  printf 'otel-savings-rollup: every completed day has a row, nothing to do\n'
+  exit 0
+fi
+
+for ((slot = first; slot <= newest; slot += DAY)); do
+  if ! record=$("$OTELQ" savings all --since 1d --until "$(($(date +%s) - slot))s" 2>&1); then
+    printf 'otel-savings-rollup: query failed: %s\n' "$record" >&2
+    exit 1
+  fi
+
+  # A truncated or error-shaped record is worse than a missing day: the gap is
+  # visible in the trend and the half-record is not.
+  case $record in
+    '{"report": "all"'*) ;;
+    *)
+      printf 'otel-savings-rollup: unexpected output: %.120s\n' "$record" >&2
+      exit 1
+      ;;
+  esac
+
+  printf '%s\n' "$record" >>"$OUT"
+  printf 'otel-savings-rollup: appended the record ending at %s to %s\n' "$slot" "$OUT"
+done

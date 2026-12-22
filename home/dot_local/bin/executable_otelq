@@ -621,8 +621,8 @@ def report_bytes(totals, big_events, window, threshold, scope):
     }
 
 
-def _read_jsonl(path, stamp, cutoff):
-    """One JSON object per line, keeping those stamped at or after cutoff.
+def _read_jsonl(path, stamp, cutoff, end):
+    """One JSON object per line, keeping those stamped from cutoff to end.
 
     The timestamp field is named rather than assumed: the counter file stamps
     `t` and the daily rollup stamps `generated_at`, and a reader that guessed
@@ -642,7 +642,7 @@ def _read_jsonl(path, stamp, cutoff):
                     record = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(record, dict) and (record.get(stamp) or 0) >= cutoff:
+                if isinstance(record, dict) and cutoff <= (record.get(stamp) or 0) <= end:
                     records.append(record)
     except OSError:
         return []
@@ -699,7 +699,7 @@ def _rotated_into_window(path, cutoff):
 
 def cmd_savings_reduction(ns, now):
     cutoff = now - parse_duration(ns.since)
-    records = _read_jsonl(FILTER_METRICS, "t", cutoff)
+    records = _read_jsonl(FILTER_METRICS, "t", cutoff, now)
     payload = report_reduction(records, ns.since)
     payload["truncated"] = _rotated_into_window(FILTER_METRICS, cutoff)
     if not records:
@@ -942,6 +942,13 @@ def cmd_savings_subagents(ns, now):
     return report_subagents(responses, queries, now, ns.since)
 
 
+def cmd_savings_until(ns, now):
+    """`cmd_savings` with its window ending `--until` ago. The shift happens here
+    alone, because `savings all` calls `cmd_savings` again for each part."""
+    end = now if ns.until is None else now - parse_duration(ns.until)
+    return cmd_savings(ns, end)
+
+
 def cmd_savings(ns, now):
     if ns.report == "subagents":
         return cmd_savings_subagents(ns, now)
@@ -952,7 +959,7 @@ def cmd_savings(ns, now):
     if ns.report == "trend":
         cutoff = now - parse_duration(ns.since)
         return report_trend(
-            _read_jsonl(DAILY_METRICS, "generated_at", cutoff), ns.since)
+            _read_jsonl(DAILY_METRICS, "generated_at", cutoff, now), ns.since)
 
     if ns.report == "all":
         return report_all(
@@ -1196,12 +1203,14 @@ def main(argv=None):
                         "trend: the rollup as a series. "
                         "subagents: the rows behind the subagent-cost figures")
     p.add_argument("--since", default="7d", help="window (default: 7d)")
+    p.add_argument("--until", default=None,
+                   help="end the window this long ago instead of now")
 
     ns = parser.parse_args(argv)
     # Before any request, and after parsing so a usage error costs no connects.
     resolve_bases()
     handlers = {"logs": cmd_logs, "metric": cmd_metric, "labels": cmd_labels,
-                "ready": cmd_ready, "savings": cmd_savings}
+                "ready": cmd_ready, "savings": cmd_savings_until}
 
     try:
         payload = handlers[ns.cmd](ns, time.time())

@@ -17,10 +17,28 @@ const { run: spawnScript } = require('./lib/run');
 
 const ROLLUP = srcPath('dot_local', 'bin', 'executable_otel-savings-rollup');
 
-// A stub standing in for otelq: prints `out`, exits `code`.
-function stub(dir, out, code = 0) {
+const DAY = 86400;
+const SLOT = 85800; // 23:50 UTC
+const newestSlot = () => Math.floor((Date.now() / 1000 - SLOT) / DAY) * DAY + SLOT;
+
+// A stub standing in for otelq. It stamps its record with the end of the window
+// `--until` asked for, prints `out` instead when given, and fails from its
+// `failFrom`th call on.
+function stub(dir, { out, failFrom = 0 } = {}) {
   const p = path.join(dir, 'otelq-stub');
-  fs.writeFileSync(p, `#!/usr/bin/env bash\ncat <<'STUBOUT'\n${out}\nSTUBOUT\nexit ${code}\n`);
+  const calls = path.join(dir, 'calls');
+  const print = out === undefined
+    ? `until=\${6%s}
+printf '{"report": "all", "generated_at": %s}\\n' "$(($(date +%s) - until))"`
+    : `cat <<'STUBOUT'\n${out}\nSTUBOUT`;
+  fs.writeFileSync(p, `#!/usr/bin/env bash
+echo x >>'${calls}'
+if [ ${failFrom} -gt 0 ] && [ "$(wc -l <'${calls}')" -ge ${failFrom} ]; then
+  echo 'otelq: timed out'
+  exit 2
+fi
+${print}
+`);
   fs.chmodSync(p, 0o755);
   return p;
 }
@@ -30,28 +48,65 @@ function run(env) {
   return { code: r.code ?? 1, out: r.stdout.trim(), err: r.stderr.trim() };
 }
 
-function fixture(record, code = 0) {
+function fixture(opts, seed) {
   const dir = scratch(os.tmpdir(), 'rollup-');
   const out = path.join(dir, 'claude-metrics', 'daily.jsonl');
-  return { dir, out, env: { XDG_DATA_HOME: dir, OTELQ: stub(dir, record, code) } };
+  if (seed !== undefined) {
+    fs.mkdirSync(path.dirname(out));
+    fs.writeFileSync(out, `{"report": "all", "generated_at": ${seed}}\n`);
+  }
+  return { dir, out, env: { XDG_DATA_HOME: dir, OTELQ: stub(dir, opts) } };
 }
 
-// Stamped well in the past, so the same-day guard is out of the way except in
-// the one test that sets out to trip it.
-const GOOD = '{"report": "all", "generated_at": 1700000000, "prompts_fired": 28}';
+const stamps = (file) => fs.readFileSync(file, 'utf8').trim().split('\n')
+  .map((l) => JSON.parse(l).generated_at);
 
-test('appends one record and creates the directory', () => {
-  const f = fixture(GOOD);
+// The stub and the script read the clock separately, so a stamp can be off by a second.
+function assertSlots(actual, expected) {
+  assert.strictEqual(actual.length, expected.length, `${actual} vs ${expected}`);
+  expected.forEach((e, i) => assert.ok(Math.abs(actual[i] - e) <= 5, `${actual[i]} vs ${e}`));
+}
+
+test('with no file, records only the newest completed day', () => {
+  const f = fixture();
   const r = run(f.env);
   assert.strictEqual(r.code, 0, r.err);
-  const lines = fs.readFileSync(f.out, 'utf8').trim().split('\n');
-  assert.strictEqual(lines.length, 1);
-  assert.strictEqual(JSON.parse(lines[0]).prompts_fired, 28);
+  assertSlots(stamps(f.out), [newestSlot()]);
+});
+
+test('fills each missed day, oldest first, then adds nothing on a rerun', () => {
+  const n = newestSlot();
+  const seed = n - 3 * DAY + 290; // a row stamped a few minutes after its slot
+  const f = fixture({}, seed);
+  assert.strictEqual(run(f.env).code, 0);
+  assertSlots(stamps(f.out), [seed, n - 2 * DAY, n - DAY, n]);
+  const second = run(f.env);
+  assert.strictEqual(second.code, 0, 'nothing to do is success, so a manual run clears the alert');
+  assert.match(second.out, /nothing to do/);
+  assert.strictEqual(stamps(f.out).length, 4);
+});
+
+test('a failure part-way keeps the earlier days and writes no further', () => {
+  const n = newestSlot();
+  const f = fixture({ failFrom: 2 }, n - 3 * DAY);
+  const r = run(f.env);
+  assert.strictEqual(r.code, 1);
+  assert.match(r.err, /query failed/);
+  assertSlots(stamps(f.out), [n - 3 * DAY, n - 2 * DAY]);
+});
+
+test("does not reach past Loki's retention", () => {
+  const n = newestSlot();
+  const f = fixture({}, 1700000000);
+  assert.strictEqual(run(f.env).code, 0);
+  const got = stamps(f.out).slice(1);
+  assert.strictEqual(got.length, 30);
+  assertSlots([got[0], got[29]], [n - 29 * DAY, n]);
 });
 
 test('refuses to append anything that is not an "all" record', () => {
   for (const bad of ['{"report": "prompts"}', 'otelq: bad duration', '', '{"report":']) {
-    const f = fixture(bad);
+    const f = fixture({ out: bad });
     const r = run(f.env);
     assert.strictEqual(r.code, 1, `should refuse: ${bad}`);
     assert.match(r.err, /unexpected output/);
@@ -60,36 +115,9 @@ test('refuses to append anything that is not an "all" record', () => {
   }
 });
 
-test('writes nothing when the query itself fails', () => {
-  const f = fixture('otelq: 127.0.0.1:3100 unreachable', 2);
-  const r = run(f.env);
-  assert.strictEqual(r.code, 1);
-  assert.match(r.err, /query failed/);
-  assert.ok(!fs.existsSync(f.out));
-});
-
 test('reports a missing otelq rather than silently doing nothing', () => {
   const dir = scratch(os.tmpdir(), 'rollup-');
   const r = run({ XDG_DATA_HOME: dir, OTELQ: 'otelq-that-does-not-exist' });
   assert.strictEqual(r.code, 2);
   assert.match(r.err, /not on PATH/);
-});
-
-// Persistent=true means a run missed to a powered-down evening fires on the next
-// boot, which can be hours after the scheduled one. Two records covering one day
-// plot as a real movement rather than as a repeat.
-test('skips a second run on the same day', () => {
-  const f = fixture(`{"report": "all", "generated_at": ${Math.floor(Date.now() / 1000)}}`);
-  assert.strictEqual(run(f.env).code, 0);
-  const second = run(f.env);
-  assert.strictEqual(second.code, 0, 'a skip is success, not failure');
-  assert.match(second.out, /skipping/);
-  assert.strictEqual(fs.readFileSync(f.out, 'utf8').trim().split('\n').length, 1);
-});
-
-test('appends again once the gap is wide enough', () => {
-  const f = fixture(GOOD); // stamped in the past, so the guard should not fire
-  assert.strictEqual(run(f.env).code, 0);
-  assert.strictEqual(run(f.env).code, 0);
-  assert.strictEqual(fs.readFileSync(f.out, 'utf8').trim().split('\n').length, 2);
 });

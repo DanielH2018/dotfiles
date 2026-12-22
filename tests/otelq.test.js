@@ -141,7 +141,25 @@ elif verb == "squeries":
 elif verb == "rotated":
     print(json.dumps(m._rotated_into_window(sys.argv[2], float(sys.argv[3]))))
 elif verb == "readrecs":
-    print(json.dumps(m._read_jsonl(sys.argv[2], sys.argv[4], int(sys.argv[3]))))
+    end = float(sys.argv[5]) if len(sys.argv) > 5 else float("inf")
+    print(json.dumps(m._read_jsonl(sys.argv[2], sys.argv[4], int(sys.argv[3]), end)))
+elif verb == "until":
+    # "savings all" ending --until ago, with only the network stubbed: every query and
+    # the record stamp must see the same shifted now.
+    import argparse
+    m._accepts = lambda base, timeout: False
+    seen = set()
+    def fake(result, at):
+        def call(*args, **kwargs):
+            seen.add(args[at])
+            return result
+        return call
+    m._savings_fetch = fake([], 2)
+    m._bytes_by_tool = fake({}, 1)
+    m._count_matching = fake(0, 2)
+    ns = argparse.Namespace(report="all", since="1d", until=sys.argv[2], timeout=1)
+    out = m.cmd_savings_until(ns, 1700000000)
+    print(json.dumps({"seen": sorted(seen), "generated_at": out["generated_at"]}))
 elif verb == "hangup":
     # A listener that reads each request and closes without answering, which is what
     # Docker's port proxy does while the container behind it is down.
@@ -304,6 +322,11 @@ test('consecutive slices abut without gap or overlap', { skip }, () => {
   const [startOfNewer] = JSON.parse(drive(['win', '1h', '10000', '1h']));
   assert.strictEqual(endOfOlder, startOfNewer,
     'slice N ends exactly where slice N-1 begins');
+});
+
+test('savings --until ends every query and the record stamp at one shifted time', { skip }, () => {
+  const got = JSON.parse(drive(['until', '1h']));
+  assert.deepStrictEqual(got, { seen: [1700000000 - 3600], generated_at: 1700000000 - 3600 });
 });
 
 test('--rows renders the labels endpoint, whose data is a bare list', { skip }, () => {
@@ -815,6 +838,8 @@ test('the counter file reader skips junk lines and honours the cutoff', { skip }
   ].join('\n'));
   const got = JSON.parse(drive(['readrecs', f, '1000', 't']));
   assert.deepStrictEqual(got.map((r) => r.t), [3000, 4000]);
+  const bounded = JSON.parse(drive(['readrecs', f, '1000', 't', '3500']));
+  assert.deepStrictEqual(bounded.map((r) => r.t), [3000], 'nothing after the window ends');
 });
 
 test('a missing counter file reads as empty, not as an error', { skip }, () => {
