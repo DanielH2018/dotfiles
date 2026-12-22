@@ -9,7 +9,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _sealed(monkeypatch, tmp_path):
-    """Keep a sweep under test off the forge, Docker, the host's files and inherited git.
+    """Keep a sweep under test off the forge, Docker, host files and inherited git.
 
     `GH_BIN=true` answers every forge read with nothing, which is a forge with no
     pull requests. A test that needs one that fails sets `GH_BIN=false`.

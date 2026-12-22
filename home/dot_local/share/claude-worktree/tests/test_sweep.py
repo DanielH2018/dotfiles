@@ -237,9 +237,8 @@ def test_one_prune_removes_a_worktree_and_deletes_the_branch_it_freed(
     assert "worktree-done" not in git_out(repo, "branch", "--format=%(refname:short)")
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores a directory's mode")
 def _landed_tree_with_eval_result(repo: Path, text: str) -> tuple[Path, Path]:
-    """A removable tree holding one git-ignored eval result, and that file's store path."""
+    """A removable tree holding one ignored eval result, and that file's store path."""
     tree = _work_tree(repo, "evals")
     _land_branches(repo, "worktree-evals")
     run = Path("2026-12-18T20-31-02Z") / "summary.json"
@@ -291,6 +290,7 @@ def test_a_prune_does_not_overwrite_a_newer_stored_eval_result(
     assert stored.read_text() == "after label"
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores a directory's mode")
 @pytest.mark.parametrize("argv", [["--prune", "--brief"], ["--prune"]])
 def test_prune_exits_1_when_a_removal_failed(
     tmp_path, monkeypatch, capsys, own_processes_only, argv
