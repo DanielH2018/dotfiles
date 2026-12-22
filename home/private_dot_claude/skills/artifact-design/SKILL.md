@@ -73,7 +73,8 @@ substance into the repo's docs in the same PR that acts on it.
 - **Never publish to claude.ai** or call the Artifact tool unless Daniel explicitly asks for it. Serving an artifact inside the homelab is not publishing — see *Where the link points* below; the rule is about claude.ai, not about the LAN.
 - **Self-contained.** Inline all CSS; no external fonts, scripts, or network assets — it must render offline from `file://`. A minimal skeleton:
   ```html
-  <!doctype html><html><head><meta charset="utf-8"><title>Short Descriptive Title</title>
+  <!doctype html><html><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1"><title>Short Descriptive Title</title>
   <style>/* all CSS inline here */</style></head>
   <body><!-- content --></body></html>
   ```
@@ -232,6 +233,24 @@ green `#40a02b`, yellow `#df8e1d`, red `#d20f39`, mauve `#8839ef`) rather than i
 - Avoid AI-slop tropes: no gradient backgrounds, no rounded-corner cards with a left-border accent stripe (the single most recognizable LLM-report tic), no decorative icon-in-a-circle bullets.
 
 The artifact server draws a clickable contents panel from the page's h2/h3 headings. Each h2 in it folds the h3s under it. The panel marks sections that changed since the reader's last visit, and shows each slice's `data-status` as a dot. So mark sections with h2/h3, keep each slice's `data-status` equal to its chip, and don't hand-build a sticky contents list. A page with fewer than three headings gets no panel, and `data-outline="off"` on `<html>` or `<body>` turns it off.
+
+## On a phone
+
+Daniel reads artifacts on a phone as well as on a desktop. Check the page at 390 px wide.
+
+- **The page never scrolls sideways.** Put each wide `<pre>` and diagram in a box with `overflow-x:auto`, and set `overflow-wrap:anywhere` on inline `code`.
+- **A table of four or more columns becomes a list of rows.** Give each `<td>` a `data-label` with its column's name, then stack the cells. A table of two or three columns stays a table.
+  ```css
+  @media (max-width:700px){
+    table.wide,table.wide tbody,table.wide tr,table.wide td{display:block}
+    table.wide tr:has(th){display:none}
+    table.wide tr{padding:10px 0}
+    table.wide td{border:0;padding:2px 0}
+    table.wide td[data-label]::before{content:attr(data-label) ": ";opacity:.7}
+  }
+  ```
+- **Nothing needs a hover.** Write what a `title` would say on the page, or put it in a `<details>`.
+- Leave 50 px clear above the `<h1>`, where the server draws its contents and star buttons.
 
 ## CSS gotcha
 

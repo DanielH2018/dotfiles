@@ -63,15 +63,37 @@ border:1px solid var(--surface1);border-radius:6px;padding:4px 9px;font-size:12p
 .row.trashed .card{border-left-color:var(--red);opacity:.75}.row.trashed .card{padding-right:96px}
 footer button{background:none;border:0;color:var(--blue);cursor:pointer;font:inherit;
 text-decoration:underline;padding:0 0 0 6px}
+#facets{display:contents}#filters{display:none}
 mark{background:var(--yellow);color:var(--crust);border-radius:2px}
 .empty{color:var(--overlay0);padding:40px 0;text-align:center}
 footer{color:var(--overlay0);font-size:12px;padding:0 24px 30px;max-width:1100px;margin:0 auto}
+/* A phone, upright or sideways: the filters fold behind one button, and each control has room for a finger. */
+@media (max-width:700px),(max-width:960px) and (max-height:500px){
+header{position:static;padding:12px 14px}main{padding:14px 12px 40px}footer{padding:0 14px 24px}
+.controls{flex-wrap:nowrap}input[type=search]{flex:1 1 0;min-width:0}
+input[type=search],select,label.chk,#filters{min-height:44px;font-size:16px}
+#filters{display:block;flex:none;background:var(--crust);color:var(--subtext0);
+border:1px solid var(--surface1);border-radius:6px;padding:8px 12px}
+#filters.on{border-color:var(--blue);color:var(--text)}
+#facets{display:none}.controls.open{flex-wrap:wrap}
+.controls.open #facets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex-basis:100%}
+#facets select{min-width:0;width:100%}#facets [hidden]{display:none}
+.card{overflow-wrap:anywhere}.card h2{font-size:16px}.card p{font-size:14px}.meta{gap:6px 10px}.chip{font-size:12px}
+.row .card{padding-right:56px}.row:has(.trash) .card{min-height:104px}.row.trashed .card{padding-right:104px}
+.star,.trash{right:4px;width:44px;height:44px;padding:0}.star{top:4px;font-size:22px}
+.trash{top:auto;bottom:4px}.trash svg{width:20px;height:20px}.restore{min-height:40px;padding:4px 14px}
+footer.said{position:sticky;bottom:0;padding:12px 14px;font-size:14px;color:var(--text);
+background:var(--mantle);border-top:1px solid var(--surface1)}
+footer button{padding:8px 0 8px 10px}
+}
 </style></head>
 <body>
 <header>
   <h1>Homelab Artifacts <span id="count"></span></h1>
   <div class="controls">
     <input type="search" id="q" placeholder="Search titles, summaries and body text..." autofocus>
+    <button type="button" id="filters" aria-expanded="false" aria-controls="facets">Filters</button>
+    <div id="facets">
     <select id="host"><option value="">All hosts</option></select>
     <select id="repo"><option value="">All repositories</option></select>
     <select id="category"><option value="">All categories</option></select>
@@ -87,6 +109,7 @@ footer{color:var(--overlay0);font-size:12px;padding:0 24px 30px;max-width:1100px
     <label class="chk"><input type="checkbox" id="dupes"> show .md duplicates</label>
     <label class="chk" id="trashbox" hidden><input type="checkbox" id="trashed"> trash
       <span id="trashcount"></span></label>
+    </div>
   </div>
 </header>
 <main><div id="list"></div></main>
@@ -137,6 +160,9 @@ function render() {
   const dupes = $("dupes").checked;
   const starredOnly = $("starred").checked;
   const trashView = $("trashed").checked;
+  const set = [host, repo, category, status, origin, dupes, starredOnly, trashView].filter(Boolean).length;
+  $("filters").textContent = set ? "Filters (" + set + ")" : "Filters";
+  $("filters").classList.toggle("on", set > 0);
   const live = DATA.artifacts.filter(a => !a.trashed);
   $("trashcount").textContent = "(" + (DATA.artifacts.length - live.length) + ")";
   let items = DATA.artifacts.filter(a => !!a.trashed === trashView &&
@@ -203,6 +229,11 @@ function render() {
       ${svcs || tags ? `<div class="meta tagrow">${svcs} ${tags}</div>` : ""}</a>${a.trashed ? "" : star}${bin}</div>`;
   }).join("") : `<div class="empty">No artifact matches that search.</div>`;
 }
+// A message about an action, which a phone pins to the bottom of the screen.
+function say(text) {
+  $("foot").textContent = text;
+  $("foot").className = "said";
+}
 async function toggleStar(btn) {
   const a = DATA.artifacts.find(x => x.host === btn.dataset.host && x.path === btn.dataset.path);
   if (!a) return;
@@ -216,7 +247,7 @@ async function toggleStar(btn) {
     render();
   } catch (err) {
     btn.disabled = false;
-    $("foot").textContent = "Could not change the star on " + a.name + ": " + err.message;
+    say("Could not change the star on " + a.name + ": " + err.message);
   }
 }
 // Trash and restore change paths and URLs, so both reload the index rather than patch it.
@@ -233,8 +264,7 @@ async function trashOrRestore(btn, restore) {
   try {
     const done = await move(host, path, restore);
     await load();
-    const foot = $("foot");
-    foot.textContent = (restore ? "Restored " : "Moved to trash: ") + done.moved.join(", ") + ".";
+    say((restore ? "Restored " : "Moved to trash: ") + done.moved.join(", ") + ".");
     if (!restore) {
       const undo = document.createElement("button");
       undo.type = "button";
@@ -242,13 +272,13 @@ async function trashOrRestore(btn, restore) {
       undo.addEventListener("click", async () => {
         undo.disabled = true;
         try { await move(host, path, true); await load(); }
-        catch (err) { foot.textContent = "Could not restore " + path + ": " + err.message; }
+        catch (err) { say("Could not restore " + path + ": " + err.message); }
       });
-      foot.append(undo);
+      $("foot").append(undo);
     }
   } catch (err) {
     btn.disabled = false;
-    $("foot").textContent = "Could not " + (restore ? "restore " : "trash ") + path + ": " + err.message;
+    say("Could not " + (restore ? "restore " : "trash ") + path + ": " + err.message);
   }
 }
 async function load() {
@@ -269,6 +299,7 @@ async function load() {
   // A facet with no values, such as repositories on a server with no repos file, hides.
   $("repo").hidden = !(DATA.repos || []).length;
   $("trashbox").hidden = !DATA.trash_host;
+  $("foot").className = "";
   $("foot").textContent = "Indexed " + fmtDate(DATA.generated) +
     " - starred artifacts are kept; the rest are pruned " + DATA.retention_days +
     " days after their last update, and trashed ones " + DATA.retention_days +
@@ -277,6 +308,10 @@ async function load() {
 }
 ["q", "host", "repo", "category", "status", "origin", "sort", "starred", "dupes", "trashed"].forEach(
   id => $(id).addEventListener("input", render));
+$("filters").addEventListener("click", () => {
+  const open = document.querySelector(".controls").classList.toggle("open");
+  $("filters").setAttribute("aria-expanded", String(open));
+});
 $("list").addEventListener("click", e => {
   const btn = e.target.closest("button.star, button.trash, button.restore");
   if (!btn) return;

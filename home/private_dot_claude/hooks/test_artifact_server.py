@@ -139,8 +139,11 @@ def main():
         )
         outline = '<script src="/api/outline.js" defer></script>'
         check(
-            "with no star list, served HTML gains only the outline tag",
-            body == PLAN_HTML.replace("</body>", outline + "</body>").encode(),
+            "with no star list, served HTML gains the phone style and the outline tag",
+            body
+            == artifact_server.add_phone_head(
+                PLAN_HTML.replace("</body>", outline + "</body>").encode()
+            ),
         )
         with urllib.request.urlopen(base + "/api/outline.js") as resp:
             check(

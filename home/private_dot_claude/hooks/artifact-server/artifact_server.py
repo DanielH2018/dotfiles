@@ -66,6 +66,7 @@ import html
 import json
 import os
 import posixpath
+import re
 import tempfile
 import threading
 import time
@@ -511,6 +512,38 @@ def prunes_at(
     return (mtime + timedelta(days=RETENTION_DAYS)).isoformat()
 
 
+_VIEWPORT = re.compile(rb"<meta[^>]*name\s*=\s*[\"']?viewport", re.IGNORECASE)
+_HEAD_OPEN = re.compile(rb"<head(?:\s[^>]*)?>", re.IGNORECASE)
+
+
+# Keeps a page inside a phone's width. `:where` has no specificity, so any rule of the page's own
+# wins, and a page with its own phone layout keeps it.
+_PHONE_STYLE = (
+    b"<style>@media (max-width:700px),(max-width:960px) and (max-height:500px){"
+    b":where(table,pre){display:block;max-width:100%;overflow-x:auto}"
+    b":where(p,li,dd,h1,h2,h3,h4,summary,figcaption,blockquote) :where(code,a)"
+    b"{overflow-wrap:anywhere}}</style>"
+)
+
+
+def add_phone_head(body: bytes) -> bytes:
+    """Makes an HTML page fit a phone: a viewport where it sets none, and `_PHONE_STYLE`.
+
+    Without a viewport a phone draws the page at desktop width. A page with no `<head>` tag
+    is returned unchanged.
+    """
+    head = _HEAD_OPEN.search(body)
+    if head is None:
+        return body
+    tags = _PHONE_STYLE
+    if not _VIEWPORT.search(body):
+        tags = (
+            b'<meta name="viewport" content="width=device-width, initial-scale=1">'
+            + tags
+        )
+    return body[: head.end()] + tags + body[head.end() :]
+
+
 def add_page_scripts(body: bytes, host: str, rel: str, *, star: bool) -> bytes:
     """Inserts the outline's script tag, and the star button's when `star`, into an HTML page.
 
@@ -817,6 +850,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         ctype = CONTENT_TYPES.get(target.suffix.lower(), "application/octet-stream")
         if ctype.startswith("text/html"):
+            body = add_phone_head(body)
             body = add_page_scripts(body, host, rel, star=self.stars is not None)
         st = target.stat()
         self._send(

@@ -25,6 +25,7 @@ button,span{display:block;font:20px/1 system-ui,sans-serif;padding:6px 9px;borde
 button{cursor:pointer}button:hover,.on{color:#f9e2af}
 button:focus-visible{outline:2px solid #f9e2af;outline-offset:2px}
 small{font-size:13px;margin-left:6px;vertical-align:3px;color:#f9e2af}small.soon{color:#f38ba8}
+@media (max-width:700px),(max-width:960px) and (max-height:500px){:host{position:absolute}button,span{padding:9px 12px}}
 @media print{:host{display:none}}
 </style>`;
     const el = document.createElement(state.writable ? "button" : "span");
@@ -172,6 +173,14 @@ a.on{color:#cba6f7;font-weight:600}
 .slice,.new{flex:none;width:7px;height:7px;border-radius:50%;align-self:center}
 .slice.planned{background:#6c7086}.slice.active{background:#f9e2af}.slice.done{background:#a6e3a1}
 .new{background:#89b4fa}
+@media (max-width:700px),(max-width:960px) and (max-height:500px){
+#toggle{min-height:40px;font-size:14px;background:#1e1e2e;transition:transform .15s}
+#toggle.away{transform:translateY(-64px)}
+nav{top:60px;width:auto;right:12px;max-width:420px;font-size:15px;background:#181825}
+a{padding:10px 14px 10px 0}a.h3{padding-left:52px;font-size:14px;color:#a6adc8}
+.fold,.gap{width:40px;margin-left:0}.fold{height:42px;align-self:center;font-size:16px}
+.all{padding:10px 0;font-size:14px;color:#a6adc8}
+}
 @media print{:host{display:none}}
 </style><button id="toggle" type="button" aria-controls="panel"></button>
 <nav id="panel" aria-label="Contents"><button class="all" type="button" hidden></button><ol></ol></nav>`;
@@ -274,6 +283,7 @@ a.on{color:#cba6f7;font-weight:600}
     toggle.append(count);
   }
 
+  const phone = matchMedia("(max-width:700px),(max-width:960px) and (max-height:500px)");
   const roomy = () => heads[0].getBoundingClientRect().left >= PANEL_ROOM;
   const show = open => {
     panel.hidden = !open;
@@ -299,6 +309,10 @@ a.on{color:#cba6f7;font-weight:600}
   });
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && !panel.hidden && !roomy()) show(false);
+  });
+
+  document.addEventListener("click", e => {
+    if (phone.matches && !panel.hidden && !e.composedPath().includes(box)) show(false);
   });
 
   let current = -1, lit = null, queued = false;
@@ -328,6 +342,7 @@ a.on{color:#cba6f7;font-weight:600}
 button{font:600 13px/1 system-ui,sans-serif;padding:4px 7px;border-radius:6px;cursor:pointer;
   border:1px solid #45475a;background:#313244;color:#a6adc8}
 button:hover{color:#cdd6f4}
+@media (max-width:700px),(max-width:960px) and (max-height:500px){:host{margin-top:-8px}button{padding:12px 14px}}
 @media print{:host{display:none!important}}
 </style><button type="button" aria-label="Copy a link to this section">#</button>`;
   const copy = pinRoot.querySelector("button");
@@ -354,6 +369,8 @@ button:hover{color:#cdd6f4}
     if (heads.includes(e.target.closest && e.target.closest("h2, h3")))
       hideTimer = setTimeout(hidePin, 400);
   });
+  // A tap need not send mouseover: iOS sends none for a heading, which takes no click of its own.
+  heads.forEach((h, i) => h.addEventListener("click", () => showPin(i)));
   pin.addEventListener("mouseenter", () => clearTimeout(hideTimer));
   pin.addEventListener("mouseleave", () => { hideTimer = setTimeout(hidePin, 400); });
   copy.addEventListener("click", async () => {
@@ -370,8 +387,14 @@ button:hover{color:#cdd6f4}
     history.replaceState(null, "", "#" + heads[i].id);
   });
 
+  // On a phone the button would cover the text, so it leaves while the reader scrolls down.
+  let lastY = scrollY;
   addEventListener("scroll", () => {
     hidePin();
+    if (Math.abs(scrollY - lastY) > 8) {
+      toggle.classList.toggle("away", scrollY > lastY && scrollY > 40 && panel.hidden);
+      lastY = scrollY;
+    }
     if (!queued) { queued = true; requestAnimationFrame(mark); }
   }, {passive: true});
   addEventListener("resize", fit);
