@@ -115,6 +115,12 @@ test('the rendered base template survives claude-settings-merge unchanged', { sk
   }
 });
 
+test('desktop transcripts are kept 60 days and the others 14', { skip }, () => {
+  const settings = JSON.parse(render());
+  assert.strictEqual(settings.desktopSessionCleanupPeriodDays, 60);
+  assert.strictEqual(settings.cleanupPeriodDays, 14);
+});
+
 test('fallbackModel is an array, not a string', { skip }, () => {
   const v = JSON.parse(render()).fallbackModel;
   assert.ok(Array.isArray(v) && v.every((m) => typeof m === 'string'),

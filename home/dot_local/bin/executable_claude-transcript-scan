@@ -84,7 +84,8 @@ fingerprints, accepts nothing, and prints the command that accepts what it liste
 --through TS accepts the finding rows stamped TS or earlier, and leaves any later row armed.
 The listing marks a fingerprint `transcript deleted` when no transcript of that name is left
 under the transcript root. Claude Code deletes a transcript cleanupPeriodDays (14) after its
-last write, and a marker row has no such limit.
+last write, or desktopSessionCleanupPeriodDays (60) for a desktop session, and a marker row
+has no such limit.
 
 WHY A NARROWED RULESET. The baseline clears the historical backlog; it does not stop the
 drip. Live sessions kept producing fresh `generic-api-key` matches — 4 in the two minutes
@@ -1261,8 +1262,9 @@ class Scanner:
                 _out(
                     f"{gone} finding(s) name a transcript no longer under "
                     f"{self.projects}. Claude Code deletes a transcript once "
-                    "cleanupPeriodDays pass after its last write. Attribute those "
-                    f"from the match in {self.log}."
+                    "cleanupPeriodDays pass after its last write, or "
+                    "desktopSessionCleanupPeriodDays for a desktop session. Attribute "
+                    f"those from the match in {self.log}."
                 )
             _out(
                 f"Nothing was accepted. Triage them in {self.log}, then run:\n"

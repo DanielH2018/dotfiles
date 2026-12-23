@@ -4,7 +4,7 @@
     "path": "~/.claude/projects/**/*.jsonl",
     "kind": "file-glob",
     "rule": "native",
-    "cap": "cleanupPeriodDays=14 (settings.json)",
+    "cap": "cleanupPeriodDays=14, or desktopSessionCleanupPeriodDays=60 for a desktop session (settings.json)",
     "grace": null,
     "owner": "Claude Code binary",
     "finding": "A19-02",
