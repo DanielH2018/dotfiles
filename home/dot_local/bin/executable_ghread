@@ -32,10 +32,12 @@ constants and validated values:
   - `--out` writes only under a scratch root, and refuses a symlink or hard link
     as the target, so it replaces `> file` without becoming a write primitive.
   - gh is found in fixed system directories, never through the caller's $PATH,
-    and its environment drops GH_HOST, GH_CONFIG_DIR, the enterprise tokens and
-    every DYLD_/LD_ variable, with HOME pinned to the account's home. So a
-    prefix such as `PATH=./bin ghread ...` or `GH_HOST=x ghread ...` cannot
-    choose the binary or aim the token at another host.
+    and its environment drops GH_HOST, GH_CONFIG_DIR, the enterprise tokens,
+    every DYLD_/LD_ variable, the proxy variables, SSL_CERT_FILE, SSL_CERT_DIR
+    and XDG_CONFIG_HOME, with HOME pinned to the account's home. So a variable
+    in front of the command, as in `PATH=./bin ghread ...` or
+    `HTTPS_PROXY=x ghread ...`, can't choose the binary or change where it
+    connects.
   - `run failures` is the one subcommand that makes several gh calls. Each is an
     `api` GET or a `run view --log`, built the same way from constants and
     validated numbers or a hex sha, and ghread reads the responses itself to
@@ -96,6 +98,17 @@ _DROP_ENV = (
     "DYLD_",
     "LD_",
     "GH_QUOTA_DIR",
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "XDG_CONFIG_HOME",
 )
 # The GitHub quota ledger from the homelab host package. Absent off those hosts.
 GH_QUOTA = "/usr/lib/homelab/gh_quota.py"

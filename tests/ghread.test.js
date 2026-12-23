@@ -43,7 +43,7 @@ if (process.env.FAKE_GH_LOG) {
   ]));
   process.exitCode = Number(process.env.FAKE_GH_LOG);
 } else if (process.env.FAKE_GH_ENV) {
-  process.stdout.write(JSON.stringify({ host: process.env.GH_HOST ?? null, path: process.env.PATH }));
+  const { GH_HOST: host = null, PATH: path } = process.env;\n  process.stdout.write(JSON.stringify({ host, path, names: Object.keys(process.env) }));
 } else {
   process.stdout.write(JSON.stringify(process.argv.slice(2)));
 }
@@ -316,6 +316,17 @@ test('the caller cannot choose gh through PATH or aim it at another host', { ski
   const seen = JSON.parse(env.stdout);
   assert.strictEqual(seen.host, null);
   assert.ok(!seen.path.includes(DECOY), seen.path);
+});
+
+test('a variable in front of the command cannot change where gh connects', { skip }, () => {
+  const names = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy',
+    'NO_PROXY', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'XDG_CONFIG_HOME'];
+  const r = ghread(['pr', 'view', '1'],
+    { FAKE_GH_ENV: '1', ...Object.fromEntries(names.map((n) => [n, '/nonexistent'])) });
+  assert.strictEqual(r.code, 0, r.stderr);
+  const seen = JSON.parse(r.stdout).names;
+  assert.ok(seen.includes('FAKE_GH_ENV'), 'the fake gh saw none of the environment');
+  assert.deepStrictEqual(names.filter((n) => seen.includes(n)), []);
 });
 
 test('records the gh argv, the environment gh runs in and the gh it resolved', { skip }, (t) => {
