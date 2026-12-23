@@ -1432,8 +1432,8 @@ def classify(
 # Where `claude code-review eval` writes its runs, relative to a checkout. git ignores
 # the folder, so neither `is_dirty` nor `git worktree remove` protects it.
 EVAL_RESULTS = Path(".claude") / "code-review" / "eval" / "results"
-# The host's copy. The server repo's docs/claude/review/reviewer-eval.md gives the commands
-# that save to it and restore from it by hand.
+# The host's copy. The server repo's docs/claude/review/reviewer-eval.md gives the
+# commands that save to it and restore from it by hand.
 EVAL_STORE = Path.home() / ".local" / "state" / "code-review-eval" / "results"
 
 
