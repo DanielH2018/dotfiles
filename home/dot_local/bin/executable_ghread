@@ -25,6 +25,10 @@ constants and validated values:
   - `graphql` is the one POST. It sends a query document to gh's fixed
     `graphql` endpoint, and refuses a document that names `mutation` or
     `subscription` anywhere, so only a read operation can reach GitHub.
+  - A job's log, `api repos/OWNER/REPO/actions/jobs/ID/logs`, is the one path where
+    ghread sends `--allow-escape-sequences`, since gh refuses a coloured log without
+    it. ghread captures that response and strips the escape codes before it reaches
+    stdout or `--out`.
   - `--out` writes only under a scratch root, and refuses a symlink or hard link
     as the target, so it replaces `> file` without becoming a write primitive.
   - gh is found in fixed system directories, never through the caller's $PATH,
@@ -47,6 +51,10 @@ constants and validated values:
   ghread pr comments 123 -R owner/repo --kind issue
   ghread run logs 4567 --failed --out /tmp/run.log
   ghread run logs 4567 --attempt 1 --failed
+  ghread run view 4567 --log-failed
+  ghread run list --event pull_request -R owner/repo
+  ghread issue list --milestone 'v2' -R owner/repo
+  ghread api repos/owner/repo/actions/jobs/89/logs --out /tmp/job.log
   ghread run failures --pr 123 -R owner/repo
   ghread run failures 4567
   ghread run failures 3f2a9c1
@@ -110,6 +118,10 @@ _FIELDS = re.compile(r"^[A-Za-z]+(?:,[A-Za-z]+)*$")
 # need it, so build_api refuses `//` separately: gh treats a full URL as the
 # endpoint and would send the token to whatever host it names.
 _API_PATH = re.compile(r"^/?[A-Za-z0-9{][A-Za-z0-9_.~{}/?=&,%:+@-]*$")
+_JOB_LOG = re.compile(
+    r"^/?repos/(?:[A-Za-z0-9_.-]+|\{owner\})/(?:[A-Za-z0-9_.-]+|\{repo\})"
+    r"/actions/jobs/[0-9]+/logs\Z"
+)
 # gh's jq is gojq, which exposes the process environment as `$ENV` and `env`.
 # Nothing else in it reaches outside the response, so these are all it refuses.
 # A field name for `api -f/-F`: gh's `key[]` array form is allowed, nothing
@@ -287,7 +299,16 @@ def build_issue(ns) -> list[str]:
             ["issue", "list"]
             + _repo_flag(ns)
             + _value_flags(
-                ns, ("state", "limit", "author", "assignee", "label", "search")
+                ns,
+                (
+                    "state",
+                    "limit",
+                    "author",
+                    "assignee",
+                    "label",
+                    "milestone",
+                    "search",
+                ),
             )
             + _json_flags(ns)
         )
@@ -307,7 +328,16 @@ def build_run(ns) -> list[str]:
             ["run", "list"]
             + _repo_flag(ns)
             + _value_flags(
-                ns, ("branch", "workflow", "status", "limit", "created", "commit")
+                ns,
+                (
+                    "branch",
+                    "workflow",
+                    "status",
+                    "limit",
+                    "created",
+                    "commit",
+                    "event",
+                ),
             )
             + _json_flags(ns)
         )
@@ -319,6 +349,10 @@ def build_run(ns) -> list[str]:
         argv.append(f"--attempt={_check(_ATTEMPT, ns.attempt, '--attempt')}")
     if ns.verb == "logs":
         argv.append("--log-failed" if ns.failed else "--log")
+    elif ns.log or ns.log_failed:
+        if ns.json or ns.jq:
+            raise GhreadError("--log and --log-failed take no --json or --jq")
+        argv.append("--log-failed" if ns.log_failed else "--log")
     else:
         argv += _json_flags(ns)
     return argv + ["--", run_id]
@@ -357,6 +391,8 @@ def build_api(ns) -> list[str]:
         argv.append("--paginate")
     if ns.jq:
         argv.append(f"--jq={_jq(ns.jq)}")
+    if _JOB_LOG.match(path):
+        argv.append("--allow-escape-sequences")
     return argv + ["--", path]
 
 
@@ -632,8 +668,7 @@ def run_failures(ns, call) -> tuple[str, int]:
             ]
             if steps:
                 lines.append(f"    failed steps: {', '.join(steps)}")
-            # `api .../jobs/ID/logs` refuses a log with escape codes in it; `run view`
-            # prints it.
+            # An `api` job log lacks the two tab fields `_LOG_PREFIX` strips.
             try:
                 log = call(
                     ["run", "view", *_repo_flag(ns), f"--job={job['id']}", "--log"]
@@ -718,6 +753,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--comments", action="store_true")
     p = issue.add_parser("list", parents=[common, repo, json_, listing])
     p.add_argument("--assignee")
+    p.add_argument("--milestone", help="a milestone number or title")
 
     run = top.add_parser("run", help="workflow runs").add_subparsers(
         dest="verb", required=True
@@ -729,10 +765,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("-L", "--limit", type=_limit)
     p.add_argument("--created", help="e.g. >2026-10-01")
     p.add_argument("-c", "--commit", help="a commit SHA")
+    p.add_argument("-e", "--event", help="the event that triggered the run")
     p = run.add_parser("view", parents=[common, repo, json_])
     p.add_argument("run_id")
     p.add_argument("--job")
     p.add_argument("-a", "--attempt", help="an attempt number (default: the latest)")
+    log = p.add_mutually_exclusive_group()
+    log.add_argument("--log", action="store_true", help="same as run logs")
+    log.add_argument(
+        "--log-failed", action="store_true", help="same as run logs --failed"
+    )
     p = run.add_parser("logs", parents=[common, repo], help="gh run view --log")
     p.add_argument("run_id")
     p.add_argument("--job")
@@ -861,6 +903,28 @@ def record_quota(gh_args: list[str], env: dict, gh: str) -> None:
         pass
 
 
+def write_job_log(gh: str, gh_args: list[str], env: dict, out_fd: int | None) -> int:
+    """Run a job-log `gh api` call and write its output without escape codes.
+
+    Returns:
+      gh's exit status.
+    """
+    result = subprocess.run(
+        [gh, *gh_args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        env=env,
+        check=False,
+    )
+    text = _ESCAPES.sub("", result.stdout.decode(errors="replace")).encode()
+    if out_fd is None:
+        sys.stdout.buffer.write(text)
+    else:
+        with os.fdopen(out_fd, "wb", closefd=False) as f:
+            f.write(text)
+    return result.returncode
+
+
 def parse(argv: list[str]) -> argparse.Namespace:
     # A search query goes after `--`, and ghread hands it to argparse only after
     # parsing the rest. Once an option follows a `nargs="*"` positional, argparse
@@ -889,6 +953,8 @@ def main(argv: list[str] | None = None) -> int:
     env = gh_env()
     record_quota(gh_args, env, gh)
     try:
+        if ns.cmd == "api" and _JOB_LOG.match(ns.path):
+            return write_job_log(gh, gh_args, env, out_fd)
         return subprocess.run(
             [gh, *gh_args],
             stdin=subprocess.DEVNULL,
