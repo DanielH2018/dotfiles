@@ -15,10 +15,11 @@ setsid or nohup reparents it, which is where a descendants-only rule loses it.
 
 killown never trusts its own environment for the id, since a prefix such as
 `CLAUDE_CODE_SESSION_ID=other killown x` could forge it. It walks its own
-ancestry to the nearest Claude Code process (an executable under
-`claude/versions/`) and reads the id from that process's direct child, the
-shell Claude started, whose environment no later command can change. With no
-Claude ancestor, as over ssh, it refuses.
+ancestry to the nearest Claude Code process and reads the id from that process's
+direct child, the shell Claude started, whose environment no later command can
+change. A Claude Code process is one whose /proc/PID/exe is under
+`claude/versions/` (a terminal install) or `.claude/remote/ccd-cli/` (a
+desktop-app session). With no Claude ancestor, as over ssh, it refuses.
 
 It never signals:
 
@@ -49,7 +50,7 @@ import sys
 
 PROG = "killown"
 PROC = "/proc"
-_CLAUDE_EXE = re.compile(r"/claude/versions/[^/]+$")
+_CLAUDE_EXE = re.compile(r"/(?:claude/versions|\.claude/remote/ccd-cli)/[^/]+$")
 _KEY = b"CLAUDE_CODE_SESSION_ID="
 SIGNALS = ("TERM", "INT", "HUP", "QUIT", "KILL", "USR1", "USR2")
 
