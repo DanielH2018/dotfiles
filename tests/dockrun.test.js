@@ -51,6 +51,7 @@ if (args[0] === 'inspect') {
   if (!owned) process.exit(1);
   process.stdout.write(owned + '\\n');
 } else if (args[0] === 'compose' && args.includes('config')) {
+  fs.writeFileSync(${JSON.stringify(path.join(DIR, 'config-args.json'))}, JSON.stringify(args));
   process.stdout.write(fs.readFileSync(${JSON.stringify(MODEL)}, 'utf8'));
 } else if (args[0] === 'ps') {
   process.stdout.write(fs.readFileSync(${JSON.stringify(PS)}, 'utf8'));
@@ -180,10 +181,11 @@ test('rm, exec and logs act by ID only on containers dockrun labelled', { skip }
 });
 
 test('compose passes every file explicitly and checks the resolved model', { skip }, () => {
-  assert.deepStrictEqual(argvOf(['compose', '-p', 'repo', 'up', '-d', '--wait', 'web']),
+  const model = { name: 'repo', services: { web: { image: 'a' }, db: { image: 'b' } } };
+  assert.deepStrictEqual(argvOf(['compose', '-p', 'repo', 'up', '-d', '--wait', 'web'], { model }),
     ['compose', `--file=${REPO}/compose.yaml`, '--project-name=repo', 'up', '--detach', '--wait',
       '--', 'web']);
-  assert.deepStrictEqual(argvOf(['compose', 'exec', '-T', 'db', 'psql', '-c', 'select 1']),
+  assert.deepStrictEqual(argvOf(['compose', 'exec', '-T', 'db', 'psql', '-c', 'select 1'], { model }),
     ['compose', `--file=${REPO}/compose.yaml`, 'exec', '-T', '--', 'db', 'psql', '-c', 'select 1']);
 });
 
@@ -197,6 +199,18 @@ test('compose refuses a service that asks for what run refuses', { skip }, () =>
     { volumes: [{ type: 'bind', source: REPO, target: '/r' }] },
     { build: { context: REPO, ssh: ['default'] } },
     { env_file: [{ path: path.join(OUTSIDE, 'x.env') }] },
+    { post_start: [{ command: ['id'], privileged: true }] },
+    { pre_stop: [{ command: ['id'], privileged: true }] },
+    { pre_start: [{ image: 'a', privileged: true }] },
+    { pre_start: [{ image: 'a', volumes: [{ type: 'bind', source: OUTSIDE, target: '/o' }] }] },
+    { build: { context: REPO, privileged: true } }, { build: { context: REPO, network: 'host' } },
+    { build: { context: REPO, entitlements: ['security.insecure'] } },
+    { build: { context: REPO, cache_to: [`type=local,dest=${OUTSIDE}`] } },
+    { build: { context: REPO, cache_from: [`type=local,src=${OUTSIDE}`] } },
+    { build: { context: REPO, dockerfile: '../outside/Dockerfile' } },
+    { gpus: [{ count: -1 }] }, { runtime: 'other' }, { sysctls: { a: '1' } },
+    { deploy: { resources: { reservations: { devices: [{ capabilities: ['gpu'] }] } } } },
+    { a_key_this_test_made_up: true },
   ];
   for (const svc of services) {
     assertRefused(['compose', 'up', '-d'], { model: { name: 'repo', services: { a: svc } } });
@@ -205,11 +219,45 @@ test('compose refuses a service that asks for what run refuses', { skip }, () =>
     volumes: { v: { driver_opts: { type: 'none', o: 'bind', device: '/' } } } } });
   assertRefused(['compose', 'up'], { model: { name: 'repo', services: {},
     secrets: { s: { environment: 'GITHUB_TOKEN' } } } });
+  assertRefused(['compose', 'up'], { model: { name: 'repo', services: {}, jobs: { j: {} } } });
   // exec runs inside a container the model describes, so it is checked like up. down
   // creates nothing, so a stack whose model fails can still be torn down.
   const privileged = { model: { name: 'repo', services: { a: { privileged: true } } } };
   assertRefused(['compose', 'exec', 'a', 'id'], privileged);
   assert.strictEqual(dockrun(['compose', 'down'], privileged).code, 0);
+});
+
+test('compose accepts the keys an ordinary service sets', { skip }, () => {
+  const web = {
+    image: 'a', command: null, entrypoint: null, privileged: false, 'x-note': 'n',
+    environment: { A: '1' }, env_file: [{ path: path.join(REPO, 'web.env'), required: true }],
+    build: { context: REPO, dockerfile: 'Dockerfile', args: { V: '1' }, cache_from: ['a:latest'] },
+    depends_on: { db: { condition: 'service_healthy', required: true } },
+    healthcheck: { test: ['CMD', 'true'] }, networks: { default: null },
+    ports: [{ target: 80, published: '8080' }], restart: 'unless-stopped',
+    post_start: [{ command: ['id'], user: 'root' }], pre_start: [{ image: 'a', command: ['id'] }],
+    deploy: { resources: { limits: { memory: '1' }, reservations: { cpus: '1' } } },
+    volumes: [{ type: 'volume', source: 'data', target: '/d', volume: {} }],
+  };
+  const model = { name: 'repo', 'x-anchors': { a: 1 }, services: { web, db: { image: 'b' } },
+    networks: { default: { name: 'repo_default' } }, volumes: { data: { name: 'repo_data' } } };
+  assert.strictEqual(dockrun(['compose', 'up', '-d', 'web'], { model }).code, 0);
+});
+
+test('compose up and exec take only services the resolved model holds', { skip }, () => {
+  // Compose starts a named service, and what it depends on, whether or not its profile is on.
+  const model = { name: 'repo', services: { web: { image: 'a' } } };
+  assertRefused(['compose', 'up', 'web', 'debug'], { model }, /'debug'.*--profile/);
+  assertRefused(['compose', 'exec', 'debug', 'id'], { model }, /'debug'.*--profile/);
+  const dependent = { name: 'repo', services: { web: { depends_on: { debug: { required: false } } } } };
+  assertRefused(['compose', 'up', 'web'], { model: dependent }, /depends on 'debug'/);
+});
+
+test('compose config keeps each env_file path for the check', { skip }, () => {
+  const seen = path.join(DIR, 'config-args.json');
+  fs.rmSync(seen, { force: true });
+  assert.strictEqual(dockrun(['compose', 'up']).code, 0);
+  assert.ok(JSON.parse(fs.readFileSync(seen, 'utf8')).includes('--no-env-resolution'));
 });
 
 test('compose refuses a file or a project that belongs elsewhere', { skip }, () => {

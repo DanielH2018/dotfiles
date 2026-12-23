@@ -25,8 +25,11 @@ as with dockq and ghread:
     those trees `:ro`. The Docker socket is refused outright, and so is any bind whose
     tree holds a file the sandbox read-denies (.env, *.pem, *.key, id_rsa, ...).
   - compose runs only for files under the repository or scratch. dockrun reads
-    the resolved model with `compose config --format json` and refuses a
-    service that asks for anything `run` refuses. It also refuses a project
+    the resolved model with `compose config --format json` and refuses a key it
+    does not list, on the project, a service, its hooks, its build or its
+    deploy section, and a listed key whose value `run` refuses. `up` and `exec`
+    take only services in that model, because compose starts a named service
+    whose profile is off. It also refuses a project
     whose existing containers came from compose files outside those roots, and
     one with volumes or networks but no containers unless dockrun recorded it
     as this repository's (~/.local/state/dockrun/projects.json). So
@@ -448,6 +451,144 @@ def compose_prefix(ns, files: list[str]) -> list[str]:
 
 _HOST_NAMESPACES = ("pid", "ipc", "uts", "userns_mode", "cgroup")
 
+# The keys a compose model may set, by section. A key that is absent here is refused, so
+# a key a later Compose adds is refused until someone reads what it does.
+_MODEL_KEYS = frozenset(
+    {"name", "services", "networks", "volumes", "secrets", "configs"}
+)
+_CONTAINER_KEYS = frozenset(
+    {
+        "annotations",
+        "blkio_config",
+        "cap_drop",
+        "cgroup",
+        "command",
+        "configs",
+        "cpu_count",
+        "cpu_percent",
+        "cpu_period",
+        "cpu_quota",
+        "cpu_rt_period",
+        "cpu_rt_runtime",
+        "cpu_shares",
+        "cpus",
+        "cpuset",
+        "dns",
+        "dns_opt",
+        "dns_search",
+        "domainname",
+        "entrypoint",
+        "env_file",
+        "environment",
+        "extra_hosts",
+        "group_add",
+        "hostname",
+        "image",
+        "init",
+        "ipc",
+        "labels",
+        "logging",
+        "mac_address",
+        "mem_limit",
+        "mem_reservation",
+        "mem_swappiness",
+        "memswap_limit",
+        "network_mode",
+        "networks",
+        "oom_kill_disable",
+        "oom_score_adj",
+        "pid",
+        "pids_limit",
+        "platform",
+        "pull_policy",
+        "pull_refresh_after",
+        "read_only",
+        "secrets",
+        "shm_size",
+        "stop_grace_period",
+        "stop_signal",
+        "tmpfs",
+        "ulimits",
+        "umask",
+        "user",
+        "userns_mode",
+        "uts",
+        "volumes",
+        "volumes_from",
+        "working_dir",
+    }
+)
+_SERVICE_KEYS = _CONTAINER_KEYS | frozenset(
+    {
+        "attach",
+        "build",
+        "container_name",
+        "depends_on",
+        "deploy",
+        "develop",
+        "expose",
+        "healthcheck",
+        "links",
+        "ports",
+        "post_start",
+        "pre_start",
+        "pre_stop",
+        "profiles",
+        "restart",
+        "scale",
+        "stdin_open",
+        "tty",
+    }
+)
+# A pre_start hook is a container of its own; the other hooks run inside the service's.
+_PRE_START_KEYS = _CONTAINER_KEYS | {"per_replica"}
+_HOOK_KEYS = frozenset({"command", "environment", "user", "working_dir"})
+_BUILD_KEYS = frozenset(
+    {
+        "additional_contexts",
+        "args",
+        "cache_from",
+        "context",
+        "dockerfile",
+        "dockerfile_inline",
+        "extra_hosts",
+        "labels",
+        "network",
+        "no_cache",
+        "no_cache_filter",
+        "platforms",
+        "provenance",
+        "pull",
+        "sbom",
+        "secrets",
+        "shm_size",
+        "tags",
+        "target",
+        "ulimits",
+    }
+)
+_DEPLOY_KEYS = frozenset(
+    {
+        "endpoint_mode",
+        "labels",
+        "mode",
+        "placement",
+        "replicas",
+        "resources",
+        "restart_policy",
+        "rollback_config",
+        "update_config",
+    }
+)
+_RESOURCE_KEYS = frozenset({"cpus", "memory", "pids"})
+
+
+def _only(spec: dict, allowed: frozenset, where: str) -> None:
+    """Refuse a key outside `allowed` that is set to anything but an empty value."""
+    for key, value in spec.items():
+        if value and key not in allowed and not key.startswith("x-"):
+            raise DockrunError(f"refusing {where}: {key}")
+
 
 def _local_path(value: str, what: str, roots: list[str]) -> None:
     real = os.path.realpath(value)
@@ -458,14 +599,32 @@ def _local_path(value: str, what: str, roots: list[str]) -> None:
 def check_service(name: str, svc: dict, model: dict, roots: list[str]) -> None:
     """Apply run's refusals to one service of the resolved compose model."""
     where = f"service {name!r}"
-    if svc.get("privileged"):
-        raise DockrunError(f"refusing {where}: privileged")
-    for key in ("cap_add", "security_opt", "devices", "device_cgroup_rules"):
-        if svc.get(key):
-            raise DockrunError(f"refusing {where}: {key}")
-    for key in ("cgroup_parent", "provider", "use_api_socket"):
-        if svc.get(key):
-            raise DockrunError(f"refusing {where}: {key}")
+    _only(svc, _SERVICE_KEYS, where)
+    check_container(svc, where, model, roots)
+    for hook in svc.get("pre_start") or []:
+        _only(hook, _PRE_START_KEYS, f"{where} pre_start")
+        check_container(hook, f"{where} pre_start", model, roots)
+    for kind in ("post_start", "pre_stop"):
+        for hook in svc.get(kind) or []:
+            _only(hook, _HOOK_KEYS, f"{where} {kind}")
+    deploy = svc.get("deploy") or {}
+    _only(deploy, _DEPLOY_KEYS, f"{where} deploy")
+    resources = deploy.get("resources") or {}
+    _only(resources, frozenset({"limits", "reservations"}), f"{where} resources")
+    for kind, resource in resources.items():
+        _only(resource or {}, _RESOURCE_KEYS, f"{where} {kind}")
+    if svc.get("build"):
+        check_build(svc["build"], f"{where} build", roots)
+    for needed in svc.get("depends_on") or {}:
+        if needed not in model["services"]:
+            raise DockrunError(
+                f"refusing {where}: it depends on {needed!r}, whose profile is off; "
+                "pass --profile"
+            )
+
+
+def check_container(svc: dict, where: str, model: dict, roots: list[str]) -> None:
+    """Refuse a listed container key whose value reaches the host or another project."""
     mode = str(svc.get("network_mode") or "")
     if mode == "host" or mode.startswith("container:"):
         raise DockrunError(f"refusing {where}: network_mode {mode}")
@@ -489,22 +648,29 @@ def check_service(name: str, svc: dict, model: dict, roots: list[str]) -> None:
     for env_file in svc.get("env_file") or []:
         path = env_file.get("path") if isinstance(env_file, dict) else env_file
         _local_path(path, f"{where} env_file", roots)
-    build = svc.get("build") or {}
-    if build:
-        context = str(build.get("context", "."))
-        if "://" in context:
-            raise DockrunError(f"refusing {where}: a remote build context")
-        _local_path(context, f"{where} build context", roots)
-        if build.get("ssh"):
-            raise DockrunError(f"refusing {where}: build ssh forwards the agent")
-        dockerfile = build.get("dockerfile")
-        if dockerfile and os.path.isabs(dockerfile):
-            _local_path(dockerfile, f"{where} dockerfile", roots)
-        for ctx in (build.get("additional_contexts") or {}).values():
-            if not str(ctx).startswith(("docker-image://", "service:")):
-                if "://" in str(ctx):
-                    raise DockrunError(f"refusing {where}: additional context {ctx}")
-                _local_path(str(ctx), f"{where} additional context", roots)
+
+
+def check_build(build: dict, where: str, roots: list[str]) -> None:
+    _only(build, _BUILD_KEYS, where)
+    network = str(build.get("network") or "")
+    if network == "host" or network.startswith("container:"):
+        raise DockrunError(f"refusing {where}: network {network}")
+    for source in build.get("cache_from") or []:
+        # `type=local,src=...` reads any host path; a plain image name reads none.
+        if "=" in str(source):
+            raise DockrunError(f"refusing {where}: cache_from {source}")
+    context = str(build.get("context", "."))
+    if "://" in context:
+        raise DockrunError(f"refusing {where}: a remote context")
+    _local_path(context, f"{where} context", roots)
+    if build.get("dockerfile"):
+        dockerfile = os.path.join(context, build["dockerfile"])
+        _local_path(dockerfile, f"{where} dockerfile", roots)
+    for ctx in (build.get("additional_contexts") or {}).values():
+        if not str(ctx).startswith(("docker-image://", "service:")):
+            if "://" in str(ctx):
+                raise DockrunError(f"refusing {where}: additional context {ctx}")
+            _local_path(str(ctx), f"{where} additional context", roots)
 
 
 def check_named_volume(source: str, model: dict) -> None:
@@ -524,7 +690,15 @@ def check_named_volume(source: str, model: dict) -> None:
         )
 
 
-def check_model(model: dict, roots: list[str]) -> None:
+def check_model(model: dict, named: list[str], roots: list[str]) -> None:
+    """Refuse a model `run` would refuse, or a service in `named` that it leaves out."""
+    _only(model, _MODEL_KEYS, "the project")
+    for name in named:
+        if name not in (model.get("services") or {}):
+            raise DockrunError(
+                f"refusing service {name!r}: it is not in the resolved model; pass "
+                "--profile if it sits behind one"
+            )
     for name, svc in (model.get("services") or {}).items():
         check_service(name, svc, model, roots)
     # Every top-level volume, used or not: an unused one is one service edit away.
@@ -730,8 +904,10 @@ def plan(ns, docker: str, env: dict, cwd: str) -> list[str]:
     if not roots:
         raise DockrunError("refusing compose outside a git repository")
     prefix = compose_prefix(ns, compose_files(ns, cwd, roots))
+    # Without --no-env-resolution, compose merges each env_file into `environment` and
+    # drops the path check_container reads.
     r = subprocess.run(
-        [docker, *prefix, "config", "--format=json"],
+        [docker, *prefix, "config", "--format=json", "--no-env-resolution"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -745,7 +921,8 @@ def plan(ns, docker: str, env: dict, cwd: str) -> list[str]:
     # the model to pass. down, ps and logs create nothing, and refusing them would
     # only stop a stack being read or torn down.
     if ns.verb in ("up", "exec"):
-        check_model(model, roots)
+        named = ns.services if ns.verb == "up" else [ns.service]
+        check_model(model, named, roots)
     project = _check(_NAME, model.get("name") or "", "project name")
     check_project_owner(docker, env, project, roots, starting=ns.verb == "up")
     return build_compose(ns, prefix)
