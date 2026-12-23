@@ -124,7 +124,7 @@ def redact_cat(text: str) -> str:
     continued = False
     for line in text.splitlines():
         stripped = line.strip()
-        # systemd skips a comment inside a continuation, so it leaves `continued` as it is.
+        # systemd skips a comment inside a continuation, so `continued` stays set.
         if stripped.startswith(("#", ";")):
             if re.fullmatch(r"# /[A-Za-z0-9_./@:+-]+", stripped):
                 out.append(stripped)
