@@ -218,6 +218,19 @@ test('--out writes gh output to a file under the scratch root', { skip }, (t) =>
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(out, 'utf8')), ['pr', 'view', '--', '1']);
 });
 
+test('--out writes into the on-disk Claude scratch directory, not beside it', { skip }, (t) => {
+  const root = `/var/tmp/claude-scratch-${process.getuid()}`;
+  const made = !fs.existsSync(root);
+  if (made) fs.mkdirSync(root, { mode: 0o700 });
+  t.after(() => made && fs.rmSync(root, { recursive: true, force: true }));
+  const inside = ghread(['pr', 'view', '1', '--out', path.join(scratch(root, 'out-', t), 'pr.json')]);
+  assert.strictEqual(inside.code, 0, inside.stderr);
+  const beside = path.join('/var/tmp', `ghread-must-not-exist-${process.pid}`);
+  const r = ghread(['pr', 'view', '1', '--out', beside]);
+  assert.strictEqual(r.code, 2, r.stderr);
+  assert.ok(!fs.existsSync(beside));
+});
+
 test('--out outside scratch is refused, even with TMPDIR pointed at it', { skip }, () => {
   const outside = path.join(os.homedir(), `ghread-must-not-exist-${process.pid}`);
   const r = ghread(['pr', 'view', '1', '--out', outside], { TMPDIR: os.homedir() });

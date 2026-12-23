@@ -98,6 +98,11 @@
          shell per command and does not read it — the same reason SUDO_ASKPASS above lives
          here. It is scoped to the two k3s nodes so CI and the desktop keep full width. */}}
     "PYTEST_XDIST_AUTO_NUM_WORKERS": "4",
+    {{/* Scratchpads and task output go to disk: /tmp is a tmpfs on these hosts, so a file there
+         holds RAM until it is removed. The server repo's
+         hosts/components/claude-code/tmpfiles.d/homelab-claude-tmp-age.conf.j2 creates the
+         directory with mode 0700 and ages its contents. ghread's --out accepts the same path. */}}
+    "CLAUDE_CODE_TMPDIR": "/var/tmp/claude-scratch-{{ .chezmoi.uid }}",
 {{ end }}
     {{/* claude-guard LIVE (docs/specs/2026-09-06-claude-guard-design.md, Rollout row 3).
          guard-permission-request.sh is the decision for Bash PermissionRequest: it computes
