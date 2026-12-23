@@ -16,6 +16,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from cc_wait.proc import run_group
 from cc_wait.source import (
     Description,
     ReadError,
@@ -67,9 +68,7 @@ def tracked_probes(root: Path) -> list[str]:
 
 
 def _run(cmd: list[str], cwd: Path, timeout: float) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
-    )
+    return run_group(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
 
 
 @dataclass(frozen=True)

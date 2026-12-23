@@ -38,11 +38,8 @@ test ids, error lines and annotations. That digest makes one gh call per failed 
 failed path pays for it.
 """
 
-import contextlib
 import json
-import os
 import re
-import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -50,6 +47,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from cc_wait.proc import run_group
 from cc_wait.source import ArgParser, Description, ParsedSource, ReadError, Reading, SourceError
 
 INTERVAL_S = 30.0
@@ -88,28 +86,6 @@ def repo_for(explicit: str | None, cwd: Path, run: Runner = subprocess.run) -> s
     if not match:
         raise SourceError("this directory has no GitHub `origin` remote; pass --repo OWNER/NAME")
     return f"{match.group(1)}/{match.group(2)}"
-
-
-def run_group(cmd: list[str], *, timeout: float, **kwargs) -> subprocess.CompletedProcess:
-    """`subprocess.run` that kills the child's whole process group on a timeout or interrupt.
-
-    ghread runs gh as its own child, so killing ghread alone would leave a hung gh running.
-
-    Raises:
-      subprocess.TimeoutExpired: the command outlived `timeout`; its group is already killed.
-    """
-    kwargs.pop("check", None)
-    if kwargs.pop("capture_output", False):
-        kwargs.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    with subprocess.Popen(cmd, start_new_session=True, **kwargs) as proc:
-        try:
-            out, err = proc.communicate(timeout=timeout)
-        except BaseException:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
-            raise
-    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 def gh_json(args: list[str], run: Runner = run_group):

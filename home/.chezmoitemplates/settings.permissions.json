@@ -138,6 +138,7 @@
       "Bash(cc-wait --list)",
       "Bash(cc-wait --help)",
       "Bash(cc-wait file:*)",
+      "Bash(cc-wait task:*)",
       "Bash(cc-wait exit:*)",
       "Bash(cc-wait gh-pr:*)",
       "Bash(cc-wait gh-ci:*)",

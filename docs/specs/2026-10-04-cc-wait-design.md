@@ -61,6 +61,12 @@ budget runs out.
   an error, because `claude-guard` appends `--budget 1740` to every backgrounded wait, and an
   error would make any clock wait past 29 minutes impossible. `--at` refuses a time with no
   zone and a time that has passed; it never rolls a passed time to tomorrow.
+- **A background command is its own source.** `cc-wait task <output file>` reads the end of
+  the file, where Claude Code writes `[exited with code N]` or `[killed]`. Code 0 succeeds.
+  Any other code, and `[killed]`, ends the wait with exit 1, so a command that exits 2 or 75
+  does not pass as `cc-wait`'s own code. The source refuses the output of an agent or a
+  workflow, which gets no marker. A command that prints a marker as its latest text ends the
+  wait early.
 - **One output format.** One line per change of state or detail
   (`16:20:01 <state>: <detail>`), then a final `WAIT: <state> <detail>`. The same command
   works as a background task, which gives one notification, and as a Monitor command, which
