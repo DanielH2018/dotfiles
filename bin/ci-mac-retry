@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+'use strict';
+// ci-mac-retry — run the Mac test on main again when GitHub had no Mac for it.
+//
+// Usage: ci-mac-retry      (in mac-retry.yml, with GH_TOKEN holding `actions: write`)
+//
+// Only main's newest CI run counts, because its tree holds every earlier change. A Mac test
+// that ran is left alone whatever it said: the homelab's monitor-bridge reports a failure, and
+// a main commit that goes too long without a Mac test.
+const { gh, macJob, neverRan } = require('./lib/mac-job');
+
+const [run] = JSON.parse(gh('repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1')).workflow_runs;
+const at = `main's newest CI run ${run.id} (${run.head_sha.slice(0, 8)})`;
+
+if (run.status !== 'completed') {
+  console.log(`${at} is still ${run.status}`);
+} else {
+  const job = macJob(run.id, run.run_attempt);
+  if (neverRan(job)) {
+    gh('--method', 'POST', `repos/{owner}/{repo}/actions/jobs/${job.id}/rerun`);
+    console.log(`${at} had no Mac on attempt ${run.run_attempt}; asked for its Mac test again`);
+  } else {
+    console.log(`${at} has a Mac test that ended ${job.conclusion}`);
+  }
+}

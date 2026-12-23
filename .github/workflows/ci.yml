@@ -10,8 +10,9 @@
 # The `gate` job is the check main's `main CI gate` ruleset requires, so it blocks as well as
 # reports: main cannot move onto a commit until this job has passed on it. Rename the job and
 # the ruleset's required check (and bin/land's LAND_REQUIRED_CHECK default) together. `gate`
-# runs nothing itself; it passes only when `suite`, `render`, `bootstrap`, `bootstrap-windows`
-# and `bootstrap-macos` all passed, so a job added to its `needs:` blocks a landing without a ruleset edit.
+# only judges the other jobs, through bin/ci-gate: every job in its `needs:` has to pass, so a
+# job added there blocks a landing without a ruleset edit. The one exception is a Mac test
+# GitHub had no Mac for; the DECIDED note above `bootstrap-macos` has the rule.
 #
 # The gate is invoked as bin/gate rather than reimplemented step by step, so CI and a hand
 # run cannot drift into checking different things. Since #694 the pre-push hook runs only the
@@ -45,20 +46,27 @@ concurrency:
 
 jobs:
   # The required check. A job whose `needs:` failed is SKIPPED, and the ruleset counts a
-  # skipped required check as passing, so this runs `always()` and reads each result itself.
+  # skipped required check as passing, so this runs `always()` and bin/ci-gate reads each result.
   gate:
     needs: [suite, render, bootstrap, bootstrap-windows, bootstrap-macos]
     if: always()
     runs-on: ubuntu-26.04
+    permissions:
+      # Reads whether the Mac test ever got a runner.
+      actions: read
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents, which bin/ci-gate compares.
+          fetch-depth: 2
+          persist-credentials: false
+
       - name: Require every job to have passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "suite, render, bootstrap, bootstrap-windows, bootstrap-macos: $RESULTS"
-          for r in $RESULTS; do
-            [ "$r" = success ] || { echo "::error::a job the gate requires ended $r"; exit 1; }
-          done
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: bin/ci-gate
 
   suite:
     # A named release image, not the rolling alias: this job relies on the image's preinstalled
@@ -417,8 +425,14 @@ jobs:
   # 2026-12-16 and 2026-12-17 as "not acquired by Runner of type hosted". The cause was a
   # shortage in GitHub's arm64 macOS pool: macos-15 and macos-26 failed alike, and at most 4
   # of this repo's macOS jobs were in flight at once. Pinning another image would not fix it.
-  # bin/land re-runs a gate once when runner capacity cancels a job (#1534); that re-run
-  # is the recovery, and this job keeps its image.
+  # This job keeps its image.
+  #
+  # DECIDED: 2026-12-23, operator ruling: a change lands without this test when GitHub has no
+  # Mac for it, which replaces the re-run in bin/land that #1536 kept as the recovery. Four
+  # landings in a row had failed that day for want of a Mac, at 30 minutes each. bin/ci-gate
+  # passes with a warning, but still blocks a change to something only this job exercises
+  # (bin/lib/mac-only.js), and a Mac test that started and did not pass. mac-retry.yml then
+  # runs this job on main until a Mac takes it.
   bootstrap-macos:
     name: bootstrap (macos-26, profile=server)
     runs-on: macos-26

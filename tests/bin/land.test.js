@@ -58,16 +58,7 @@ if [ -n "\${STUB_LOCK:-}" ] && [ "$1" = "pr" ] && [ "$2" = "ready" ]; then
 fi
 # The required-check read runs land's own --jq filter over gate check-runs built from
 # STUB_CHECK: ','-separated "<conclusion> [id]" or "pending [id]", a pending one queued with no
-# started_at. A '|'-separated STUB_CHECK is one answer per read, the last repeating. The run lookup answers STUB_RUN, and the jobs read runs land's
-# filter over STUB_JOBS. STUB_RERUN_FAILS makes that many re-run requests fail first.
-if [ "$1" = "run" ] && [ "$2" = "rerun" ]; then
-  echo "gh $*" >> "$STUB_GH_CALLS"
-  refused=0
-  [ -f "$STUB_RERUN_SEEN" ] && refused=\$(cat "$STUB_RERUN_SEEN")
-  printf '%s' \$((refused + 1)) > "$STUB_RERUN_SEEN"
-  [ "\$refused" -ge "\${STUB_RERUN_FAILS:-0}" ]
-  exit
-fi
+# started_at. A '|'-separated STUB_CHECK is one answer per read, the last repeating. 
 if [ "$1" = "api" ]; then
   case "$2" in
     */check-runs*)
@@ -82,8 +73,6 @@ if [ "$1" = "api" ]; then
            conclusion: (if $queued then null else .[0] end),
            started_at: (if $queued then null else "2026-12-02T21:53:33Z" end)}]}' | jq -r "$4"
       ;;
-    */actions/jobs/*) printf '%s\\n' "\${STUB_RUN:-555 1}" ;;
-    */attempts/*/jobs*) jq -r "$4" <<<"\${STUB_JOBS:-}" ;;
   esac
   exit 0
 fi
@@ -172,7 +161,7 @@ const remoteHas = (dir, branch) => git(dir, 'ls-remote', '--heads', 'origin', br
 // 60s one; the test that exercises the wait sets its own.
 function land(cwd, args = [], {
   pr = '7', draft = 'false', state = 'MERGED', openFor = '0', lock = null,
-  deadline = '0', stubs = null, check = 'success', jobs = null, checkDeadline = '0', rerunFails = '0',
+  deadline = '0', stubs = null, check = 'success', checkDeadline = '0',
   script = path.join(cwd, 'bin', 'land'), timeout,
 } = {}) {
   const calls = path.join(cwd, '.gh-calls');
@@ -186,8 +175,6 @@ function land(cwd, args = [], {
       STUB_OPEN_FOR: openFor, STUB_STATE_SEEN: path.join(cwd, '.gh-state-seen'),
       LAND_MERGED_DEADLINE: deadline,
       STUB_CHECK: check, STUB_CHECK_SEEN: path.join(cwd, '.gh-check-seen'),
-      STUB_RERUN_FAILS: rerunFails, STUB_RERUN_SEEN: path.join(cwd, '.gh-rerun-seen'),
-      ...(jobs ? { STUB_JOBS: JSON.stringify({ jobs }) } : {}),
       LAND_CHECK_DEADLINE: checkDeadline, LAND_CHECK_POLL: '0',
       // The shim above re-execs the real git through this, so it must not carry the
       // stub dirs or the shim would call itself.
@@ -506,93 +493,15 @@ test('gives up without moving main when the required check has no verdict by the
   }
 });
 
-// A macOS job left queued for a runner is cancelled by GitHub with no runner_name, which fails
-// gate the same way a real failure does (#1502). land re-runs that run's failed jobs once.
-const mainOf = (origin) => execFileSync('git', ['--git-dir', origin, 'rev-parse', 'main'], { encoding: 'utf8', env: CLEAN_ENV }).trim();
-const reruns = (calls) => ghCalls(calls).split('\n').filter((l) => l.startsWith('gh run rerun'));
-const job = (id, conclusion, runner) => ({ id, name: `job ${id}`, conclusion, runner_name: runner });
-const ABANDONED = [
-  job(99, 'failure', 'GitHub Actions 7'),
-  job(1, 'success', 'GitHub Actions 1'),
-  job(2, 'cancelled', ''),
-  job(3, 'cancelled', null),
-];
-
-test('re-runs a gate that failed only on jobs no runner picked up, then lands', { skip }, () => {
-  const { dir, origin } = makeRepoWithOrigin();
-  const r = land(dir, [], { check: 'failure 99|success 100', jobs: ABANDONED });
-  assert.strictEqual(r.code, 0, r.stderr);
-  assert.deepStrictEqual(reruns(r.calls), ['gh run rerun 555 --failed']);
-  assert.strictEqual(mainOf(origin), git(dir, 'rev-parse', 'feature'), 'main did not land on the branch');
-});
-
-test('waits while the failed gate is still the latest check-run after the re-run', { skip }, () => {
-  const { dir } = makeRepoWithOrigin();
-  const r = land(dir, [], {
-    check: 'failure 99|failure 99|failure 99|success 100', jobs: ABANDONED, checkDeadline: '10',
-  });
-  assert.strictEqual(r.code, 0, r.stderr);
-  assert.strictEqual(reruns(r.calls).length, 1);
-});
-
-test('refuses without a re-run when a job the gate needs ran and did not pass', { skip }, () => {
-  const cases = {
-    'cancelled mid-run': [job(99, 'failure', 'g'), job(2, 'cancelled', 'GitHub Actions 2')],
-    'one real failure beside an abandoned job': [job(99, 'failure', 'g'), job(2, 'cancelled', ''), job(3, 'failure', 'GitHub Actions 3')],
-    'nothing but the gate failed': [job(99, 'failure', 'g'), job(1, 'success', 'GitHub Actions 1')],
-  };
-  for (const [label, jobs] of Object.entries(cases)) {
-    const { dir, origin } = makeRepoWithOrigin();
-    const before = mainOf(origin);
-    const r = land(dir, [], { check: 'failure 99|success 100', jobs });
-    assert.strictEqual(r.code, 1, label);
-    assert.match(r.stderr, /CI check gate is failure /, label);
-    assert.deepStrictEqual(reruns(r.calls), [], label);
-    assert.strictEqual(mainOf(origin), before, `main moved: ${label}`);
-  }
-});
-
-test('asks again when GitHub refuses the re-run while the run is still finishing', { skip }, () => {
-  const { dir } = makeRepoWithOrigin();
-  const r = land(dir, [], {
-    check: 'failure 99|failure 99|success 100', jobs: ABANDONED, checkDeadline: '10', rerunFails: '1',
-  });
-  assert.strictEqual(r.code, 0, r.stderr);
-  assert.strictEqual(reruns(r.calls).length, 2);
-});
-
-test('gives up with the failure when GitHub keeps refusing the re-run', { skip }, () => {
-  const { dir, origin } = makeRepoWithOrigin();
-  const before = mainOf(origin);
-  const r = land(dir, [], { check: 'failure 99', jobs: ABANDONED, checkDeadline: '10', rerunFails: '99' });
-  assert.strictEqual(r.code, 1, r.stdout);
-  assert.match(r.stderr, /CI check gate is failure .* refused to re-run CI run 555/);
-  assert.doesNotMatch(r.stderr, /no verdict/);
-  assert.strictEqual(mainOf(origin), before, 'main moved');
-});
-
 // The newest check-run is a queued re-run, with no started_at yet, listed beside the failure it
-// replaces; one the operator started by hand looks the same. A real failure in the jobs makes
-// reading the older check-run as the latest one refuse the landing.
+// replaces. Reading the older one as the latest would refuse the landing.
 test('reads the newest check-run as the verdict, even while it is queued', { skip }, () => {
   const { dir } = makeRepoWithOrigin();
   const r = land(dir, [], {
     check: 'failure 99,pending 100|failure 99,success 100',
-    jobs: [job(99, 'failure', 'g'), job(3, 'failure', 'GitHub Actions 3')],
     checkDeadline: '10',
   });
   assert.strictEqual(r.code, 0, r.stderr);
-  assert.deepStrictEqual(reruns(r.calls), []);
-});
-
-test('re-runs once, and refuses when the re-run is abandoned too', { skip }, () => {
-  const { dir, origin } = makeRepoWithOrigin();
-  const before = mainOf(origin);
-  const r = land(dir, [], { check: 'failure 99|failure 100', jobs: [job(2, 'cancelled', '')] });
-  assert.strictEqual(r.code, 1, r.stdout);
-  assert.match(r.stderr, /CI check gate is failure /);
-  assert.strictEqual(reruns(r.calls).length, 1);
-  assert.strictEqual(mainOf(origin), before, 'main moved');
 });
 
 test('a successful land moves the primary checkout\'s main onto the landed tip', { skip }, () => {

@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+'use strict';
+// ci-gate — the verdict of ci.yml's required `gate` job.
+//
+// Usage: ci-gate      (in the `gate` job, on a checkout that holds the change's base commit)
+//
+// Every job in `needs:` has to end `success`, with one exception. When GitHub found no Mac for
+// `bootstrap-macos`, the gate passes with a warning, unless the change touches something only
+// that job exercises (bin/lib/mac-only.js). bin/ci-mac-retry then runs the job on main.
+//
+// "Found no Mac" takes two signs, and an unreadable one blocks. `needs` has to call the job
+// `abandoned`: it says `cancelled` when a newer push or a person cancelled it. And the job's own
+// record has to show no runner and no steps.
+//
+// Environment: NEEDS is `toJSON(needs)`; GH_TOKEN needs `actions: read`; the rest is GitHub's.
+const { appendFileSync } = require('node:fs');
+const { macJob, neverRan } = require('./lib/mac-job');
+const { macOnly } = require('./lib/mac-only');
+
+const MAC = 'bootstrap-macos';
+const env = process.env;
+
+function block(message) {
+  console.log(`::error::${message}`);
+  process.exit(1);
+}
+
+const results = Object.entries(JSON.parse(env.NEEDS)).map(([name, { result }]) => [name, result]);
+console.log(results.map(([name, result]) => `${name}: ${result}`).join('\n'));
+if (!results.some(([name]) => name === MAC)) block(`the gate does not wait on ${MAC}`);
+
+const failed = results.filter(([, result]) => result !== 'success');
+const others = failed.filter(([name, result]) => name !== MAC || result !== 'abandoned');
+if (others.length) block(`the gate requires every job to pass: ${others.map(([name, result]) => `${name} ended ${result}`).join(', ')}`);
+if (!failed.length) process.exit(0);
+
+let job;
+try {
+  job = macJob(env.GITHUB_RUN_ID, env.GITHUB_RUN_ATTEMPT);
+} catch (error) {
+  block(`cannot read how ${MAC} ended, so it counts as failed: ${error.message.split('\n')[0]}`);
+}
+if (!neverRan(job)) block(`${MAC} ended ${job.conclusion} on runner ${job.runner_id} after ${job.steps.length} steps`);
+
+// On a push the commit is already on main, so there is nothing left to hold back.
+if (env.GITHUB_EVENT_NAME === 'pull_request') {
+  const reasons = macOnly({ base: 'HEAD^1', head: 'HEAD', cwd: process.cwd() });
+  if (reasons.length) {
+    console.log(reasons.join('\n'));
+    block(`GitHub had no Mac, and only the Mac test exercises ${reasons.length} of the changed files. `
+      + `Ask again with: gh run rerun ${env.GITHUB_RUN_ID} --failed`);
+  }
+}
+
+const warning = 'The Mac test did not run: GitHub had no Mac for it. It runs on main once one is free.';
+console.log(`::warning title=Mac test did not run::${warning}`);
+if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `**${warning}**\n`);

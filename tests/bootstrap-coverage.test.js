@@ -41,8 +41,8 @@ test('CI renders every template on macOS and on Windows, under both work answers
   assert.match(renderScript, /apply --dry-run/);
 });
 
-// GitHub's arm64 macOS pool runs short, and GitHub cancels a job it cannot place, which fails
-// `gate`. Each macOS job a run queues is one more chance of that.
+// GitHub's arm64 macOS pool runs short, and GitHub cancels a job it cannot place. Each macOS job
+// a run queues is one more chance of that, and bin/ci-gate judges exactly one.
 test('a CI run queues one macOS job', () => {
   const jobs = ci.split(/^(?=  [a-z][\w-]*:\n)/m).slice(1);
   const macos = jobs.filter((body) => /^\s+(runs-on|os):.*macos-/m.test(body))
@@ -98,5 +98,5 @@ test('the required gate check waits on render and every bootstrap job', () => {
     assert.ok(needs[1].split(/,\s*/).includes(name), `gate does not wait on ${name}`);
   }
   assert.match(body, /^    if: always\(\)$/m, 'a skipped gate reads as passing to the ruleset');
-  assert.match(body, /needs\.\*\.result/);
+  assert.match(body, /NEEDS: \$\{\{ toJSON\(needs\) \}\}\n[\s\S]*run: bin\/ci-gate$/m);
 });

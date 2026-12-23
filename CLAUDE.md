@@ -83,6 +83,9 @@ Stop and report instead, naming which of these applies:
 - The brief says not to merge or not to apply. The brief wins over this default.
 - `bin/gate` fails, or `land` refuses. Fix the cause or report it; never bypass the gate.
 - `land` exits 3. The branch has landed, so re-run `bin/land-sync`, never `land`.
+- `gate` failed because GitHub had no Mac. Most changes land without the Mac test, with a
+  warning, and `mac-retry.yml` runs it on main later. A change only that test exercises
+  (`bin/lib/mac-only.js`) waits: run the `gh run rerun` command its error prints, then `land`.
 - `chezmoi diff` removes content the source never had. Another job owns that file (see above).
 - The primary checkout is parked on a bench branch, so an apply would deploy the bench.
   `bin/try --back` is the operator's to run.

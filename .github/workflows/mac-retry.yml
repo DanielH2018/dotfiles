@@ -1,0 +1,33 @@
+# mac-retry.yml: ask again for the Mac test on main when GitHub had no Mac for it.
+#
+# ci.yml's `gate` passes without that test when GitHub finds no Mac, so main can hold a commit
+# no Mac has tested. Nothing in ci.yml asks again. This re-runs the job in main's newest CI run,
+# so its steps stay in ci.yml alone. Hourly, because GitHub gives up on a queued job after about
+# 15 minutes and allows 50 re-runs of one run.
+name: Mac test retry
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  retry:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Re-run the Mac test on main if it never ran
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bin/ci-mac-retry
