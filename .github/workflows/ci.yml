@@ -144,6 +144,11 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           shellcheck --version | head -2
 
+      # Before the profile is pinned below, because property-sweep.yml runs this script on a
+      # runner that has no chezmoi config.
+      - name: Fetch the pinned shfmt
+        run: bin/ci-fetch-shfmt
+
       # Pin the machine profile, or the suite renders for a machine nobody has.
       #
       # Found by this workflow's first run: 111 tests failed on the runner against a tree
@@ -174,13 +179,6 @@ jobs:
           TOML
           chezmoi execute-template --source home '{{ .profile }} {{ .chezmoi.os }}'
           echo
-
-      # claude-guard's tests read shell through the pinned shfmt. chezmoi fetches it and checks
-      # its digest, the same way a machine gets it.
-      - name: Fetch the pinned shfmt
-        run: |
-          chezmoi --source "$PWD" apply --parent-dirs --exclude scripts \
-            "$HOME/.local/share/claude-guard/claude_guard/core/shfmt"
 
       - name: Run the gate
         run: |

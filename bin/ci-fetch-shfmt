@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#
+# ci-fetch-shfmt — fetch the shfmt that claude-guard's core tests need, on a CI runner.
+#
+# Usage: ci-fetch-shfmt      (after ci-install-chezmoi)
+#
+# chezmoi fetches it and checks its digest, the same way a machine gets it. chezmoi reads
+# .chezmoiignore for any apply, and that needs an answer to each of chezmoi init's questions.
+# A runner has no chezmoi config, so the answers are given here.
+
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+PATH="$HOME/.local/bin:$PATH"
+chezmoi --source "$repo" --override-data '{"work": false, "profile": "workstation"}' \
+  apply --parent-dirs --exclude scripts \
+  "$HOME/.local/share/claude-guard/claude_guard/core/shfmt"

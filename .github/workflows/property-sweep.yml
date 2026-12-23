@@ -25,8 +25,7 @@ jobs:
       - name: Fetch the pinned shfmt
         run: |
           bin/ci-install-chezmoi
-          "$HOME/.local/bin/chezmoi" --source "$PWD" apply --parent-dirs --exclude scripts \
-            "$HOME/.local/share/claude-guard/claude_guard/core/shfmt"
+          bin/ci-fetch-shfmt
 
       - name: Run the properties
         working-directory: home/dot_local/share/claude-guard
