@@ -139,6 +139,29 @@ test('encrypted names the plaintext keys and exits 1, or exits 0', { skip }, () 
   assert.deepStrictEqual([plain.code, plain.stdout], [1, 'plain.env: no SOPS metadata\n']);
 });
 
+test('encrypted judges every line at column 0', { skip }, () => {
+  const sops = ['sops:', `    mac: ${ENC}`, '    version: 3.9.0'];
+  const shapes = {
+    'a list item': [(v) => [`good: ${ENC}`, 'hosts:', `- ${v}`, ...sops], 'hosts'],
+    'a quoted key': [(v) => [`good: ${ENC}`, `"quoted": ${v}`, ...sops], '<unnamed>'],
+    'a key with a slash': [(v) => [`a/b: ${v}`, ...sops], '<unnamed>'],
+    'a key after the metadata': [(v) => [`good: ${ENC}`, ...sops, `'late': ${v}`], '<unnamed>'],
+    'a nested value under a quoted key': [(v) => ['"q":', `    inner: ${v}`, ...sops], '<unnamed>'],
+  };
+  const file = path.join(DIR, 'shape.sops.yaml');
+  for (const [name, [lines, reported]] of Object.entries(shapes)) {
+    fs.writeFileSync(file, `---\n${lines(CANARY).join('\n')}\n`);
+    const plain = secretq(['encrypted', 'shape.sops.yaml']);
+    assert.deepStrictEqual([plain.code, plain.stdout], [1, `plaintext: ${reported}\n`], name);
+    fs.writeFileSync(file, `---\n${lines(ENC).join('\n')}\n`);
+    assert.strictEqual(secretq(['encrypted', 'shape.sops.yaml']).code, 0, `${name}, encrypted`);
+  }
+  for (const line of [`{a: ${ENC}, b: ${CANARY}}`, CANARY]) {
+    fs.writeFileSync(file, `${[`good: ${ENC}`, ...sops, line].join('\n')}\n`);
+    assert.strictEqual(secretq(['encrypted', 'shape.sops.yaml']).code, 1, line.slice(0, 4));
+  }
+});
+
 test('sha256 hashes a SOPS file and refuses a plain one', { skip }, () => {
   const digest = crypto.createHash('sha256').update(FIXTURES['app.sops.env']).digest('hex');
   assert.strictEqual(secretq(['sha256', 'app.sops.env']).stdout, `${digest}  app.sops.env\n`);

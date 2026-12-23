@@ -29,6 +29,11 @@ const ENV = {
   DATABASE_URL: `postgres://u:${CANARY}@db/x`,
   INNOCENT_NAME: `${CANARY}${CANARY}`,
   DB_PASSWORDS: 'abc',
+  PGPASSWORD: CANARY.toLowerCase(),
+  SMTP_PASS: CANARY.toLowerCase(),
+  SSHPASS: CANARY.toLowerCase(),
+  MYSQL_PWD: CANARY.toLowerCase(),
+  OLDPWD: '/srv/x',
   PYTEST_XDIST_AUTO_NUM_WORKERS: '4',
   CLAUDE_CODE_EFFORT_LEVEL: 'high',
   LAND_DEADLINE: '28800s',
@@ -53,7 +58,8 @@ test('prints plain values under plain names, and `set` for the rest', { skip }, 
   assert.strictEqual(r.code, 0);
   assert.deepStrictEqual(r.stdout.split('\n'), [
     'GITHUB_TOKEN set', 'apiKey set', 'SERVICE_PAT set', 'CLAUDE_CODE_BRIDGE_SESSION_ID set', 'DATABASE_URL set',
-    'INNOCENT_NAME set', 'DB_PASSWORDS set', 'PYTEST_XDIST_AUTO_NUM_WORKERS=4',
+    'INNOCENT_NAME set', 'DB_PASSWORDS set', 'PGPASSWORD set', 'SMTP_PASS set',
+    'SSHPASS set', 'MYSQL_PWD set', 'OLDPWD=/srv/x', 'PYTEST_XDIST_AUTO_NUM_WORKERS=4',
     'CLAUDE_CODE_EFFORT_LEVEL=high', 'LAND_DEADLINE=28800s', 'CACHE_DIR=/var/cache/x',
     'TOKENIZERS_PARALLELISM=false', '',
   ]);

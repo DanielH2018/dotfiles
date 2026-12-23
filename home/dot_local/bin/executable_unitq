@@ -20,6 +20,7 @@ What survives, by structure rather than by guessing what looks like a secret:
     `show` gives an Exec property as its `path=` only.
   - SetCredential= and SetCredentialEncrypted= keep the credential name only.
   - EnvironmentFile= keeps the path; the file is never read.
+  - A line that continues the one above it, behind a trailing backslash, is `<line>`.
   - Comments are dropped, except the `# /path/to/unit` header systemctl
     prints above each file.
   - Every other directive passes as written: none of systemd's other
@@ -120,21 +121,23 @@ def directive(key: str, value: str) -> str:
 
 def redact_cat(text: str) -> str:
     out = []
+    continued = False
     for line in text.splitlines():
         stripped = line.strip()
+        # systemd skips a comment inside a continuation, so it leaves `continued` as it is.
         if stripped.startswith(("#", ";")):
             if re.fullmatch(r"# /[A-Za-z0-9_./@:+-]+", stripped):
                 out.append(stripped)
             continue
-        if not stripped or re.fullmatch(r"\[[A-Za-z]+\]", stripped):
+        if continued:
+            out.append("<line>")
+        elif not stripped or re.fullmatch(r"\[[A-Za-z]+\]", stripped):
             out.append(stripped)
-            continue
-        m = _DIRECTIVE.fullmatch(stripped)
-        # A continuation line, or anything that is not KEY=VALUE, cannot be read safely.
-        if m:
+        elif m := _DIRECTIVE.fullmatch(stripped):
             out.append(f"{m.group(1)}={directive(m.group(1), m.group(2))}")
         else:
             out.append("<line>")
+        continued = stripped.endswith("\\")
     return "\n".join(out)
 
 

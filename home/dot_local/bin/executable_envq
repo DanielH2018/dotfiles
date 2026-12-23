@@ -11,10 +11,12 @@ two questions a session asks of its environment:
 
 A value is printed only when both hold:
 
-  - the name has no credential word. A name is split on `_` and on camelCase,
-    and TOKEN, SECRET, PASSWORD, PASSWD, PASSPHRASE, CREDENTIAL, APIKEY, KEY,
-    PAT, AUTH, COOKIE, SESSION, PRIVATE, SALT, DSN and CERT (and their
-    plurals) are credential words, so `GITHUB_TOKEN` and `apiKey` print `set`.
+  - no word of the name ends in a credential word. A name is split on `_` and
+    on camelCase, and TOKEN, SECRET, PASSWORD, PASSWD, PASSPHRASE, CREDENTIAL,
+    APIKEY, KEY, PAT, AUTH, COOKIE, SESSION, PRIVATE, SALT, DSN, CERT, PASS and
+    PWD (and their plurals) are credential words, so `GITHUB_TOKEN`, `apiKey`
+    and `PGPASSWORD` print `set`. PWD and OLDPWD themselves are paths. The rule
+    also hides a harmless name such as `COMPAT`.
   - the value has a plain shape: a number, a duration, a boolean, an
     absolute path, or a lowercase word of at most 16 characters such as
     `high` or `auto`. A URL, which can carry a password, prints `set`.
@@ -30,11 +32,10 @@ import re
 import sys
 
 PROG = "envq"
-_WORDS = frozenset(
-    {
-        "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL", "APIKEY",
-        "KEY", "PAT", "AUTH", "COOKIE", "SESSION", "PRIVATE", "SALT", "DSN", "CERT",
-    }
+_WORDS = (
+    "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL", "APIKEY",
+    "KEY", "PAT", "AUTH", "COOKIE", "SESSION", "PRIVATE", "SALT", "DSN", "CERT",
+    "PASS", "PWD",
 )  # fmt: skip
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _PLAIN = re.compile(
@@ -47,9 +48,13 @@ _PLAIN = re.compile(
 
 
 def credential_name(name: str) -> bool:
+    if name in ("PWD", "OLDPWD"):
+        return False
     words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+", name)
     upper = [w.upper() for w in words]
-    return any(w in _WORDS or w.removesuffix("S") in _WORDS for w in upper)
+    return any(
+        w.endswith(_WORDS) or w.removesuffix("S").endswith(_WORDS) for w in upper
+    )
 
 
 def shown(name: str, value: str) -> str:
