@@ -1232,5 +1232,182 @@
     ]
    }
   ]
+ },
+ "cancelled by a person while queued": {
+  "run": 51394889822,
+  "attempt": 1,
+  "result": "cancelled",
+  "jobs": [
+   {
+    "id": 158798822973,
+    "name": "bootstrap (macos-26, profile=server)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "labels": [
+     "macos-26"
+    ],
+    "runner_id": 0,
+    "steps": []
+   },
+   {
+    "id": 158798823504,
+    "name": "bootstrap (windows-2025, profile=server)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "labels": [
+     "windows-2025"
+    ],
+    "runner_id": 1000298666,
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "status": "completed",
+      "conclusion": "cancelled"
+     },
+     {
+      "name": "Require winget",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Install chezmoi",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "chezmoi init --apply",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "chezmoi apply from pwsh",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Check what the run_ scripts installed",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success"
+     }
+    ]
+   },
+   {
+    "id": 158798823564,
+    "name": "suite",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "labels": [
+     "ubuntu-26.04"
+    ],
+    "runner_id": 1000298669,
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "cancelled"
+     }
+    ]
+   },
+   {
+    "id": 158798823655,
+    "name": "bootstrap (ubuntu:24.04, profile=server)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "labels": [
+     "ubuntu-26.04"
+    ],
+    "runner_id": 0,
+    "steps": []
+   },
+   {
+    "id": 158798823758,
+    "name": "render (windows-2025)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "labels": [
+     "windows-2025"
+    ],
+    "runner_id": 1000298667,
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Install chezmoi",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Render every template",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success"
+     }
+    ]
+   },
+   {
+    "id": 158799051150,
+    "name": "gate",
+    "status": "completed",
+    "conclusion": "failure",
+    "labels": [
+     "ubuntu-26.04"
+    ],
+    "runner_id": 1000298670,
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Require every job to have passed",
+      "status": "completed",
+      "conclusion": "failure"
+     },
+     {
+      "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success"
+     }
+    ]
+   }
+  ]
  }
 }
