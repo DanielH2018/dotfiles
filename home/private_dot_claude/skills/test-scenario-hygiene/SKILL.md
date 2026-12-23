@@ -62,7 +62,7 @@ list is a valid result.
 
 Ask it to return one line per test: `path::test_name — keep|discard — reason`.
 
-## Step 3 — Apply the two carve-outs before presenting
+## Step 3 — Apply the two carve-outs before removing anything
 
 The rubric is generic and this repo's testing doctrine overrides it in two places. Move any
 test the subagent marked `discard` back to `keep` when either applies, and say you did:
@@ -79,20 +79,26 @@ its wording. The server repo states both in `.claude/rules/python-layout.md`, un
 check ships with a proof it can go red* and *A check that finds its subject by pattern names a
 member it must find*.
 
-## Step 4 — Present and ask
+## Step 4 — Apply and report
 
-Show the keep and discard lists with paths, test names and reasons, plus anything Step 3 pulled
-back. Ask which to remove: all recommended, review one at a time, or none. Removing a test is
-the user's call — never delete on your own judgment.
+What happens to a test on the discard list depends on who wrote it and how sure you are:
 
-## Step 5 — Remove, then verify
+- **Added in this session, and neither the subagent nor you doubt the discard:** remove it
+  without asking. Remove any fixture or helper that nothing else uses afterwards.
+- **Added in this session, but the subagent or you are unsure:** ask before removing it.
+- **In the repo before this session:** always ask before removing it, even when this session
+  changed it. That includes every check from *Retire the checks this change obsoleted* below.
 
-Delete the agreed tests, and any fixture or helper that nothing else uses afterwards. Then run
-the suite covering what you touched, and the repo's linter. A hygiene pass that leaves a red
+When you ask, give the path, the test name and the reason, and remove only what the user agrees
+to.
+
+## Step 5 — Verify, then list the removals
+
+Run the suite covering what you touched, and the repo's linter. A hygiene pass that leaves a red
 suite or an unused import has cost more than it saved.
 
-Report what was removed, what was kept against the subagent's recommendation and why, and the
-suite result.
+Report each removed test with its reason, what was kept against the subagent's recommendation
+and why, and the suite result. List each removed test in the pull request.
 
 ## Retire the checks this change obsoleted
 
@@ -114,8 +120,8 @@ PR. A citation left behind points at a test that no longer exists, so the retire
 later as a docs failure instead of as the deliberate deletion it was. State in the PR body which
 of the two conditions applied.
 
-Present these candidates alongside the discard list in Step 4. Retiring a check is the user's
-call, the same as removing a new test.
+These checks existed before the session, so Step 4 asks before removing one. Retiring a check is
+always the user's call.
 
 ## Anti-patterns
 
