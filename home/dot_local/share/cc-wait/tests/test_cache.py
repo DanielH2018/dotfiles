@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from cc_wait.cache import cached_read
@@ -58,3 +60,21 @@ def test_a_cached_result_the_caller_refuses_is_read_again(tmp_path):
 def test_two_keys_do_not_share_a_result(tmp_path):
     cached_read("pr 1", 27, Counter(Reading("open")), tmp_path)
     assert cached_read("pr 2", 27, Counter(Reading("merged")), tmp_path).state == "merged"
+
+
+@pytest.mark.parametrize("blocked", ["directory", "lock", "result"])
+def test_a_cache_it_cannot_write_costs_one_read_not_the_wait(tmp_path, blocked):
+    directory = tmp_path / "cc-wait"
+    if blocked == "directory":
+        directory.write_text("a file where the cache directory goes")
+    else:
+        cached_read("k", 27, Counter(Reading("open")), directory)
+        (result,) = directory.glob("*.json")
+        if blocked == "lock":
+            result.with_suffix(".lock").unlink()
+            result.with_suffix(".lock").mkdir()
+        else:
+            result.with_suffix(f".{os.getpid()}.tmp").mkdir()
+    read = Counter(Reading("merged"))
+    assert cached_read("k", 0, read, directory) == Reading("merged")
+    assert read.calls == 1

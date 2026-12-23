@@ -60,7 +60,8 @@ budget runs out.
   budget shorter than the deadline therefore ends in exit 75 like any other wait. It is not
   an error, because `claude-guard` appends `--budget 1740` to every backgrounded wait, and an
   error would make any clock wait past 29 minutes impossible. `--at` refuses a time with no
-  zone and a time that has passed; it never rolls a passed time to tomorrow.
+  zone. It also refuses a bare clock time that has passed, and never rolls it to tomorrow. A
+  dated time that has passed is `reached`, so a resume command run late ends the wait.
 - **A background command is its own source.** `cc-wait task <output file>` reads the end of
   the file, where Claude Code writes `[exited with code N]` or `[killed]`. Code 0 succeeds.
   Any other code, and `[killed]`, ends the wait with exit 1, so a command that exits 2 or 75

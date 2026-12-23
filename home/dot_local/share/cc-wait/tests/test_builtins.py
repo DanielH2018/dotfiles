@@ -123,3 +123,10 @@ def test_exit_a_dead_process_with_no_code_died(tmp_path, dead_pid):
 
 def test_exit_no_code_yet_is_running(tmp_path):
     assert exit_wait(tmp_path / "rc").read().state == "running"
+
+
+def test_exit_an_empty_file_is_no_code_yet(tmp_path, dead_pid):
+    """A shell's `> rc` creates the file before it writes the code."""
+    (tmp_path / "rc").write_text("")
+    assert exit_wait(tmp_path / "rc", os.getpid()).read().state == "running"
+    assert exit_wait(tmp_path / "rc", dead_pid).read().state == "died"

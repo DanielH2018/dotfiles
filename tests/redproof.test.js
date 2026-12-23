@@ -161,3 +161,12 @@ test('a usage error or a ref that is no commit runs nothing', { skip }, (t) => {
   assert.strictEqual(run(dir, ['no-such-ref', 'mod.py', '--', 'true']).status, 3);
   assert.strictEqual(git(dir, 'worktree', 'list').trim().split('\n').length, 1);
 });
+
+test('the repository root as a PATH is refused by name, from the root or a subdirectory', { skip }, (t) => {
+  const { dir, base } = repo(t);
+  for (const [cwd, root] of [[dir, '.'], [path.join(dir, 'sub'), '..'], [dir, dir]]) {
+    const r = run(cwd, [base, root, '--', 'true']);
+    assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /repository root/);
+  }
+});

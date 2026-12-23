@@ -12,8 +12,12 @@ A caller can refuse a cached result with `accept`, and then reads for itself. Th
 a cached terminal state, because the waiter's own action since that read may have undone it:
 a `room` reading written just before the caller filled the slot ended its next wait at once
 (DanielH2018/dotfiles#1105).
+
+The cache only saves calls. A directory, lock or result this process cannot write costs the
+caller its own read, never the wait.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -69,7 +73,6 @@ def cached_read(
 
     A cached result `accept` refuses is read again, and the fresh result replaces it.
     """
-    directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{hashlib.sha256(key.encode()).hexdigest()[:32]}.json"
 
     def fresh() -> Reading | None:
@@ -83,13 +86,18 @@ def cached_read(
     hit = fresh()
     if hit:
         return hit
-    with open(path.with_suffix(".lock"), "w") as lock:
-        _lock_exclusive(lock)
+    with contextlib.ExitStack() as stack:
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            _lock_exclusive(stack.enter_context(open(path.with_suffix(".lock"), "w")))
+        except OSError:
+            return read()
         hit = fresh()
         if hit:
             return hit
         reading = read()
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"state": reading.state, "detail": reading.detail}))
-        tmp.replace(path)
+        with contextlib.suppress(OSError):
+            tmp.write_text(json.dumps({"state": reading.state, "detail": reading.detail}))
+            tmp.replace(path)
         return reading

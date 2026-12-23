@@ -6,7 +6,8 @@ failure-state rule; a repo probe's `--describe` cannot set that field.
 
 `--after` resolves to an absolute deadline when the source binds, and `resume_args()` names
 that deadline as `--at`. Re-running the printed resume command after a budget elapses then
-waits for the same moment, rather than restarting the duration.
+waits for the same moment, rather than restarting the duration. A resume command run after that
+moment reports it as reached, because `--at` with a date names one moment whenever it is read.
 """
 
 import re
@@ -71,12 +72,7 @@ class TimeSource(ParsedSource):
             if not match:
                 parser.error(f"--after needs a duration such as 900, 15m or 2h, not {ns.after!r}")
             return TimeWait(now + float(match.group(1)) * _UNIT_S[match.group(2)], self.now)
-        deadline = self._parse_at(parser, ns.at, now)
-        if deadline <= now:
-            # A passed time is refused, never rolled to tomorrow: the caller meant a moment
-            # that has gone, and a wait that ends a day late reads as one that worked.
-            parser.error(f"--at {ns.at} has already passed ({_iso(now)} now)")
-        return TimeWait(deadline, self.now)
+        return TimeWait(self._parse_at(parser, ns.at, now), self.now)
 
     @staticmethod
     def _parse_at(parser: ArgParser, raw: str, now: float) -> float:
@@ -92,4 +88,8 @@ class TimeSource(ParsedSource):
         if isinstance(moment, clock_time):
             today = datetime.fromtimestamp(now, moment.tzinfo).date()
             moment = datetime.combine(today, moment)
+            if moment.timestamp() <= now:
+                # A passed clock time is refused, never rolled to tomorrow: the caller meant a
+                # moment that has gone, and a wait that ends a day late reads as one that worked.
+                parser.error(f"--at {raw} has already passed ({_iso(now)} now)")
         return moment.timestamp()

@@ -39,8 +39,13 @@ removes anything.
 which git ignores. `claude_worktree.remove` copies each file the host's store,
 `~/.local/state/code-review-eval/results/`, lacks or holds an older copy of. A copy that
 fails keeps the worktree, and `--prune` exits 1. Archiving a session in the desktop app
-removes its worktree without running this code, so run the server repo's
-`scripts/dev/review_eval_results.py save` before archiving.
+removes its worktree without running this code. Before archiving, copy the runs from the
+worktree that ran the eval, as the server repo's
+[Keeping run results](https://github.com/DanielH2018/server/blob/master/docs/claude/review/reviewer-eval.md#keeping-run-results)
+describes:
+
+    mkdir -p ~/.local/state/code-review-eval/results
+    cp -ru .claude/code-review/eval/results/. ~/.local/state/code-review-eval/results/
 
 ## Calling it from outside this repo
 

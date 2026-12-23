@@ -1432,16 +1432,16 @@ def classify(
 # Where `claude code-review eval` writes its runs, relative to a checkout. git ignores
 # the folder, so neither `is_dirty` nor `git worktree remove` protects it.
 EVAL_RESULTS = Path(".claude") / "code-review" / "eval" / "results"
-# The host's copy, which the server repo's `scripts/dev/review_eval_results.py` also
-# saves to and restores from.
+# The host's copy. The server repo's docs/claude/review/reviewer-eval.md gives the commands
+# that save to it and restore from it by hand.
 EVAL_STORE = Path.home() / ".local" / "state" / "code-review-eval" / "results"
 
 
 def save_eval_results(tree_path: str) -> str | None:
     """Copy the tree's eval results to EVAL_STORE; return why that failed, or None.
 
-    A file is copied when the store lacks it or holds an older copy, the rule
-    `review_eval_results.py save` follows. Each copy is renamed into place, because a
+    A file is copied when the store lacks it or holds an older copy, as
+    `cp -u` does. Each copy is renamed into place, because a
     partial file under the final name would read as saved to the next sweep.
     """
     results = Path(tree_path) / EVAL_RESULTS

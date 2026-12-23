@@ -55,7 +55,7 @@ def split_budget(argv: list[str]) -> tuple[float | None, list[str]]:
                 budget = float(raw)
             except ValueError:
                 raise SourceError(f"--budget needs a number of seconds, not {raw!r}") from None
-            if budget <= 0:
+            if not budget > 0:  # NaN compares false with everything.
                 raise SourceError("--budget must be positive")
         else:
             rest.append(arg)
@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None, out=None, cwd: Path | None = None, env=N
         # making it a synonym, or its own code, splitting "the bound elapsed" in two. So a
         # `--timeout` the source refused gets pointed at `--budget` instead. A probe that takes
         # its own `--timeout` never raises here, so it never sees the hint.
-        if any(arg.partition("=")[0] in TIMEOUT_FLAGS for arg in rest[1:]):
+        if any(arg.partition("=")[0] in TIMEOUT_FLAGS for arg in argv):
             exc = SourceError(f"{exc}\ncc-wait bounds every wait with --budget S, which exits 75")
         print(f"WAIT: error {exc}", file=out, flush=True)
         return COULD_NOT_WAIT

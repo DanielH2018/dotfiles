@@ -79,3 +79,13 @@ def test_a_file_wait_ends_when_the_line_is_written(tmp_path):
     timer.join()
     assert code == 0
     assert out.getvalue().splitlines()[-1] == "WAIT: matched VERDICT: settled"
+
+
+@pytest.mark.parametrize("raw", ["abc", "", "1s", "0", "-5", "nan"])
+def test_a_bad_budget_prints_one_error_line_and_exits_2(tmp_path, raw):
+    wait = ["time", "--after", "1s"]
+    for argv in (["--budget", raw, *wait], [f"--budget={raw}", *wait], [*wait, "--budget", raw]):
+        out = io.StringIO()
+        assert cli.main(argv, out=out, cwd=tmp_path, env={}) == 2
+        (line,) = out.getvalue().splitlines()
+        assert line.startswith("WAIT: error --budget ")

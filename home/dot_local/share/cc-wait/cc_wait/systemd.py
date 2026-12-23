@@ -22,6 +22,12 @@ missing unit reads `inactive` with `Result=success`, which would otherwise pass 
 So does a oneshot that is loaded but has never run, such as a timer's unit before the timer
 first fires. Only its empty `ExecMainStartTimestamp` tells it apart, so the source reads that
 before it reports `succeeded`.
+
+systemd can unload a oneshot as soon as its run ends, and the unit then reads as never run. So
+a wait remembers that it read the unit mid-run. By default systemd keeps a failed unit loaded,
+and the unload itself then shows that the run was clean. Under `CollectMode=inactive-or-failed`
+it unloads a failed unit too, so the result is lost and the state stays `stopped`. The memory
+lasts one cc-wait process: a wait re-run after exit 75 starts without it.
 """
 
 import os
@@ -40,6 +46,7 @@ PROPERTIES = (
     "Result",
     "Type",
     "RemainAfterExit",
+    "CollectMode",
     "Job",
     "StateChangeTimestamp",
     "ExecMainStartTimestamp",
@@ -65,11 +72,12 @@ def user_env(environ: Mapping[str, str]) -> dict[str, str] | None:
     return {**environ, "XDG_RUNTIME_DIR": runtime} if os.path.isdir(runtime) else None
 
 
-@dataclass(frozen=True)
+@dataclass
 class UnitWait:
     unit: str
     user: bool
     run: Runner = field(default=subprocess.run, compare=False, repr=False)
+    seen_mid_run: bool = field(default=False, init=False, compare=False, repr=False)
 
     def describe(self) -> Description:
         return Description(terminal={"active": 0, "succeeded": 0, "failed": 1, "stopped": 1})
@@ -105,6 +113,7 @@ class UnitWait:
         # A oneshot's start job lasts its whole run, so the state names an activating unit
         # better than its job does; the job matters only on a unit that has not started.
         if active in TRANSITIONAL:
+            self.seen_mid_run = True
             return Reading("running", f"{state} since {since}")
         if props.get("Job"):
             return Reading("running", f"{state}, job {props['Job']} queued")
@@ -117,6 +126,12 @@ class UnitWait:
             # Measured: apt-daily-upgrade.service, loaded and never run, read inactive with
             # Result=success and a StateChangeTimestamp from when it was loaded.
             if not props.get("ExecMainStartTimestamp"):
+                if self.seen_mid_run and props.get("CollectMode") == "inactive":
+                    return Reading("succeeded", "ran during this wait, then systemd unloaded it")
+                if self.seen_mid_run:
+                    return Reading(
+                        "stopped", f"{state}: ran, then systemd unloaded it and lost its result"
+                    )
                 return Reading(
                     "stopped", f"{state}: has not run since it was loaded, nothing queued"
                 )

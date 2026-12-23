@@ -212,19 +212,22 @@ class ExitWait:
 
     def read(self) -> Reading:
         # Liveness first, then the file, for the same reason as FileWait.read: a process
-        # writes its code and then exits, so a dead pid with no file means it was killed.
+        # writes its code and then exits, so a dead pid with no code means it was killed.
         alive = self.pid is None or pid_alive(self.pid)
         try:
             raw = self.rc_file.read_text().strip()
         except FileNotFoundError:
+            raw = ""
+        except OSError as exc:
+            raise ReadError(f"cannot read {self.rc_file}: {exc}") from exc
+        # A shell's `> rc` creates the file before the code is written, so empty is no code yet.
+        if not raw:
             if not alive:
                 return Reading("died", f"pid {self.pid} exited without writing {self.rc_file}")
             return Reading("running", str(self.rc_file))
-        except OSError as exc:
-            raise ReadError(f"cannot read {self.rc_file}: {exc}") from exc
         if raw == "0":
             return Reading("succeeded", "exit code 0")
-        return Reading("failed", f"exit code {raw or '(empty)'}")
+        return Reading("failed", f"exit code {raw}")
 
 
 class ExitSource(ParsedSource):

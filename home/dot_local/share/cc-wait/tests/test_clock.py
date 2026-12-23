@@ -36,6 +36,15 @@ def test_resuming_after_waits_for_the_same_moment_not_a_fresh_duration():
     assert bound.resume_args() == ["--at", "2026-10-29T12:37:00Z"]
 
 
+def test_a_resume_command_run_at_any_later_time_reads_the_same_deadline():
+    for duration in (1, 900, 7200, 86400):
+        first, _ = bind("--after", str(duration))
+        for late in (-1, 0, 1, 3600, 86400, 40 * 86400):
+            resumed, _ = bind(*first.resume_args(), now=first.deadline + late)
+            assert resumed.deadline == first.deadline
+            assert resumed.read().state == ("reached" if late >= 0 else "waiting")
+
+
 @pytest.mark.parametrize(
     ("args", "why"),
     [

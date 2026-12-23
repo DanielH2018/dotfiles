@@ -61,6 +61,34 @@ def test_a_oneshot_that_never_ran_is_not_a_clean_run():
     assert "has not run" in reading.detail
 
 
+@pytest.mark.parametrize(
+    ("before", "collect", "state", "detail"),
+    [
+        ({"ActiveState": "activating"}, "inactive", "succeeded", "unloaded it"),
+        # A failed run is unloaded too, and then reads Result=success.
+        ({"ActiveState": "activating"}, "inactive-or-failed", "stopped", "lost its result"),
+        # A queued job can be cancelled before the unit runs.
+        ({"ActiveState": "inactive", "Job": "7"}, "inactive", "stopped", "has not run"),
+    ],
+)
+def test_a_oneshot_unloaded_during_the_wait_is_judged_by_what_the_wait_saw(
+    before, collect, state, detail
+):
+    """Measured on a user oneshot: once unloaded, it reads as loaded and never run."""
+    unloaded = {
+        "ActiveState": "inactive",
+        "SubState": "dead",
+        "Result": "success",
+        "ExecMainStartTimestamp": "",
+    }
+    reads = [show({**ONESHOT, "CollectMode": collect, **props}) for props in (before, unloaded)]
+    wait = systemd.UnitWait("tick.service", False, lambda cmd, **kw: reads.pop(0)(cmd, **kw))
+    assert wait.read().state == "running"
+    reading = wait.read()
+    assert reading.state == state
+    assert detail in reading.detail
+
+
 def test_a_queued_start_job_keeps_an_inactive_unit_running():
     """Right after `systemctl start --no-block`, only Job= says a run is coming."""
     props = {

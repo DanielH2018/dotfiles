@@ -15,7 +15,8 @@ does not reinstall the project's editable package from the copy into the caller'
 `.venv`.
 
 A new test must sit outside every PATH. A directory PATH keeps only the files it held at
-REF, so a new test inside one is removed and never runs.
+REF, so a new test inside one is removed and never runs. The repository root is refused as
+a PATH for that reason: it would remove every new test.
 
 Exit codes: 0 when COMMAND failed, which is the red proof; 1 when COMMAND passed, so the
 named paths at REF do not make it fail; 2 on a usage error; 3 when the copy could not be
@@ -135,6 +136,13 @@ def main() -> int:
             f"redproof: {ref} is not a commit in a git repository here", file=sys.stderr
         )
         return 3
+    if any(os.path.realpath(here / p) == os.path.realpath(top) for p in paths):
+        print(
+            "redproof: a PATH is the repository root, which would remove every new test;"
+            " name the changed files instead",
+            file=sys.stderr,
+        )
+        return 2
     sub = Path(os.path.relpath(os.path.realpath(here), os.path.realpath(top)))
     copy = scratch_root() / "tree"
     try:
