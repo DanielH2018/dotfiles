@@ -27,7 +27,7 @@ def test_a_budget_that_is_not_a_positive_number_is_refused():
 def test_an_unknown_source_names_the_known_ones(tmp_path):
     out = io.StringIO()
     assert cli.main(["nope"], out=out, cwd=tmp_path, env={}) == 2
-    assert "known here: file, exit" in out.getvalue()
+    assert "known here: file, task, exit" in out.getvalue()
 
 
 def test_a_trailing_help_prints_the_built_in_s_option_help(tmp_path):

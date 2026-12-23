@@ -1,13 +1,17 @@
 """Repo probes, driven end to end through `cli.main` against a throwaway repository."""
 
 import io
+import os
 import sys
+import time
 
 import pytest
 from conftest import write_probe
 
 from cc_wait import cli
+from cc_wait import repo as repo_sources
 from cc_wait.builtins import BUILTINS
+from cc_wait.source import ReadError
 
 LANDED = """\
 if [ "$1" = --describe ]; then
@@ -100,3 +104,25 @@ def test_a_probe_whose_help_fails_is_refused_with_its_whole_stderr(repo):
     code, lines = run(repo, "land", "--help")
     assert code == 2
     assert "--help exited 2: usage: land pr" in lines[0]
+
+
+@posix_probes
+def test_a_timed_out_probe_also_kills_what_it_started(repo, tmp_path, monkeypatch):
+    pid_file = tmp_path / "child.pid"
+    write_probe(repo, "land", f"sleep 60 &\necho $! > {pid_file}\nwait\n")
+    monkeypatch.setattr(repo_sources, "READ_TIMEOUT_S", 1)
+    with pytest.raises(ReadError, match="timed out"):
+        repo_sources.find("land", repo).bind([]).read()
+    child = int(pid_file.read_text())
+    deadline = time.monotonic() + 5
+    while _alive(child) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _alive(child)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True

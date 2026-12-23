@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from cc_wait.builtins import ExitSource, FileSource
+from cc_wait.builtins import BUILTINS, ExitSource, FileSource
 from cc_wait.source import SourceError, validate
 
 
@@ -51,6 +51,54 @@ def test_file_a_missing_file_with_a_live_writer_is_still_waiting(tmp_path):
 def test_file_without_a_way_to_see_failure_is_refused(tmp_path):
     with pytest.raises(SourceError, match="--fail, --pid"):
         FileSource().bind([str(tmp_path / "log"), "--match", "^done"])
+
+
+@pytest.mark.parametrize(
+    "path, hinted",
+    [("tasks/bqh34hc0u.output", True), ("tasks/notes.log", False), ("bqh34hc0u.output", False)],
+)
+def test_file_refusing_a_command_output_names_the_task_wait(tmp_path, path, hinted):
+    with pytest.raises(SourceError) as refused:
+        FileSource().bind([str(tmp_path / path), "--match", "^done"])
+    assert (f"cc-wait task {tmp_path / path}" in str(refused.value)) is hinted
+
+
+def task_wait(tmp_path, text):
+    output = tmp_path / "bqh34hc0u.output"
+    output.write_text(text)
+    bound = BUILTINS["task"].bind([str(output)])
+    validate(bound.describe())
+    return bound
+
+
+@pytest.mark.parametrize(
+    "text, state, detail",
+    [
+        ("ok\n[exited with code 0]\n", "succeeded", "exit code 0"),
+        ("boom[exited with code 2]", "failed", "exit code 2"),
+        (
+            "waiting\n[exited with code 75]\n",
+            "failed",
+            "exit code 75: the command stopped with its own wait still open",
+        ),
+        ("half a line[killed]\n", "killed", "the harness stopped the command"),
+    ],
+)
+def test_task_the_end_marker_decides(tmp_path, text, state, detail):
+    bound = task_wait(tmp_path, "x" * 10_000 + text)
+    reading = bound.read()
+    assert (reading.state, reading.detail) == (state, detail)
+    assert bound.describe().terminal[state] == (0 if state == "succeeded" else 1)
+
+
+def test_task_a_marker_with_output_after_it_is_still_running(tmp_path):
+    assert task_wait(tmp_path, "[exited with code 0]\nmore\n").read().state == "running"
+
+
+@pytest.mark.parametrize("name", ["ac71d400e8b0be47d.output", "w72x7m7gd.output"])
+def test_task_refuses_agent_and_workflow_output(tmp_path, name):
+    with pytest.raises(SourceError, match="agent or a workflow"):
+        BUILTINS["task"].bind([str(tmp_path / name)])
 
 
 def exit_wait(rc_file, pid=None):

@@ -1,19 +1,36 @@
-"""The sources every repo gets: `file` and `exit` here, and those of `cc_wait.github`,
+"""The sources every repo gets: `file`, `task` and `exit` here, and those of `cc_wait.github`,
 `cc_wait.systemd`, `cc_wait.k8s` and `cc_wait.clock`, all registered in BUILTINS.
 
 `file` and `exit` require a way to see failure, not only success. `file` takes `--fail` or
 `--pid`, and `exit` reads a recorded exit code, so neither can wait out its whole budget on a
-writer that already died.
+writer that already died. `task` needs neither: the harness marks how a background command
+ended at the end of its output file.
 """
 
 import os
 import re
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from cc_wait import clock, github, k8s, systemd
-from cc_wait.source import ArgParser, Description, ParsedSource, ReadError, Reading, SourceError
+from cc_wait.source import (
+    BUDGET_ELAPSED,
+    ArgParser,
+    Description,
+    ParsedSource,
+    ReadError,
+    Reading,
+    SourceError,
+)
+
+# Output file names the harness gives a background command, a subagent and a workflow.
+_COMMAND_OUTPUT = re.compile(r"b[a-z0-9]+\.output")
+_UNMARKED_OUTPUT = re.compile(r"(a[0-9a-f]{16}|w[a-z0-9]{8})\.output")
+# The harness's closing marker. It can follow the command's last text with no newline between.
+_END_MARKER = re.compile(r"\[(?:exited with code (-?\d+)|killed)\]\Z")
+_TAIL_BYTES = 4096
 
 
 def _pid_alive_windows(pid: int) -> bool:
@@ -110,7 +127,12 @@ class FileSource(ParsedSource):
         parser = self.parser()
         ns = parser.parse_args(args)
         if ns.fail is None and ns.pid is None:
-            parser.error("give --fail, --pid or both: a wait must be able to see its writer fail")
+            message = "give --fail, --pid or both: a wait must be able to see its writer fail"
+            path = Path(ns.path)
+            if path.parent.name == "tasks" and _COMMAND_OUTPUT.fullmatch(path.name):
+                command = shlex.join(["cc-wait", "task", ns.path])
+                message += f"\nfor a background command's output, run: {command}"
+            parser.error(message)
         if ns.fail is not None and ns.match is None:
             parser.error("--fail reads lines, so it needs --match for the success line")
         try:
@@ -119,6 +141,61 @@ class FileSource(ParsedSource):
         except re.error as exc:
             raise SourceError(f"cc-wait file: bad regex: {exc}") from exc
         return FileWait(Path(ns.path), match, fail, ns.pid)
+
+
+@dataclass(frozen=True)
+class TaskWait:
+    path: Path
+
+    def describe(self) -> Description:
+        return Description(
+            terminal={"succeeded": 0, "failed": 1, "killed": 1},
+            watch=(str(self.path),),
+            interval_s=5.0,
+        )
+
+    def read(self) -> Reading:
+        try:
+            with self.path.open("rb") as handle:
+                size = handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, size - _TAIL_BYTES))
+                tail = handle.read(_TAIL_BYTES).decode(errors="replace")
+        except FileNotFoundError:
+            return Reading("absent", str(self.path))
+        except OSError as exc:
+            raise ReadError(f"cannot read {self.path}: {exc}") from exc
+        marker = _END_MARKER.search(tail.rstrip())
+        if not marker:
+            return Reading("running", str(self.path))
+        code = marker.group(1)
+        if code is None:
+            return Reading("killed", "the harness stopped the command")
+        if int(code) == 0:
+            return Reading("succeeded", "exit code 0")
+        detail = f"exit code {code}"
+        if int(code) == BUDGET_ELAPSED:
+            detail += ": the command stopped with its own wait still open"
+        return Reading("failed", detail)
+
+
+class TaskSource(ParsedSource):
+    name = "task"
+    summary = "a background command ends: exit code 0 (0), any other code or killed (1)"
+
+    def parser(self) -> ArgParser:
+        parser = ArgParser(prog="cc-wait task", add_help=False)
+        parser.add_argument("output_file", help="the output file of a background command")
+        return parser
+
+    def bind(self, args: list[str]) -> TaskWait:
+        parser = self.parser()
+        path = Path(parser.parse_args(args).output_file)
+        if _UNMARKED_OUTPUT.fullmatch(path.name):
+            parser.error(
+                f"{path.name} is the output of an agent or a workflow, which gets no end marker; "
+                "wait for its task notification"
+            )
+        return TaskWait(path)
 
 
 @dataclass(frozen=True)
@@ -171,6 +248,7 @@ BUILTINS = {
     source.name: source
     for source in (
         FileSource(),
+        TaskSource(),
         ExitSource(),
         github.PrSource(),
         github.CiSource(),
