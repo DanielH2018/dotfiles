@@ -26,8 +26,8 @@
 #                             dev dependencies (package.json) are installed first when
 #                             node_modules does not match: the gate's one network access.
 #
-# The test step prints a tq digest rather than the runner's own log — see
-# tq_node below. TQ_OFF=1 bin/gate restores the raw output.
+# The test step prints the failures and the counts, and names a file with the full output — see
+# node_tests below.
 #
 # Kept bash-3.2 clean (macOS default bash): no mapfile / associative arrays.
 
@@ -89,49 +89,20 @@ run() { # run "<label>" <cmd...>
   fi
 }
 
-# node --test relays a line per test: ~65KB / 680 lines on a run where nothing
-# is wrong, which is the bulk of everything this gate prints. tq collapses that
-# to a one-line verdict, and on failure to the failures alone — file:line, the
-# assertion, the failing test's output — plus a json path holding the untrimmed
-# record. It re-exports the runner's exit code verbatim (bin/tq returns
-# result.exit; no adapter assigns to it), so `run` above still branches on
-# node's own verdict. tq decides what gets printed, never what passes.
-#
-# Resolved from the repo, not from PATH: a gate should exercise the tq being
-# tested, and this has to work in a clone where `chezmoi apply` has not run.
-# Falls back to the raw runner when tq or python3 is absent, or on TQ_OFF=1 —
-# tq buffers, so a long suite says nothing until it finishes.
-TQ="$ROOT/home/dot_local/bin/executable_tq"
-if [ -z "${TQ_OFF:-}" ] && [ -f "$TQ" ] && command -v python3 >/dev/null 2>&1; then
-  TQ_HOME="$ROOT/home/dot_local/share/tq"
-  export TQ_HOME
-  # --absolute-git-dir, not $ROOT/.git: in a worktree that is a file, not a
-  # directory. Absolute because TQ_JSON is a path some other process may resolve
-  # from a cwd of its own; --git-path answers relatively in the main checkout.
-  # Pinning TQ_JSON also stops tq's mkstemp default littering /tmp with a
-  # never-read record on every green run.
-  TQ_JSON_DIR="$(git rev-parse --absolute-git-dir)/tq"
-  mkdir -p "$TQ_JSON_DIR" || TQ_JSON_DIR=""
-  # Invoked indirectly, as `run <label> tq_node ...`, so no call site is visible here: SC2329
-  # fires for the function and SC2317 for every command in its body.
-  # shellcheck disable=SC2329,SC2317
-  tq_node() { # tq_node <json-name> [node --test args...]
-    name="$1"; shift
-    TQ_JSON="${TQ_JSON_DIR:+$TQ_JSON_DIR/$name.json}" python3 "$TQ" node --test "$@"
-  }
-else
-  # Invoked indirectly, as `run <label> tq_node ...`, so no call site is visible here: SC2329
-  # fires for the function and SC2317 for every command in its body.
-  # shellcheck disable=SC2329,SC2317
-  tq_node() { shift; node --test "$@"; }
-  # NOT a skipped step, so it stays out of note_skip: the raw runner executes the same tests
-  # and `run` still branches on node's own exit code, so coverage is identical — only the
-  # digest is lost. Said out loud anyway, or the sudden wall of per-test output reads as
-  # something having gone wrong. TQ_OFF=1 is a deliberate opt-out and needs no notice.
-  if [ -z "${TQ_OFF:-}" ]; then
-    printf '%s-%s tq digest unavailable (tq or python3 missing) - raw node --test output, same coverage\n' "$B" "$Z"
-  fi
-fi
+# node --test prints a line per test: about 65KB on a run where nothing is wrong. The gate prints
+# the failures and the counts, and keeps the full output in the git directory.
+UNIT_LOG="$(git rev-parse --absolute-git-dir)/gate-unit.log"
+# Invoked indirectly, as `run <label> node_tests ...`, so no call site is visible here: SC2329
+# fires for the function and SC2317 for every command in its body.
+# shellcheck disable=SC2329,SC2317
+node_tests() { # node_tests <test files...>
+  node --test \
+    --test-reporter="$ROOT/bin/lib/failures-reporter.js" --test-reporter-destination=stdout \
+    --test-reporter=spec --test-reporter-destination="$UNIT_LOG" "$@"
+  rc=$?
+  printf 'full output: %s\n' "$UNIT_LOG"
+  return "$rc"
+}
 
 # 1. Skill eval freshness. A model-invoked skill's `description` IS its invocation
 #    mechanism, so editing it can move the trigger rate with nothing visible to a
@@ -178,7 +149,7 @@ fi
 # 3. Lint. Scope comes from .pre-commit-config.yaml so there is one definition of what
 #    gets linted; prek is the runner because it is what is installed here. The pre-push
 #    hook runs the same command, so this repeats it for CI and for a hand run. Skips rather
-#    than fails when prek is absent, matching how tq degrades above.
+#    than fails when prek is absent.
 if command -v prek >/dev/null 2>&1; then
   run "lint (ruff + shellcheck)" prek run --all-files
 else
@@ -213,7 +184,7 @@ if [ -z "$TEST_FILES" ]; then
   fail=1
 else
   # shellcheck disable=SC2086  # word-split intended; these paths have no spaces
-  run "unit tests (node --test)" tq_node unit $TEST_FILES
+  run "unit tests (node --test)" node_tests $TEST_FILES
 fi
 
 # Reap scratch dirs from runs that were killed before their cleanup handlers could run.

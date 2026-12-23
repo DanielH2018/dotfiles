@@ -44,7 +44,7 @@ test('the hook derives its test list from git rather than node discovery', () =>
 test('the hook passes that list to the runner instead of letting node discover', () => {
   assert.match(
     hookText,
-    /run "unit tests \(node --test\)" tq_node unit \$TEST_FILES/,
+    /run "unit tests \(node --test\)" node_tests \$TEST_FILES/,
     'bin/gate must pass $TEST_FILES to the runner; a bare invocation re-enables node discovery',
   );
 });

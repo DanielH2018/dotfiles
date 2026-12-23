@@ -183,10 +183,6 @@ jobs:
             "$HOME/.local/share/claude-guard/claude_guard/core/shfmt"
 
       - name: Run the gate
-        env:
-          # tq digests output for a human reading a terminal. CI wants the failing test's
-          # own lines, so take the raw runner output.
-          TQ_OFF: '1'
         run: |
           set -euo pipefail
           bin/gate 2>&1 | tee gate.log
