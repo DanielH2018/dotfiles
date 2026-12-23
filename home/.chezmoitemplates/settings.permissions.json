@@ -826,7 +826,6 @@
            filters command output, never an uploaded file. So every publish prompts. The
            auto-mode counterpart is the soft_deny entry in settings.base.json. */}}
       "Bash(gh pr-artifact publish:*)",
-      "Bash(node -e:*)",
       "Bash(npx -y:*)",
       "Bash(npx --yes:*)",
       "Bash(npx -c:*)",
@@ -844,11 +843,13 @@
            reflog and no checkpoint can bring back. Anything that must NEVER run belongs in
            deny, which is evaluated before both the ask tier and the classifier.
            DECIDED: on daniel-box and daniel-server the auto-mode classifier decides `rm` and
-           `rmdir` (operator, 2026-12-21). An ask rule prompts even in auto mode, so with these
-           two in place the classifier never judges a real `rm`. */}}
+           `rmdir` (operator, 2026-12-21) and `node -e` (operator, 2026-12-23). An ask rule
+           prompts even in auto mode, so with these in place the classifier never judges a real
+           one. */}}
       {{ if not (has .chezmoi.hostname (list "daniel-box" "daniel-server")) }}
       "Bash(rm:*)",
       "Bash(rmdir:*)",
+      "Bash(node -e:*)",
       {{ end }}
       "Bash(git reset --hard:*)",
       "Bash(git clean:*)",
