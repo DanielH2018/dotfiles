@@ -42,14 +42,24 @@ test('a check that fails at the base is RED, and the checkout is left exactly as
   const before = state(dir);
   const r = run(dir, [base, 'mod.py', '--', 'python3', 'check.py']);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /redproof: RED: the command exited 1 with mod\.py at /);
+  const [reminder, verdict] = r.stdout.trim().split('\n').slice(-2);
+  assert.match(reminder, /^redproof: check .*package install/);
+  assert.match(verdict, /^redproof: RED: the command exited 1 with mod\.py at /);
   assert.deepStrictEqual(state(dir), before);
   assert.strictEqual(git(dir, 'worktree', 'list').trim().split('\n').length, 1);
 });
 
-test('a runner that exits with a no-test code is NOT RUN, never RED', { skip }, (t) => {
+test('a runner that exits with a no-verdict code is NOT RUN, never RED', { skip }, (t) => {
   const { dir, base } = repo(t);
-  for (const [command, code] of [[['sh', '-c', 'no-such-runner'], 127], [['python3', '-c', 'raise SystemExit(2)'], 2]]) {
+  for (const [command, code] of [
+    [['sh', '-c', 'no-such-runner'], 127],
+    [['python3', '-c', 'raise SystemExit(2)'], 2],
+    [['sh', '-c', 'exit 124'], 124],
+    [['sh', '-c', 'exit 137'], 137],
+    [['sh', '-c', 'exit 143'], 143],
+    [['sh', '-c', 'kill -KILL $$'], -9],
+    [['sh', '-c', 'kill -TERM $$'], -15],
+  ]) {
     const r = run(dir, [base, 'mod.py', '--', ...command]);
     assert.strictEqual(r.status, 4, r.stdout + r.stderr);
     assert.doesNotMatch(r.stdout, /redproof: RED/);
@@ -72,6 +82,24 @@ test('a path the base lacks is deleted in the copy, and a subdirectory cwd is ke
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /^sub$/m);
   assert.ok(fs.existsSync(path.join(dir, 'sub', 'new.py')));
+});
+
+test('a directory goes back to exactly the files it held at the base', { skip }, (t) => {
+  const { dir } = repo(t);
+  const pkg = path.join(dir, 'pkg');
+  fs.mkdirSync(pkg);
+  fs.writeFileSync(path.join(pkg, 'old.py'), 'X = 1\n');
+  git(dir, 'add', 'pkg');
+  git(dir, 'commit', '-q', '-m', 'the base');
+  const ref = git(dir, 'rev-parse', 'HEAD').trim();
+  fs.writeFileSync(path.join(pkg, 'committed.py'), 'X = 2\n');
+  git(dir, 'add', 'pkg');
+  git(dir, 'commit', '-q', '-m', 'an addition');
+  fs.writeFileSync(path.join(pkg, 'untracked.py'), 'X = 3\n');
+  const r = run(dir, [ref, 'pkg', '--', 'sh', '-c', 'echo "disk=$(ls pkg | tr "\\n" ,)"; echo "index=$(git ls-files pkg | tr "\\n" ,)"']);
+  assert.match(r.stdout, /^disk=old\.py,$/m, r.stdout + r.stderr);
+  assert.match(r.stdout, /^index=pkg\/old\.py,$/m);
+  assert.ok(fs.existsSync(path.join(pkg, 'untracked.py')));
 });
 
 test('the command runs with uv pointed at a scratch venv, away from the caller\'s', { skip }, (t) => {

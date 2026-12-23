@@ -6,23 +6,34 @@
 The repos here require a new check to ship with proof it can go red: its tests run
 against the code before the change and fail. redproof makes that run without touching
 the checkout. It copies HEAD into a temporary worktree, applies the checkout's
-uncommitted changes and copies its untracked files, then puts each PATH back at REF (or
-deletes it, where REF has no such path). It runs COMMAND there, from the same
-subdirectory the caller is in, with stdin from /dev/null and its output passed through,
-and removes the copy. `UV_PROJECT_ENVIRONMENT` points at a virtualenv inside the copy's
-temporary directory, so a `uv run` command builds its own environment and does not
-reinstall the project's editable package from the copy into the caller's `.venv`.
+uncommitted changes and copies its untracked files, then puts each PATH back exactly as
+it was at REF (or deletes it, where REF has no such path). It runs COMMAND there, from
+the same subdirectory the caller is in, with stdin from /dev/null and its output passed
+through, and removes the copy. `UV_PROJECT_ENVIRONMENT` points at a virtualenv inside
+the copy's temporary directory, so a `uv run` command builds its own environment and
+does not reinstall the project's editable package from the copy into the caller's
+`.venv`.
+
+A new test must sit outside every PATH. A directory PATH keeps only the files it held at
+REF, so a new test inside one is removed and never runs.
 
 Exit codes: 0 when COMMAND failed, which is the red proof; 1 when COMMAND passed, so the
 named paths at REF do not make it fail; 2 on a usage error; 3 when the copy could not be
-set up; 4 when COMMAND exited with a code that means no test ran (NOT_RUN). The last
+set up; 4 when COMMAND exited with a code that gives no verdict (NO_VERDICT). The last
 line names the outcome, for a PR body to quote.
 
-NOT_RUN holds the codes a runner gives before any test executes: 2 from uv when it
-cannot spawn the program, and from pytest when collection stopped; 3 to 5 from pytest
-for an internal error, a usage error and no tests collected; 126 and 127 from a shell or
-`env` for a program it cannot execute or find. A pytest run that should count a failed
-import as red passes `--continue-on-collection-errors`, which turns that exit 2 into 1.
+A failed package install exits 1, as a failed test does, so it also reads RED. The line
+above the RED line says to check the output for the test that failed.
+
+NO_VERDICT holds two kinds of code. The first are the ones a runner gives before any
+test executes: 2 from uv when it cannot spawn the program, and from pytest when
+collection stopped; 3 to 5 from pytest for an internal error, a usage error and no tests
+collected; 126 and 127 from a shell or `env` for a program it cannot execute or find.
+The second are the ones of a run that was stopped: 124 from timeout(1), 137 and 143 from
+a shell whose child died of SIGKILL or SIGTERM, and COMMAND itself ended by either
+signal. A segfault or an abort is RED, because a test that crashes has failed. A pytest
+run that should count a failed import as red passes `--continue-on-collection-errors`,
+which turns that exit 2 into 1.
 
 A top-level `.venv` or `node_modules` in the checkout is symlinked into the copy, so a
 test runner does not rebuild it. claude_guard.wrapped parses the same grammar; its tests
@@ -33,6 +44,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -40,7 +52,9 @@ from pathlib import Path
 
 USAGE = "usage: redproof REF PATH... -- COMMAND [ARG...]"
 LINKED = (".venv", "node_modules")
-NOT_RUN = frozenset({2, 3, 4, 5, 126, 127})
+NO_VERDICT = frozenset(
+    {2, 3, 4, 5, 124, 126, 127, 137, 143, -signal.SIGKILL, -signal.SIGTERM}
+)
 
 
 def parse(argv: list[str]) -> tuple[str, list[str], list[str]] | None:
@@ -87,14 +101,15 @@ def setup(top: Path, copy: Path, ref: str, paths: list[str], sub: Path) -> None:
             ).returncode
             == 0
         )
+        # Both halves are needed: the removal clears uncommitted files, and
+        # --no-overlay drops files committed after REF from the index.
+        target = copy / rel
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        elif target.exists() or target.is_symlink():
+            target.unlink()
         if exists:
-            git(copy, "checkout", ref, "--", rel)
-        else:
-            target = copy / rel
-            if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target)
-            elif target.exists() or target.is_symlink():
-                target.unlink()
+            git(copy, "checkout", "--no-overlay", ref, "--", rel)
 
 
 def scratch_root() -> Path:
@@ -157,12 +172,16 @@ def main() -> int:
     if code == 0:
         print(f"redproof: NOT RED: the command passed with {', '.join(paths)} at {ref}")
         return 1
-    if code in NOT_RUN:
+    if code in NO_VERDICT:
         print(
-            f"redproof: NOT RUN: the command exited {code}, a code that means no test"
-            " ran; fix the command and run it again"
+            f"redproof: NOT RUN: the command exited {code}, a code that gives no"
+            " verdict; fix the command and run it again"
         )
         return 4
+    print(
+        "redproof: check in the output above that a test failed; a failed package"
+        " install looks the same"
+    )
     print(f"redproof: RED: the command exited {code} with {', '.join(paths)} at {ref}")
     return 0
 
