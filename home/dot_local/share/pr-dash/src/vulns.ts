@@ -250,6 +250,9 @@ export type VulnLoadResult = {
  * fixed or dismissed at once) is rare and can wait an hour to show; a false "clean" on a
  * security page cannot wait at all. An hour spans twelve fetches at the cache TTL, so a
  * single good answer within it resets the clock.
+ *
+ * An empty answer that carries errors, such as a `totalCount` above zero, contradicts itself.
+ * It never counts towards the hour, and it resets the clock too.
  */
 export const ZERO_CONFIRM_MS = 60 * 60 * 1000;
 
@@ -282,8 +285,8 @@ export type LoadVulns = CachedLoad<VulnLoadResult>;
  * load fail, and then the last good result is served marked stale.
  *
  * A repository that had alerts and is suddenly listed with none keeps its previous alerts,
- * named in `staleRepos` and `partialErrors`, until the empty answer has held for
- * {@link ZERO_CONFIRM_MS}. That memory starts from `opts.initialBaseline` and is handed to
+ * named in `staleRepos` and `partialErrors`, until an empty answer without errors has held
+ * for {@link ZERO_CONFIRM_MS}. That memory starts from `opts.initialBaseline` and is handed to
  * `opts.onBaselineChange` whenever it changes, so it can survive a restart.
  *
  * With no repositories configured there is nothing to query, so it answers an empty result
@@ -298,7 +301,7 @@ export function createVulnLoader(
   const now = opts.now ?? Date.now;
   const labels = repos.map((r) => `${r.owner}/${r.name}`);
   // Per repository: the last non-empty alert list GitHub returned and when, and since when it
-  // has been answering with none. Only a fulfilled answer touches it.
+  // has been answering with none and no errors. Only a fulfilled answer touches it.
   const baseline = new Map<string, BaselineEntry>(
     labels.flatMap((label) => {
       const entry = opts.initialBaseline?.[label];
@@ -317,17 +320,20 @@ export function createVulnLoader(
     settled.forEach((outcome, i) => {
       const label = labels[i] ?? '';
       if (outcome.status === 'fulfilled') {
-        const fetched = outcome.value.alerts;
+        const { alerts: fetched, errors } = outcome.value;
         const previous = baseline.get(label);
         if (fetched.length === 0 && previous !== undefined) {
+          const contradicted = errors.length > 0;
           const since = previous.emptySince ?? at;
-          if (at - since < ZERO_CONFIRM_MS) {
-            baseline.set(label, { ...previous, emptySince: since });
+          if (contradicted || at - since < ZERO_CONFIRM_MS) {
+            const kept = { alerts: previous.alerts, fetchedAt: previous.fetchedAt };
+            baseline.set(label, contradicted ? kept : { ...kept, emptySince: since });
             alerts.push(...previous.alerts);
             staleRepos.push(label);
             partialErrors.push(
               `${label}: GitHub listed no open alerts, down from ${previous.alerts.length}; ` +
-                `showing the alerts fetched ${previous.fetchedAt} until that holds for an hour`,
+                `showing the alerts fetched ${previous.fetchedAt} ` +
+                (contradicted ? 'because that answer came with errors' : 'until that holds for an hour'),
             );
           } else {
             baseline.delete(label);
@@ -336,7 +342,7 @@ export function createVulnLoader(
           if (fetched.length > 0) baseline.set(label, { alerts: fetched, fetchedAt: new Date(at).toISOString() });
           alerts.push(...fetched);
         }
-        partialErrors.push(...outcome.value.errors.map((e) => `${label}: ${e}`));
+        partialErrors.push(...errors.map((e) => `${label}: ${e}`));
       } else {
         failed += 1;
         const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);

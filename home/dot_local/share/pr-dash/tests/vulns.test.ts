@@ -210,6 +210,47 @@ test('a repository suddenly listed with no alerts keeps its previous alerts unti
   assert.deepStrictEqual([accepted.alerts, accepted.staleRepos, accepted.partialErrors], [[], [], []]);
 });
 
+test('an empty list that GitHub contradicts keeps the previous alerts however long it lasts', async () => {
+  let clock = Date.parse('2026-10-22T15:00:00Z');
+  let persisted: Baseline = {};
+  const { client } = fakeClient({
+    'acme/api': [{ nodes: [rawAlert(1), rawAlert(2)] }, { nodes: [], total: 2 }, { nodes: [], total: 2 }],
+  });
+  const load = createVulnLoader(client, [API], createCache<VulnLoadResult>(-1), {
+    now: () => clock,
+    onBaselineChange: (b) => {
+      persisted = b;
+    },
+  });
+
+  await load();
+  clock += 5 * 60 * 1000;
+  await load();
+  clock += 2 * 60 * 60 * 1000;
+  const retained = await load();
+  assert.deepStrictEqual(retained.alerts.map((a) => a.number), [1, 2]);
+  assert.deepStrictEqual(retained.staleRepos, ['acme/api']);
+  assert.match(retained.partialErrors[0] ?? '', /because that answer came with errors$/);
+  assert.deepStrictEqual(persisted['acme/api']?.alerts.map((a) => a.number), [1, 2]);
+});
+
+test('an empty answer with errors restarts the hour the guard waits', async () => {
+  let clock = Date.parse('2026-10-22T15:00:00Z');
+  const { client } = fakeClient({
+    'acme/api': [{ nodes: [rawAlert(1)] }, { nodes: [] }, { nodes: [], total: 1 }, { nodes: [] }, { nodes: [] }],
+  });
+  const load = createVulnLoader(client, [API], createCache<VulnLoadResult>(-1), { now: () => clock });
+  await load();
+  await load();
+  clock += 30 * 60 * 1000;
+  await load();
+  // 75 minutes after the first empty answer, but the first one since the contradicted answer.
+  clock += 45 * 60 * 1000;
+  assert.deepStrictEqual((await load()).staleRepos, ['acme/api']);
+  clock += 60 * 60 * 1000;
+  assert.deepStrictEqual((await load()).staleRepos, []);
+});
+
 test('the zero-drop guard keeps its alerts and its clock across a restart', async () => {
   // The 2026-10-22 gap: a restart mid-outage, then an empty first answer, showed 45 alerts as 0.
   let clock = Date.parse('2026-10-22T16:00:00Z');

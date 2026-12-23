@@ -15,8 +15,8 @@ export type BaselineEntry = {
   /** When that list was fetched, ISO 8601. */
   fetchedAt: string;
   /**
-   * Epoch milliseconds of the first empty answer since then, if GitHub is answering empty
-   * now. Persisted so a restart does not restart the hour the guard waits.
+   * Epoch milliseconds of the first in the unbroken run of empty answers without errors, if
+   * GitHub is giving one. Persisted so a restart does not restart the hour the guard waits.
    */
   emptySince?: number;
 };
