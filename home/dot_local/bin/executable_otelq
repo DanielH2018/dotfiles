@@ -337,6 +337,36 @@ def limit_warning(result, limit):
     )
 
 
+_RANGE_SELECTOR = re.compile(r"\[\s*((?:\d+(?:ms|[smhdwy]))+)\s*(?::[^\]]*)?\]")
+_PROM_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800,
+               "y": 31536000}
+SPAN_PROMQL = "time() - min(prometheus_tsdb_lowest_timestamp_seconds)"
+
+
+def range_warning(query, window, timeout):
+    """The warning for a query that looks back further than Prometheus holds, else None.
+    `window` is the seconds a range query spans, 0 for an instant one. Prometheus
+    answers from whatever it holds and says nothing, so a `[30d]` total can cover
+    far less. A span that cannot be read gives no warning, never a failure."""
+    widest = max((sum(int(n) * _PROM_UNITS[unit]
+                      for n, unit in re.findall(r"(\d+)(ms|[smhdwy])", selector))
+                  for selector in _RANGE_SELECTOR.findall(query)), default=0)
+    requested = window + widest
+    if not requested:
+        return None
+    try:
+        found = _get(PROM, "/api/v1/query", {"query": SPAN_PROMQL}, timeout)
+        held = float(found["data"]["result"][0]["value"][1])
+    except (OtelqError, KeyError, IndexError, TypeError, ValueError):
+        return None
+    # An empty store reports a sentinel that makes the span negative. The 1% allows for
+    # a store that falls one scrape short of the window.
+    if held <= 0 or held >= requested * 0.99:
+        return None
+    return (f"Prometheus holds {held / 86400:.1f}d and this query looks back "
+            f"{requested / 86400:.1f}d, so the result covers the shorter span")
+
+
 def cmd_logs(ns, now):
     """Loki. Instant by default because that is what an aggregation wants;
     --stream switches to query_range, which is what returns raw log lines."""
@@ -360,6 +390,10 @@ def cmd_logs(ns, now):
 
 
 def cmd_metric(ns, now):
+    window = parse_duration(ns.since) if ns.stream else 0
+    warning = range_warning(ns.query, window, ns.timeout)
+    if warning:
+        print(f"{PROG}: {warning}", file=sys.stderr)
     if ns.stream:
         start, end = _window(ns.since, now)
         params = {

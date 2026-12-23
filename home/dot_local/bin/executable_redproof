@@ -79,7 +79,8 @@ def git(cwd: Path, *args: str, stdin: bytes | None = None) -> bytes:
 def setup(top: Path, copy: Path, ref: str, paths: list[str], sub: Path) -> None:
     """Build the copy: HEAD plus uncommitted and untracked changes, PATHs at REF."""
     git(top, "worktree", "add", "--detach", "--quiet", str(copy), "HEAD")
-    diff = git(top, "diff", "--binary", "HEAD")
+    # A textconv or external driver prints text that `git apply` cannot apply.
+    diff = git(top, "diff", "--binary", "--no-textconv", "--no-ext-diff", "HEAD")
     if diff:
         git(copy, "apply", "--binary", "--whitespace=nowarn", stdin=diff)
     untracked = git(top, "ls-files", "--others", "--exclude-standard", "-z")

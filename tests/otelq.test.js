@@ -91,6 +91,22 @@ elif verb == "logslimit":
     with contextlib.redirect_stderr(err):
         m.cmd_logs(ns, 1700000000)
     print(err.getvalue(), end="")
+elif verb == "metricspan":
+    # cmd_metric with only _get stubbed: Prometheus holds HELD seconds, or cannot say.
+    import argparse, contextlib, io
+    held, query, since = sys.argv[2], sys.argv[3], sys.argv[4]
+    def fake(base, path, params, timeout):
+        if params["query"] != m.SPAN_PROMQL:
+            return {"data": {"result": []}}
+        if held == "unreadable":
+            raise m.OtelqError("no answer")
+        return {"data": {"result": [{"value": [0, held]}]}}
+    m._get = fake
+    ns = argparse.Namespace(stream=since != "-", since=since, query=query, step="60", timeout=1)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        m.cmd_metric(ns, 1700000000)
+    print(err.getvalue(), end="")
 elif verb == "logsinstant":
     import argparse
     seen = {}
@@ -313,6 +329,19 @@ test('a range query that fills --limit warns that the window may hold more', { s
 
 test('a range query below --limit prints no warning', { skip }, () => {
   assert.strictEqual(drive(['logslimit', '249', '250']), '');
+});
+
+test('a metric query that looks back past what Prometheus holds says so', { skip }, () => {
+  const tenDays = String(10 * 86400);
+  const warns = /holds 10\.0d and this query looks back 30\.0d/;
+  assert.match(drive(['metricspan', tenDays, 'increase(x[30d])', '-']), warns);
+  assert.match(drive(['metricspan', tenDays, 'x', '30d']), warns);
+});
+
+test('a metric query Prometheus covers, or cannot date, prints no warning', { skip }, () => {
+  const tenDays = String(10 * 86400);
+  assert.strictEqual(drive(['metricspan', tenDays, 'increase(x[1d12h])', '-']), '');
+  assert.strictEqual(drive(['metricspan', 'unreadable', 'increase(x[30d])', '-']), '');
 });
 
 test('consecutive slices abut without gap or overlap', { skip }, () => {

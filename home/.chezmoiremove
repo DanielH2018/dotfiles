@@ -407,3 +407,8 @@ AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url
 
 # 2026-12-22: its root half left the server repo with DanielH2018/server#12994.
 .local/bin/takeover-check
+
+# agentview left the source in 0e6bdedd without an entry here, so its command and the `av`
+# symlink stayed on every machine that had it.
+.local/bin/agentview
+.local/bin/av

@@ -49,6 +49,14 @@ test('a check that fails at the base is RED, and the checkout is left exactly as
   assert.strictEqual(git(dir, 'worktree', 'list').trim().split('\n').length, 1);
 });
 
+test('an uncommitted change to a file git shows through a textconv driver is copied', { skip }, (t) => {
+  const { dir, base } = repo(t);
+  git(dir, 'config', 'diff.upper.textconv', 'tr a-z A-Z <');
+  fs.writeFileSync(path.join(dir, '.gitattributes'), 'mod.py diff=upper\n');
+  const r = run(dir, [base, 'README', '--', 'python3', 'check.py']);
+  assert.match(r.stdout, /redproof: NOT RED/, r.stdout + r.stderr);
+});
+
 test('a runner that exits with a no-verdict code is NOT RUN, never RED', { skip }, (t) => {
   const { dir, base } = repo(t);
   for (const [command, code] of [
