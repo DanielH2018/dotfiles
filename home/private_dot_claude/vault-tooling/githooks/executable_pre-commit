@@ -3,10 +3,25 @@
 # (runs for /healthcheck auto-commits too). Scans only ADDED lines and skips
 # .githooks/ (which contains these very patterns). AWS *account IDs* (12-digit,
 # which the vault legitimately holds) are intentionally NOT matched.
+# A scan that cannot run blocks the commit, unless VAULT_ALLOW_SECRET=1 is set.
 set -uo pipefail
+# Byte by byte, so a line with a character that is not UTF-8 is still text to grep.
+export LC_ALL=C
 
-added="$(git diff --cached --unified=0 --diff-filter=AM -- . ':!.githooks' \
-         | grep -E '^\+' | grep -Ev '^\+\+\+' || true)"
+scan_failed() {
+  echo "pre-commit: the secret scan could not run ($1)." >&2
+  if [[ "${VAULT_ALLOW_SECRET:-}" == "1" ]]; then
+    echo "VAULT_ALLOW_SECRET=1 set — overriding." >&2
+    exit 0
+  fi
+  echo "Blocked. Fix the scan, or set VAULT_ALLOW_SECRET=1 to commit unscanned." >&2
+  exit 1
+}
+
+# --no-renames: a note that is renamed and edited counts as added, not as a rename.
+diff="$(git diff --cached --unified=0 --no-renames --diff-filter=AM -- . ':!.githooks')" \
+  || scan_failed "git diff"
+added="$(printf '%s\n' "$diff" | awk '/^\+/ && !/^\+\+\+/')" || scan_failed "awk"
 [[ -z "$added" ]] && exit 0
 
 # AWS key IDs are always uppercase, so they match case-sensitively. Matched without case,
@@ -15,11 +30,18 @@ added="$(git diff --cached --unified=0 --diff-filter=AM -- . ':!.githooks' \
 key_ids='AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}'
 patterns='-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|(aws_secret_access_key|secret[_-]?key|api[_-]?key|client_secret|password|access[_-]?token)[[:space:]]*[:=][[:space:]]*[0-9A-Za-z/+_-]{20,}'
 
-# One report in line order, with a line that matches both greps listed once. `-e` because
-# `$patterns` starts with `-----`, which grep would otherwise read as an option.
-if match="$( { printf '%s\n' "$added" | grep -nE -e "$key_ids"
-               printf '%s\n' "$added" | grep -nEi -e "$patterns"; } | sort -t: -k1,1n -u || true)" \
-   && [[ -n "$match" ]]; then
+# Prints each added line that matches, numbered. grep exits 1 for no match and 2 for an error.
+matches() {
+  printf '%s\n' "$added" | grep -anE "$@"
+  [[ "${PIPESTATUS[1]}" -le 1 ]]
+}
+# `-e` because `$patterns` starts with `-----`, which grep would otherwise read as an option.
+by_id="$(matches -e "$key_ids")" || scan_failed "grep"
+by_name="$(matches -i -e "$patterns")" || scan_failed "grep"
+
+# One report in line order, with a line that matches both greps listed once.
+match="$(printf '%s\n' "$by_id" "$by_name" | sed '/^$/d' | sort -t: -k1,1n -u)"
+if [[ -n "$by_id$by_name" ]]; then
   echo "pre-commit: staged content looks like it contains a secret:" >&2
   printf '%s\n' "$match" | sed 's/^/    /' >&2
   if [[ "${VAULT_ALLOW_SECRET:-}" == "1" ]]; then

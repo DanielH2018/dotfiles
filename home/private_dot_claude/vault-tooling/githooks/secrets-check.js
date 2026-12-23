@@ -10,7 +10,8 @@
  * Only the first EXTERNAL_MAX_LINE chars of each line are tested, and every pattern is
  * safety-validated before use, so a pathological entry can't hang a commit.
  *
- * Exit 0 when scan-patterns.json is absent or yields no usable patterns.
+ * Exit 0 when scan-patterns.json is absent or yields no usable patterns. Exit 1 when the file is
+ * not a JSON array or the staged diff cannot be read, because then nothing was scanned.
  */
 "use strict";
 const fs = require("fs");
@@ -60,24 +61,39 @@ function scanLines(lines, patterns, maxLine = EXTERNAL_MAX_LINE) {
 
 function stagedAddedLines() {
     const { execFileSync } = require("child_process");
-    let diff;
-    try {
-        diff = execFileSync("git", ["diff", "--cached", "--unified=0", "--diff-filter=AM", "--", ".", ":!.githooks"], { encoding: "utf8" });
-    } catch { return []; }
+    // The default maxBuffer is 1 MiB, which one staged plugin bundle passes.
+    const diff = execFileSync("git",
+        ["diff", "--cached", "--unified=0", "--no-renames", "--diff-filter=AM", "--", ".", ":!.githooks"],
+        { encoding: "utf8", maxBuffer: Infinity });
     return diff.split("\n").filter(l => l.startsWith("+") && !l.startsWith("+++")).map(l => l.slice(1));
+}
+
+// Report a scan that could not run, and exit 1 unless the override is set.
+function scanFailed(reason) {
+    console.error(`pre-commit (external patterns): the scan could not run (${reason}).`);
+    if (process.env.VAULT_ALLOW_SECRET === "1") {
+        console.error("VAULT_ALLOW_SECRET=1 set — overriding.");
+        return;
+    }
+    console.error("Blocked. Fix the scan, or set VAULT_ALLOW_SECRET=1 to commit unscanned.");
+    process.exit(1);
 }
 
 function main() {
     const pfile = path.join(process.cwd(), ".claude", "scan-patterns.json");
     if (!fs.existsSync(pfile)) return;
     const { patterns, skipped } = loadPatterns(fs.readFileSync(pfile, "utf8"));
+    const unreadable = skipped.find(s => s.entry === null && s.reason !== "missing name/re");
+    if (unreadable) return scanFailed(`scan-patterns.json: ${unreadable.reason}`);
     for (const s of skipped) {
         const name = s.entry && s.entry.name ? `: ${s.entry.name}` : "";
         console.error(`secrets-check: skipped external pattern (${s.reason})${name}`);
     }
     if (!patterns.length) return;
 
-    const hits = scanLines(stagedAddedLines(), patterns);
+    let lines;
+    try { lines = stagedAddedLines(); } catch (e) { return scanFailed(`git diff: ${e.code || e.status}`); }
+    const hits = scanLines(lines, patterns);
     if (!hits.length) return;
 
     console.error("pre-commit (external patterns): staged content matched a scan pattern:");
