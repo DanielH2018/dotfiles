@@ -65,6 +65,8 @@ test('a runner that exits with a no-verdict code is NOT RUN, never RED', { skip 
     assert.doesNotMatch(r.stdout, /redproof: RED/);
     assert.match(r.stdout, new RegExp(`redproof: NOT RUN: the command exited ${code}, `));
   }
+  // A test that crashes has failed.
+  assert.match(run(dir, [base, 'mod.py', '--', 'sh', '-c', 'kill -SEGV $$']).stdout, /redproof: RED: the command exited -11 /);
 });
 
 test('a check that still passes at the base is NOT RED', { skip }, (t) => {

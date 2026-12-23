@@ -65,9 +65,14 @@ class TestDetection(unittest.TestCase):
             ["uv", "run", "--", "mypy", "--version"],
             ["uv", "run", "--", "pytest", "--version"],
             ["uv", "run", "pytest", "--collect-only", "-q"],
-            ["pytest", "--fixtures-per-test"],
         ):
             self.assertIsNone(detect_mod.detect(argv), argv)
+        for flag in (
+            *("--collect-only", "--collectonly", "--co", "--fixtures", "--funcargs"),
+            *("--fixtures-per-test", "--markers", "--setup-plan", "--setup-only"),
+            *("--cache-show", "--cache-show=x", "-V", "-VV"),
+        ):
+            self.assertIsNone(detect_mod.detect(["pytest", flag, "tests"]), flag)
         self.assertEqual(detect_mod.detect(["pytest", "-q"]), "pytest")
         # Maven prints its version and still runs the tests.
         self.assertEqual(detect_mod.detect(["mvn", "-V", "test"]), "mvn-test")
@@ -77,6 +82,9 @@ class TestDetection(unittest.TestCase):
             ["pytest", "tests"],
             ["prek", "run"],
             ["ruff", "check", "src"],
+            ["mypy", "src"],
+            ["eslint", "src"],
+            ["tsc", "-p", "."],
             ["shellcheck", "a.sh"],
             ["node", "--test", "a.js"],
             ["go", "test", "./..."],
@@ -220,9 +228,13 @@ class TestSurveyDetection(unittest.TestCase):
         self.assertEqual(self.cli.detect(["rg", "--files"]), "rg-files")
         for flag in ("-c", "-l", "-L", "-q", "-o", "-rh", "-A2", "-2", "-z"):
             self.assertIsNone(self.cli.detect(["grep", flag, "x", "."]), flag)
-        self.assertIsNone(self.cli.detect(["grep", "--context=2", "x", "."]))
-        for flag in ("-C1", "--count-matches"):
-            self.assertIsNone(self.cli.detect(["rg", flag, "x", "."]), flag)
+        for flag in (
+            *("--no-filename", "--context=2", "--after-context=2"),
+            *("--before-context=2", "--null-data", "--count-matches", "--type-list"),
+        ):
+            for tool in ("grep", "rg"):
+                self.assertIsNone(self.cli.detect([tool, flag, "x", "."]), flag)
+        self.assertIsNone(self.cli.detect(["rg", "-C1", "x", "."]))
         # The digit is the value of -m here, not a context width.
         self.assertEqual(self.cli.detect(["grep", "-m5", "x", "."]), "grep")
 
@@ -233,13 +245,14 @@ class TestSurveyDetection(unittest.TestCase):
         # -lR bundles a long listing: those lines carry permissions, not paths.
         self.assertIsNone(self.cli.detect(["ls", "-lR", "src"]))
 
-    def test_a_diff_asked_for_its_status_is_left_alone(self):
+    def test_a_git_survey_asked_for_another_answer_is_left_alone(self):
         # --exit-code makes the status the answer. The survey headline reads a
         # non-zero status as an incomplete enumeration, so the two cannot share
         # a command without one of them lying.
         self.assertIsNone(self.cli.detect(["git", "diff", "--exit-code"]))
         self.assertIsNone(self.cli.detect(["git", "diff", "--quiet"]))
         self.assertIsNone(self.cli.detect(["git", "diff", "--check"]))
+        self.assertIsNone(self.cli.detect(["git", "diff", "--no-index", "a", "b"]))
         self.assertIsNone(self.cli.detect(["git", "diff", "--output=x"]))
         self.assertIsNone(self.cli.detect(["git", "log", "--output=x"]))
 
@@ -257,8 +270,12 @@ class TestBundledShortFlags(unittest.TestCase):
         self.assertIsNone(detect_mod.detect(["grep", "-rl", "TODO", "src"]))
         self.assertIsNone(detect_mod.detect(["rg", "-lF", "TODO", "src"]))
 
-    def test_a_context_or_no_filename_letter_is_found_anywhere_in_a_bundle(self):
-        for tool, letters in (("grep", "hVABCz0123456789"), ("rg", "ABCV")):
+    def test_a_letter_that_changes_the_output_is_found_anywhere_in_a_bundle(self):
+        for tool, letters in (
+            ("grep", "hVABCz0123456789"),
+            ("rg", "ABCV"),
+            ("fd", "V"),
+        ):
             for letter in letters:
                 for bundle in (f"-{letter}", f"-n{letter}", f"-in{letter}2"):
                     argv = [tool, bundle, "TODO", "src"]
