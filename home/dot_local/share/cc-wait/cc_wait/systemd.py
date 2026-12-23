@@ -23,11 +23,13 @@ So does a oneshot that is loaded but has never run, such as a timer's unit befor
 first fires. Only its empty `ExecMainStartTimestamp` tells it apart, so the source reads that
 before it reports `succeeded`.
 
-systemd can unload a oneshot as soon as its run ends, and the unit then reads as never run. So
-a wait remembers that it read the unit mid-run. By default systemd keeps a failed unit loaded,
-and the unload itself then shows that the run was clean. Under `CollectMode=inactive-or-failed`
-it unloads a failed unit too, so the result is lost and the state stays `stopped`. The resume
-command carries the memory as `--seen-running`, so a wait re-run after exit 75 keeps it.
+systemd can unload a oneshot as soon as its run ends. The unit then reads as never run, or as
+not-found when it was transient. So a wait that reads a oneshot mid-run remembers its
+`CollectMode`. By default systemd keeps a failed unit loaded, and the unload itself then shows
+that the run was clean. Under `CollectMode=inactive-or-failed` it unloads a failed unit too, so
+the result is lost and the state is `stopped`. The mode has to come from the mid-run read,
+because a not-found unit always reads `CollectMode=inactive`. The resume command carries it as
+`--seen-running`, so a wait re-run after exit 75 keeps it.
 """
 
 import os
@@ -77,14 +79,19 @@ class UnitWait:
     unit: str
     user: bool
     run: Runner = field(default=subprocess.run, compare=False, repr=False)
-    seen_mid_run: bool = field(default=False, compare=False, repr=False)
+    # The CollectMode a oneshot had when a read found it mid-run.
+    seen_running: str | None = field(default=None, compare=False, repr=False)
 
     def describe(self) -> Description:
         return Description(terminal={"active": 0, "succeeded": 0, "failed": 1, "stopped": 1})
 
     def resume_args(self) -> list[str]:
         user = ["--user"] if self.user else []
-        return [self.unit, *user, *(["--seen-running"] if self.seen_mid_run else [])]
+        return [
+            self.unit,
+            *user,
+            *(["--seen-running", self.seen_running] if self.seen_running else []),
+        ]
 
     def _show(self) -> dict[str, str]:
         cmd = ["systemctl", *(["--user"] if self.user else []), "show", self.unit]
@@ -108,16 +115,20 @@ class UnitWait:
     def read(self) -> Reading:
         props = self._show()
         load = props.get("LoadState", "")
+        active, sub = props.get("ActiveState", ""), props.get("SubState", "")
+        if load == "not-found" and active == "inactive" and self.seen_running:
+            return self._unloaded()
         if load != "loaded":
             raise ReadError(f"{self.unit} is not loaded (LoadState={load or 'missing'})")
-        active, sub = props.get("ActiveState", ""), props.get("SubState", "")
         result = props.get("Result", "")
         since = props.get("StateChangeTimestamp") or "an unknown time"
         state = f"{active}/{sub}"
+        oneshot = props.get("Type") == "oneshot" and props.get("RemainAfterExit") != "yes"
         # A oneshot's start job lasts its whole run, so the state names an activating unit
         # better than its job does; the job matters only on a unit that has not started.
         if active in TRANSITIONAL:
-            self.seen_mid_run = True
+            if oneshot:
+                self.seen_running = props.get("CollectMode")
             return Reading("running", f"{state} since {since}")
         if props.get("Job"):
             return Reading("running", f"{state}, job {props['Job']} queued")
@@ -125,23 +136,24 @@ class UnitWait:
             return Reading("failed", f"{state}, result {result} since {since}")
         if active == "active":
             return Reading("active", f"{state} since {since}")
-        oneshot = props.get("Type") == "oneshot" and props.get("RemainAfterExit") != "yes"
         if active == "inactive" and oneshot:
             # Measured: apt-daily-upgrade.service, loaded and never run, read inactive with
             # Result=success and a StateChangeTimestamp from when it was loaded.
             if not props.get("ExecMainStartTimestamp"):
-                if self.seen_mid_run and props.get("CollectMode") == "inactive":
-                    return Reading("succeeded", "ran during this wait, then systemd unloaded it")
-                if self.seen_mid_run:
-                    return Reading(
-                        "stopped", f"{state}: ran, then systemd unloaded it and lost its result"
-                    )
+                if self.seen_running:
+                    return self._unloaded()
                 return Reading(
                     "stopped", f"{state}: has not run since it was loaded, nothing queued"
                 )
             ended = props.get("ExecMainExitTimestamp") or since
             return Reading("succeeded", f"last run ended {ended}")
         return Reading("stopped", f"{state} since {since}, nothing queued")
+
+    def _unloaded(self) -> Reading:
+        """The verdict on a oneshot read mid-run that systemd has since unloaded."""
+        if self.seen_running == "inactive":
+            return Reading("succeeded", "ran during this wait, then systemd unloaded it")
+        return Reading("stopped", "ran, then systemd unloaded it and lost its result")
 
 
 class UnitSource(ParsedSource):
@@ -154,8 +166,8 @@ class UnitSource(ParsedSource):
         parser.add_argument("--user", action="store_true", help="a unit of the user's manager")
         parser.add_argument(
             "--seen-running",
-            action="store_true",
-            help="an earlier wait read the unit mid-run; the resume command sets it",
+            choices=("inactive", "inactive-or-failed"),
+            help="the CollectMode an earlier wait read mid-run; the resume command sets it",
         )
         return parser
 
@@ -166,4 +178,4 @@ class UnitSource(ParsedSource):
             parser.error(f"{ns.unit!r} is not a unit name")
         if shutil.which("systemctl") is None:
             raise SourceError("cc-wait systemd: no systemctl on PATH; this host has no systemd")
-        return UnitWait(ns.unit, ns.user, seen_mid_run=ns.seen_running)
+        return UnitWait(ns.unit, ns.user, seen_running=ns.seen_running)

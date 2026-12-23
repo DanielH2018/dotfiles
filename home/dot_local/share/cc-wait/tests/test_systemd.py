@@ -64,43 +64,69 @@ def test_a_oneshot_that_never_ran_is_not_a_clean_run():
     assert "has not run" in reading.detail
 
 
+# What `systemctl show` prints once systemd has unloaded a oneshot, measured on user units. A
+# not-found unit reads CollectMode=inactive whatever mode it ran with.
+UNLOADED = {
+    "ActiveState": "inactive",
+    "SubState": "dead",
+    "Result": "success",
+    "ExecMainStartTimestamp": "",
+}
+TRANSIENT_GONE = {**UNLOADED, "LoadState": "not-found", "Type": "", "CollectMode": "inactive"}
+
+
+def read_twice(before, after, collect="inactive"):
+    """A wait that has read `before` as running and reads `after` next."""
+    reads = [show({**ONESHOT, "CollectMode": collect, **props}) for props in (before, after)]
+    wait = systemd.UnitWait("tick.service", False, lambda cmd, **kw: reads.pop(0)(cmd, **kw))
+    assert wait.read().state == "running"
+    return wait
+
+
+@pytest.mark.parametrize("after", [UNLOADED, TRANSIENT_GONE], ids=["unit-file", "transient"])
 @pytest.mark.parametrize(
-    ("before", "collect", "state", "detail"),
+    ("collect", "state", "detail"),
     [
-        ({"ActiveState": "activating"}, "inactive", "succeeded", "unloaded it"),
+        ("inactive", "succeeded", "unloaded it"),
         # A failed run is unloaded too, and then reads Result=success.
-        ({"ActiveState": "activating"}, "inactive-or-failed", "stopped", "lost its result"),
-        # A queued job can be cancelled before the unit runs.
-        ({"ActiveState": "inactive", "Job": "7"}, "inactive", "stopped", "has not run"),
+        ("inactive-or-failed", "stopped", "lost its result"),
     ],
 )
 def test_a_oneshot_unloaded_during_the_wait_is_judged_by_what_the_wait_saw(
-    before, collect, state, detail
+    collect, state, detail, after
 ):
-    """Measured on a user oneshot: once unloaded, it reads as loaded and never run."""
-    unloaded = {
-        "ActiveState": "inactive",
-        "SubState": "dead",
-        "Result": "success",
-        "ExecMainStartTimestamp": "",
-    }
-    reads = [show({**ONESHOT, "CollectMode": collect, **props}) for props in (before, unloaded)]
-    wait = systemd.UnitWait("tick.service", False, lambda cmd, **kw: reads.pop(0)(cmd, **kw))
-    assert wait.read().state == "running"
-    reading = wait.read()
+    reading = read_twice({"ActiveState": "activating"}, after, collect).read()
     assert reading.state == state
     assert detail in reading.detail
 
 
-def test_a_resumed_wait_remembers_that_the_unit_ran(tmp_path, monkeypatch):
+def test_a_oneshot_only_ever_queued_is_not_a_run():
+    """A queued job can be cancelled before the unit starts."""
+    reading = read_twice({"ActiveState": "inactive", "Job": "7"}, UNLOADED).read()
+    assert reading.state == "stopped"
+    assert "has not run" in reading.detail
+
+
+def test_a_service_that_vanished_while_starting_is_not_a_clean_run():
+    """Only a oneshot ends by exiting; a notify service that is gone did not stay up."""
+    with pytest.raises(ReadError, match="not-found"):
+        read_twice({"Type": "notify", "ActiveState": "activating"}, TRANSIENT_GONE).read()
+
+
+@pytest.mark.parametrize(
+    ("collect", "after", "expected"),
+    [
+        ("inactive", UNLOADED, (0, "succeeded")),
+        ("inactive", TRANSIENT_GONE, (0, "succeeded")),
+        ("inactive-or-failed", TRANSIENT_GONE, (1, "stopped")),
+    ],
+)
+def test_a_resumed_wait_remembers_that_the_unit_ran(
+    tmp_path, monkeypatch, collect, after, expected
+):
     """The unit is mid-run when the budget elapses, and unloaded before the resume reads it."""
-    running = {**ONESHOT, "ActiveState": "activating"}
-    unloaded = {
-        **ONESHOT,
-        "ActiveState": "inactive",
-        "Result": "success",
-        "CollectMode": "inactive",
-    }
+    running = {**ONESHOT, "ActiveState": "activating", "CollectMode": collect}
+    unloaded = {**ONESHOT, "CollectMode": collect, **after}
     monkeypatch.setattr(systemd.shutil, "which", lambda _name: "/usr/bin/systemctl")
     unit_wait = systemd.UnitWait
 
@@ -115,7 +141,7 @@ def test_a_resumed_wait_remembers_that_the_unit_ran(tmp_path, monkeypatch):
     assert code == 75
     resume = shlex.split(line.partition("re-run: ")[2])
     code, line = wait(resume[1:], unloaded)
-    assert (code, line.split()[1]) == (0, "succeeded")
+    assert (code, line.split()[1]) == expected
 
 
 def test_a_queued_start_job_keeps_an_inactive_unit_running():
