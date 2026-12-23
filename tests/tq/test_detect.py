@@ -67,15 +67,32 @@ class TestDetection(unittest.TestCase):
             ["uv", "run", "pytest", "--collect-only", "-q"],
         ):
             self.assertIsNone(detect_mod.detect(argv), argv)
-        for flag in (
-            *("--collect-only", "--collectonly", "--co", "--fixtures", "--funcargs"),
-            *("--fixtures-per-test", "--markers", "--setup-plan", "--setup-only"),
-            *("--cache-show", "--cache-show=x", "-V", "-VV"),
-        ):
-            self.assertIsNone(detect_mod.detect(["pytest", flag, "tests"]), flag)
         self.assertEqual(detect_mod.detect(["pytest", "-q"]), "pytest")
         # Maven prints its version and still runs the tests.
         self.assertEqual(detect_mod.detect(["mvn", "-V", "test"]), "mvn-test")
+
+    def test_an_option_that_replaces_the_run_declines_its_tool(self):
+        for run, options in (
+            (
+                "pytest tests",
+                "--collect-only --collectonly --co --fixtures --funcargs"
+                " --fixtures-per-test --markers --setup-plan --setup-only"
+                " --cache-show --cache-show=x -V -VV",
+            ),
+            ("ruff check src", "--show-files --show-settings --add-noqa -V"),
+            ("mypy src", "--install-types -V"),
+            ("eslint src", "--print-config --init --env-info -v"),
+            ("tsc -p .", "--showConfig --init --listFilesOnly --all -v"),
+            ("shellcheck a.sh", "--list-optional -V"),
+            ("go test ./...", "-list=. --list"),
+            ("cargo test --", "--list"),
+        ):
+            argv = run.split()
+            self.assertIsNotNone(detect_mod.detect(argv), argv)
+            for option in options.split():
+                for at in range(1, len(argv) + 1):
+                    asked = [*argv[:at], option, *argv[at:]]
+                    self.assertIsNone(detect_mod.detect(asked), asked)
 
     def test_an_information_flag_at_any_position_declines_every_tool(self):
         for argv in (

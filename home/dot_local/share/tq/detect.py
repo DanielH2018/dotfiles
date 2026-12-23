@@ -62,21 +62,30 @@ CANDIDATES = {
 # prints the version and still runs the tests.
 INFO_FLAGS = {"--version", "--help", "-h"}
 
-# pytest options that list or describe tests instead of running them, plus the
-# short spellings of --version.
-PYTEST_LISTS = {
-    "--collect-only",
-    "--collectonly",
-    "--co",
-    "--fixtures",
-    "--funcargs",
-    "--fixtures-per-test",
-    "--markers",
-    "--setup-plan",
-    "--setup-only",
-    "--cache-show",
-    "-V",
-    "-VV",
+# Each tool's own options that print, list or write something in place of the run
+# tq digests. Read as a run, their output becomes CLEAN or NO TESTS RAN.
+NOT_A_RUN = {
+    "pytest": {
+        "--collect-only",
+        "--collectonly",
+        "--co",
+        "--fixtures",
+        "--funcargs",
+        "--fixtures-per-test",
+        "--markers",
+        "--setup-plan",
+        "--setup-only",
+        "--cache-show",
+        "-V",
+        "-VV",
+    },
+    "ruff": {"--show-files", "--show-settings", "--add-noqa", "-V"},
+    "mypy": {"--install-types", "-V"},
+    "eslint": {"--print-config", "--init", "--env-info", "-v"},
+    "tsc": {"--showConfig", "--init", "--listFilesOnly", "--all", "-v"},
+    "shellcheck": {"--list-optional", "-V"},
+    "go": {"-list", "--list"},
+    "cargo": {"--list"},
 }
 
 # git subcommands that only read. Everything else — including every subcommand
@@ -531,30 +540,20 @@ def detect(argv):
     if any(tok in INFO_FLAGS for tok in argv):
         return None
     tool = tool_name(argv)
+    if any(tok.split("=")[0] in NOT_A_RUN.get(tool, ()) for tok in argv):
+        return None
     if tool == "node" and "--test" in argv:
         return "node"
     if tool == "prek":
         return "prek"
-    if tool == "pytest" and not any(t.split("=")[0] in PYTEST_LISTS for t in argv):
+    if tool == "pytest":
         return "pytest"
     # `ruff format --check` reports reformatting, not diagnostics, and carries
     # no locations worth digesting — the bare word is what marks a lint run.
     if tool == "ruff" and "check" in argv:
         return "ruff"
-    # --install-types prompts and mutates the environment rather than checking
-    # it.
-    if tool == "mypy" and "--install-types" not in argv:
-        return "mypy"
-    # --print-config answers with a config object, not diagnostics, and --init
-    # writes a config. Both exit before any file is linted.
-    if tool == "eslint" and not any(t in ("--print-config", "--init") for t in argv):
-        return "eslint"
-    # --showConfig answers with the resolved tsconfig, not diagnostics, and
-    # --init writes a new one instead of checking anything.
-    if tool == "tsc" and not any(t in ("--init", "--showConfig") for t in argv):
-        return "tsc"
-    if tool == "shellcheck":
-        return "shellcheck"
+    if tool in ("mypy", "eslint", "tsc", "shellcheck"):
+        return tool
     if tool == "go":
         return GO_SUBCOMMANDS.get(go_subcommand(argv))
     if tool == "cargo":
