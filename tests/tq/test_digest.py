@@ -15,7 +15,7 @@ sys.path.insert(
 import rollup
 from adapters import junit as junit_adapter
 from adapters import lint as lint_adapter
-from digest import MAX_DIGEST, digest
+from digest import MAX_DIGEST, SURVEY_KINDS, digest
 from helpers import (
     blank,
     fixture,
@@ -330,6 +330,27 @@ class TestSurveyDigest(unittest.TestCase):
     def test_nothing_found_and_nothing_readable_do_not_read_alike(self):
         self.assertIn("no paths", digest(self.paths([]), "/x"))
         self.assertIn("NO PATHS PARSED", digest(self.paths([], exit_code=1), "/x"))
+
+    def test_an_empty_survey_is_an_answer_only_at_the_exit_its_tool_gives_for_one(self):
+        # git exits 2 for `diff --check`, 128 for a bad ref; grep and rg exit 1
+        # for no match; coredumpctl exits 1 for no coredumps.
+        means_none = {
+            "paths": ("paths", (0,)),
+            "diff": ("changes", (0,)),
+            "commits": ("commits", (0,)),
+            "matches": ("matches", (1,)),
+            "records": ("records", (0, 1)),
+        }
+        self.assertEqual(set(means_none), set(SURVEY_KINDS))
+        for kind, (noun, answers) in means_none.items():
+            for code in (0, 1, 2, 3, 128, 255):
+                text = digest(survey_blank(kind, exit_code=code), "/x")
+                want = (
+                    f"no {noun}  "
+                    if code in answers
+                    else f"NO {noun.upper()} PARSED  (exited {code})"
+                )
+                self.assertTrue(text.startswith(want), (kind, code, text))
 
     def test_a_capped_count_is_reported_as_a_floor(self):
         res = survey_blank("commits", "git log")

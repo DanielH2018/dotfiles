@@ -60,6 +60,44 @@ class TestDetection(unittest.TestCase):
         self.assertEqual(self.cli.detect(["grep", "shellcheck", "notes.txt"]), "grep")
         self.assertIsNone(self.cli.detect(["cat", "pytest", "notes.txt"]))
 
+    def test_a_command_that_only_prints_information_is_not_claimed(self):
+        for argv in (
+            ["uv", "run", "--", "mypy", "--version"],
+            ["uv", "run", "--", "pytest", "--version"],
+            ["uv", "run", "pytest", "--collect-only", "-q"],
+            ["pytest", "--fixtures-per-test"],
+        ):
+            self.assertIsNone(detect_mod.detect(argv), argv)
+        self.assertEqual(detect_mod.detect(["pytest", "-q"]), "pytest")
+        # Maven prints its version and still runs the tests.
+        self.assertEqual(detect_mod.detect(["mvn", "-V", "test"]), "mvn-test")
+
+    def test_an_information_flag_at_any_position_declines_every_tool(self):
+        for argv in (
+            ["pytest", "tests"],
+            ["prek", "run"],
+            ["ruff", "check", "src"],
+            ["shellcheck", "a.sh"],
+            ["node", "--test", "a.js"],
+            ["go", "test", "./..."],
+            ["cargo", "clippy"],
+            ["gradle", "test"],
+            ["mvn", "test"],
+            ["git", "log"],
+            ["find", ".", "-type", "f"],
+            ["fd", "pat"],
+            ["ls", "-R"],
+            ["rg", "x"],
+            ["grep", "-rn", "x", "."],
+            ["journalctl", "-n", "5"],
+            ["coredumpctl", "list"],
+        ):
+            self.assertIsNotNone(detect_mod.detect(argv), argv)
+            for flag in ("--version", "--help", "-h"):
+                for at in range(1, len(argv) + 1):
+                    asked = [*argv[:at], flag, *argv[at:]]
+                    self.assertIsNone(detect_mod.detect(asked), asked)
+
     def test_ruff_format_is_not_a_diagnostics_run(self):
         self.assertIsNone(self.cli.detect(["ruff", "format", "--check", "."]))
         self.assertEqual(self.cli.detect(["ruff", "check", "."]), "ruff")
@@ -180,8 +218,13 @@ class TestSurveyDetection(unittest.TestCase):
         self.assertEqual(self.cli.detect(["rg", "x", "."]), "rg")
         # `rg --files` takes no pattern at all; --json would reject it.
         self.assertEqual(self.cli.detect(["rg", "--files"]), "rg-files")
-        for flag in ("-c", "-l", "-L", "-q", "-o"):
+        for flag in ("-c", "-l", "-L", "-q", "-o", "-rh", "-A2", "-2", "-z"):
             self.assertIsNone(self.cli.detect(["grep", flag, "x", "."]), flag)
+        self.assertIsNone(self.cli.detect(["grep", "--context=2", "x", "."]))
+        for flag in ("-C1", "--count-matches"):
+            self.assertIsNone(self.cli.detect(["rg", flag, "x", "."]), flag)
+        # The digit is the value of -m here, not a context width.
+        self.assertEqual(self.cli.detect(["grep", "-m5", "x", "."]), "grep")
 
     def test_ls_is_a_sweep_only_when_recursive_and_not_long(self):
         self.assertEqual(self.cli.detect(["ls", "-R", "src"]), "ls")
@@ -196,6 +239,9 @@ class TestSurveyDetection(unittest.TestCase):
         # a command without one of them lying.
         self.assertIsNone(self.cli.detect(["git", "diff", "--exit-code"]))
         self.assertIsNone(self.cli.detect(["git", "diff", "--quiet"]))
+        self.assertIsNone(self.cli.detect(["git", "diff", "--check"]))
+        self.assertIsNone(self.cli.detect(["git", "diff", "--output=x"]))
+        self.assertIsNone(self.cli.detect(["git", "log", "--output=x"]))
 
 
 class TestBundledShortFlags(unittest.TestCase):
@@ -210,6 +256,15 @@ class TestBundledShortFlags(unittest.TestCase):
         self.assertIsNone(detect_mod.detect(["grep", "-rq", "TODO", "src"]))
         self.assertIsNone(detect_mod.detect(["grep", "-rl", "TODO", "src"]))
         self.assertIsNone(detect_mod.detect(["rg", "-lF", "TODO", "src"]))
+
+    def test_a_context_or_no_filename_letter_is_found_anywhere_in_a_bundle(self):
+        for tool, letters in (("grep", "hVABCz0123456789"), ("rg", "ABCV")):
+            for letter in letters:
+                for bundle in (f"-{letter}", f"-n{letter}", f"-in{letter}2"):
+                    argv = [tool, bundle, "TODO", "src"]
+                    self.assertIsNone(detect_mod.detect(argv), argv)
+        # -z is --search-zip to rg, which leaves the output shape alone.
+        self.assertEqual(detect_mod.detect(["rg", "-nz", "TODO", "src"]), "rg")
 
     def test_a_bundle_hiding_a_command_runner_is_not_claimed(self):
         # The one that is a safety bug rather than a wrong count: claiming this

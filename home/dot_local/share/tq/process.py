@@ -9,8 +9,11 @@ the original and miss the replacement.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import signal
 import subprocess
+import sys
 
 # Ten minutes, which no suite tq is put in front of comes close to. TQ_TIMEOUT=0
 # disables the kill for the one that legitimately does.
@@ -23,6 +26,43 @@ def _text(raw):
     return raw or ""
 
 
+def _descendants(pid):
+    """Every live descendant of `pid`, or none where the table cannot be read."""
+    try:
+        table = subprocess.run(
+            ["ps", "-A", "-o", "pid=", "-o", "ppid="],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    children = {}
+    for row in table.splitlines():
+        child, parent = map(int, row.split())
+        children.setdefault(parent, []).append(child)
+    found = []
+    queue = [pid]
+    while queue:
+        started = children.get(queue.pop(), [])
+        found += started
+        queue += started
+    return found
+
+
+def _stop_tree(proc):
+    """Kill the child and everything it started.
+
+    The table is read while the child is alive, because a process whose parent
+    has died is reparented and can no longer be traced to this run.
+    """
+    for pid in _descendants(proc.pid):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+    proc.kill()
+
+
 def run(argv, env):
     """The finished process, plus whether it had to be killed for running long.
 
@@ -31,24 +71,36 @@ def run(argv, env):
     produced no output whatsoever, where the bare runner would at least have
     streamed what it managed first.
     """
-    try:
-        proc = subprocess.run(
-            argv,
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=TIMEOUT or None,
-        )
-        return proc, False
-    except subprocess.TimeoutExpired as expired:
-        # TimeoutExpired keeps what was captured before the kill, but hands it
-        # back as bytes even under text=True, and carries no returncode at all.
-        # 124 is what timeout(1) reports, so a caller reading tq's status has
-        # something it already recognises.
-        return subprocess.CompletedProcess(
-            expired.cmd, 124, _text(expired.stdout), _text(expired.stderr)
-        ), True
+    with subprocess.Popen(
+        argv,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=TIMEOUT or None)
+        except subprocess.TimeoutExpired as expired:
+            _stop_tree(proc)
+            if sys.platform == "win32":
+                # The exception carries no output there.
+                stdout, stderr = proc.communicate()
+            else:
+                # Not communicate(): a process that escaped the kill can hold the
+                # pipe open for as long as it lives.
+                proc.wait()
+                stdout, stderr = expired.stdout, expired.stderr
+            # The partial output arrives as bytes even under text=True. 124 is what
+            # timeout(1) reports, so a caller reading tq's status has something it
+            # already recognises.
+            return subprocess.CompletedProcess(
+                argv, 124, _text(stdout), _text(stderr)
+            ), True
+        except:
+            proc.kill()
+            raise
+    return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr), False
 
 
 def plain_env():

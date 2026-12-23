@@ -58,10 +58,41 @@ CANDIDATES = {
     "coredumpctl",
 }
 
+# Flags that make a tool print about itself and exit. mvn's -V is not one: it
+# prints the version and still runs the tests.
+INFO_FLAGS = {"--version", "--help", "-h"}
+
+# pytest options that list or describe tests instead of running them, plus the
+# short spellings of --version.
+PYTEST_LISTS = {
+    "--collect-only",
+    "--collectonly",
+    "--co",
+    "--fixtures",
+    "--funcargs",
+    "--fixtures-per-test",
+    "--markers",
+    "--setup-plan",
+    "--setup-only",
+    "--cache-show",
+    "-V",
+    "-VV",
+}
+
 # git subcommands that only read. Everything else — including every subcommand
 # git might grow later — passes through untouched, because a wrapper that
 # captures stdout must never be the thing that decides a mutation was safe.
 GIT_SURVEYS = {"log": "git-log", "diff": "git-diff", "ls-files": "git-ls-files"}
+
+# Options that change what a git survey answers with. --exit-code and --quiet make
+# the status the answer, and a digest that read it as a report on whether git
+# worked would call a diff with changes in it an incomplete enumeration. --check
+# reports whitespace problems, --no-index exits 1 when the files differ, and
+# --output leaves stdout empty.
+GIT_OTHER_OUTPUT = {
+    "diff": {"--exit-code", "--quiet", "--check", "--no-index", "--output"},
+    "log": {"--output"},
+}
 
 # git's own options, before the subcommand. The ones listed take a separate
 # value, so the token after them is not the subcommand.
@@ -106,13 +137,13 @@ FIND_UNSAFE = {
 FIND_OPERATORS = {"-o", "-or", "-a", "-and", "!", "-not", "(", ")", ","}
 
 # Flags that make a grep print something other than `file:line:text` — counts,
-# bare filenames, or nothing at all. Each is a different shape of answer and
-# none of them is the one the matches digest reports.
+# bare filenames, context lines, or nothing at all. Each is a different shape of
+# answer and none of them is the one the matches digest reports.
 #
 # Short and long are kept apart because a short one can arrive bundled. `-rl`
 # is a file list and `-rn` is not, and to a membership test on whole tokens
 # they look equally unlike `-l`; the letters have to be looked at one at a time.
-GREP_OTHER_LETTERS = set("clLqoZ")
+GREP_OTHER_LETTERS = set("clLqoZhVABCz0123456789")
 GREP_OTHER_LONG = {
     "--count",
     "--files-with-matches",
@@ -121,6 +152,13 @@ GREP_OTHER_LONG = {
     "--silent",
     "--only-matching",
     "--null",
+    "--no-filename",
+    "--after-context",
+    "--before-context",
+    "--context",
+    "--null-data",
+    "--count-matches",
+    "--type-list",
 }
 
 # Short options whose value may be attached in the same token. Expanding a
@@ -132,11 +170,12 @@ GREP_VALUE_LETTERS = set("efmABCDd")
 # output modes but not for the options that take a value — `-r` is
 # --recursive to grep and --replace to rg, and reading it as the wrong one
 # either drops the rest of a bundle or keeps reading a replacement string.
-RG_OTHER_LETTERS = set("clqo0")
+# rg's -z searches compressed files and leaves the output shape alone.
+RG_OTHER_LETTERS = set("clqo0ABCV")
 RG_VALUE_LETTERS = set("efmABCgtTMr")
 
 # fd runs commands too, and --list-details is its long format.
-FD_OTHER_LETTERS = set("xXl")
+FD_OTHER_LETTERS = set("xXlV")
 FD_OTHER_LONG = {"--exec", "--exec-batch", "--list-details"}
 FD_VALUE_LETTERS = set("detESj")
 
@@ -195,9 +234,6 @@ JOURNAL_UNSAFE = {
     "--dump-catalog",
     "--update-catalog",
     "--new-id128",
-    "--version",
-    "-h",
-    "--help",
 }
 
 # Prefix forms of the above, for the flags that carry their value attached.
@@ -491,34 +527,31 @@ def grep_is_survey(argv):
 
 def detect(argv):
     """Which adapter owns this command, or None to run it untouched."""
+    # Past a `--` too: `uv run -- mypy --version` is a supported spelling.
+    if any(tok in INFO_FLAGS for tok in argv):
+        return None
     tool = tool_name(argv)
     if tool == "node" and "--test" in argv:
         return "node"
     if tool == "prek":
         return "prek"
-    if tool == "pytest":
+    if tool == "pytest" and not any(t.split("=")[0] in PYTEST_LISTS for t in argv):
         return "pytest"
     # `ruff format --check` reports reformatting, not diagnostics, and carries
     # no locations worth digesting — the bare word is what marks a lint run.
     if tool == "ruff" and "check" in argv:
         return "ruff"
     # --install-types prompts and mutates the environment rather than checking
-    # it, and neither flag below reports diagnostics for --output=json to carry.
-    if tool == "mypy" and not any(
-        t in ("--version", "-h", "--help", "--install-types") for t in argv
-    ):
+    # it.
+    if tool == "mypy" and "--install-types" not in argv:
         return "mypy"
-    # --print-config answers with a config object, not diagnostics, and both
-    # flags below print to stdout and exit before any file is linted.
-    if tool == "eslint" and not any(
-        t in ("--version", "-h", "--help", "--print-config", "--init") for t in argv
-    ):
+    # --print-config answers with a config object, not diagnostics, and --init
+    # writes a config. Both exit before any file is linted.
+    if tool == "eslint" and not any(t in ("--print-config", "--init") for t in argv):
         return "eslint"
     # --showConfig answers with the resolved tsconfig, not diagnostics, and
     # --init writes a new one instead of checking anything.
-    if tool == "tsc" and not any(
-        t in ("--version", "-h", "--help", "--init", "--showConfig") for t in argv
-    ):
+    if tool == "tsc" and not any(t in ("--init", "--showConfig") for t in argv):
         return "tsc"
     if tool == "shellcheck":
         return "shellcheck"
@@ -537,10 +570,7 @@ def detect(argv):
         return "mvn-test"
     if tool == "git":
         sub = git_subcommand(argv)
-        # --exit-code and --quiet make the status the answer rather than a
-        # report on whether git worked, and a digest that read one as the other
-        # would call a diff with changes in it an incomplete enumeration.
-        if sub == "diff" and any(t in ("--exit-code", "--quiet") for t in argv):
+        if any(t.split("=")[0] in GIT_OTHER_OUTPUT.get(sub, ()) for t in argv):
             return None
         return GIT_SURVEYS.get(sub)
     if tool == "find" and find_is_survey(argv):

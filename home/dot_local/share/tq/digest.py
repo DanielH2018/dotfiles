@@ -11,7 +11,17 @@ MAX_FAILURES = 10
 MAX_OUTPUT = 2000
 MAX_NOTE = 500
 MAX_MESSAGE = 2000
-SURVEY_KINDS = ("paths", "matches", "diff", "commits", "records")
+# What each survey counts, and the exit codes at which finding none of it is the
+# answer rather than a failure. Every grep exits 1 for "nothing matched", and
+# coredumpctl exits 1 for "no coredumps", the healthy case for a crash list.
+EMPTY = {
+    "paths": ("paths", {0}),
+    "matches": ("matches", {1}),
+    "diff": ("changes", {0}),
+    "commits": ("commits", {0}),
+    "records": ("records", {0, 1}),
+}
+SURVEY_KINDS = tuple(EMPTY)
 # A ceiling on the whole digest, not just on each part of it. Ten failures each
 # allowed a capped message plus two capped streams is ~40KB, and the tool result
 # tq's output lands in is capped again below that — so without a total the
@@ -77,16 +87,14 @@ def survey_headline(result):
     """
     seconds = result.duration_ms / 1000
     n = len(result.items)
+    if not n:
+        noun, answers = EMPTY[result.kind]
+        if result.exit in answers:
+            return f"no {noun}  {seconds:.1f}s"
+        return f"NO {noun.upper()} PARSED  (exited {result.exit})  {seconds:.1f}s"
     if result.kind == "matches":
         files = len({i.path for i in result.items if i.path})
         total = sum(i.matches or 1 for i in result.items)
-        # Exit 1 is how every grep says "nothing matched", which is an answer.
-        # Anything above it is the tool failing, and "0 matches" would report a
-        # broken search as an exhaustive one.
-        if not n and result.exit > 1:
-            return f"NO MATCHES PARSED  (exited {result.exit})  {seconds:.1f}s"
-        if not n:
-            return f"no matches  {seconds:.1f}s"
         body = f"{total:,} {plural(total, 'match')}"
         if total != n:
             # A line matched twice is two matches and one row. The histogram
@@ -98,25 +106,13 @@ def survey_headline(result):
     elif result.kind == "diff":
         added = sum(i.added or 0 for i in result.items)
         deleted = sum(i.deleted or 0 for i in result.items)
-        if not n:
-            return f"no changes  {seconds:.1f}s"
         body = f"{n:,} {plural(n, 'file')} changed, +{added:,} −{deleted:,}"
     elif result.kind == "commits":
-        if not n:
-            return f"no commits  {seconds:.1f}s"
         body = f"{n:,} {plural(n, 'commit')}"
         dates = sorted(i.date[:10] for i in result.items if i.date)
         if dates and dates[0] != dates[-1]:
             body = f"{body}  {dates[0]}..{dates[-1]}"
     elif result.kind == "records":
-        # Exit 1 is how coredumpctl says "no coredumps", which for a crash list
-        # is the healthy answer and by far the commonest one. Reporting it as a
-        # failed enumeration would raise an alarm on every clean machine — the
-        # same distinction the matches branch above draws for grep.
-        if not n and result.exit > 1:
-            return f"NO RECORDS PARSED  (exited {result.exit})  {seconds:.1f}s"
-        if not n:
-            return f"no records  {seconds:.1f}s"
         body = f"{n:,} {plural(n, 'record')}"
         dates = sorted(i.date for i in result.items if i.date)
         if dates and dates[0][:10] != dates[-1][:10]:
@@ -124,10 +120,6 @@ def survey_headline(result):
         elif dates:
             body = f"{body}  {dates[0][:10]}"
     else:
-        if not n and result.exit != 0:
-            return f"NO PATHS PARSED  (exited {result.exit})  {seconds:.1f}s"
-        if not n:
-            return f"no paths  {seconds:.1f}s"
         body = f"{n:,} {plural(n, 'path')}"
     if result.limited:
         # The count is what the command was allowed to find, not what is there.
