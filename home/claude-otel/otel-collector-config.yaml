@@ -23,8 +23,8 @@ exporters:
     metric_expiration: 168h
     # Turn OTLP resource attributes (model, terminal, etc.) into metric labels
     # so you can break token usage down by model in Grafana.
-    resource_to_telemetry_conversion:
-      enabled: true
+    resource_constant_labels:
+      included: ["*"]
 
   # Event logs (tool decisions, api_request/error/refusal, mcp connections) ->
   # Loki's OTLP ingest path (Loki 3.x). otlp_http appends /v1/logs to the endpoint.
