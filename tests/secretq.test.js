@@ -162,6 +162,50 @@ test('encrypted judges every line at column 0', { skip }, () => {
   }
 });
 
+// A property over every place a SOPS file can hold a value or a comment: with ciphertext
+// there the file passes, and with any plaintext there it does not. Each check runs in one
+// Python process, so the random half costs no start-up per case.
+const PLACES = `
+import importlib.machinery, importlib.util, json, random, string, sys
+loader = importlib.machinery.SourceFileLoader('secretq', sys.argv[1])
+mod = importlib.util.module_from_spec(importlib.util.spec_from_loader('secretq', loader))
+loader.exec_module(mod)
+ENC = sys.argv[2]
+YAML = 'good: ' + ENC + '\\n%s\\nsops:\\n    mac: ' + ENC + '\\n    version: 3.9.0\\n'
+ENV = 'GOOD=' + ENC + '\\n%s\\nsops_mac=' + ENC + '\\nsops_version=3.9.0\\n'
+value_at = {
+    'yaml top': YAML % 'a: @', 'yaml nested': YAML % 'a:\\n    b: @',
+    'yaml quoted key': YAML % 'a:\\n    "b c": @', 'yaml item': YAML % 'a:\\n    - @',
+    'yaml map in list': YAML % 'a:\\n    - b: @', 'yaml column-0 item': YAML % 'a:\\n- @',
+    'env': ENV % 'A=@',
+}
+comment_at = {
+    'yaml comment': YAML % '#@', 'yaml nested comment': YAML % ('a:\\n    #@\\n    b: ' + ENC),
+    'yaml first line': '#@\\n' + YAML % ('a: ' + ENC), 'yaml last line': YAML % ('a: ' + ENC) + '#@\\n',
+    'yaml after a value': YAML % ('a: ' + ENC + ' #@'), 'env comment': ENV % '#@',
+}
+def passes(text):
+    values = mod.sops_values(text, mod.sops_kind(text))
+    return all(enc for _, enc in values)
+rng = random.Random(0)
+letters = string.ascii_letters + string.digits + '=+/ []",._-'
+plain = ['hunter2', 'ENC[', 'ENC[hunter2]', 'ENC[AES256_GCM,data:hunter2]', ENC + ' hunter2',
+         'hunter2 ' + ENC, ENC + ' # hunter2', ENC + ENC, '"' + ENC, ENC[:-1]]
+plain += [w for w in (''.join(rng.choices(letters, k=rng.randint(1, 24))).strip() for _ in range(400)) if w.strip('- ')]
+wrong = []
+for name, text in {**value_at, **comment_at}.items():
+    if not passes(text.replace('@', ENC)):
+        wrong.append([name, 'refused ciphertext'])
+    extra = ['hunter2:', '|'] if name in value_at and 'item' not in name else []
+    wrong += [[name, p] for p in plain + extra if passes(text.replace('@', p))]
+print(json.dumps(wrong))
+`;
+
+test('encrypted passes a file only when every value and comment is one ciphertext', { skip }, () => {
+  const r = run('python3', ['-c', PLACES, TOOL, ENC]);
+  assert.deepStrictEqual(JSON.parse(r.stdout || JSON.stringify(r.stderr)), []);
+});
+
 test('sha256 hashes a SOPS file and refuses a plain one', { skip }, () => {
   const digest = crypto.createHash('sha256').update(FIXTURES['app.sops.env']).digest('hex');
   assert.strictEqual(secretq(['sha256', 'app.sops.env']).stdout, `${digest}  app.sops.env\n`);

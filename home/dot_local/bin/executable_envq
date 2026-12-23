@@ -15,13 +15,16 @@ A value is printed only when both hold:
     on camelCase, and TOKEN, SECRET, PASSWORD, PASSWD, PASSPHRASE, CREDENTIAL,
     APIKEY, KEY, PAT, AUTH, COOKIE, SESSION, PRIVATE, SALT, DSN, CERT, PASS and
     PWD (and their plurals) are credential words, so `GITHUB_TOKEN`, `apiKey`
-    and `PGPASSWORD` print `set`. PWD and OLDPWD themselves are paths. The rule
-    also hides a harmless name such as `COMPAT`.
-  - the value has a plain shape: a number, a duration, a boolean, an
-    absolute path, or a lowercase word of at most 16 characters such as
-    `high` or `auto`. A URL, which can carry a password, prints `set`.
+    and `PGPASSWORD` print `set`. PIN, OTP, TOTP, PSK, CRED and PW count only
+    as a whole word. PWD and OLDPWD themselves are paths. The rule also hides
+    a harmless name such as `COMPAT`.
+  - the value has a plain shape: a number of at most 7 digits, a duration, a
+    size, a boolean, absolute paths under the usual top directories, or a
+    lowercase word of at most 16 characters such as `high` or `auto`. A URL, which can
+    carry a password, prints `set`.
 
-Anything else prints `NAME set`. Exit status: 0 when every NAME is set, 1
+Anything else prints `NAME set`. A short lowercase secret under an ordinary
+name still prints. Exit status: 0 when every NAME is set, 1
 when one is unset, 2 when the arguments are refused.
 """
 
@@ -32,18 +35,26 @@ import re
 import sys
 
 PROG = "envq"
+# The name and value rules match unitq's. credential-cases.json holds both to one table.
 _WORDS = (
     "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL", "APIKEY",
     "KEY", "PAT", "AUTH", "COOKIE", "SESSION", "PRIVATE", "SALT", "DSN", "CERT",
     "PASS", "PWD",
 )  # fmt: skip
+# Too short to match as the end of a longer word: SPIN and SACRED are harmless.
+_WHOLE_WORDS = ("PIN", "OTP", "TOTP", "PSK", "CRED", "PW")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# At most 7 digits, because 8 can be a PIN or an account number.
 _PLAIN = re.compile(
-    r"-?\d+(\.\d+)?"
-    r"|\d+(\.\d+)?(us|ms|s|sec|m|min|h|hr|d|w)"
+    r"-?\d{1,7}(\.\d{1,6})?"
+    r"|\d{1,7}(\.\d{1,6})?(us|ms|s|sec|m|min|h|hr|d|w|[kKMGT%])"
     r"|(?i:yes|no|true|false|on|off)"
-    r"|/[A-Za-z0-9_./@%:+-]*"
     r"|[a-z][a-z0-9_.-]{0,15}"
+)
+# A path starts at a known top directory: a random base64 token can start with `/`.
+_PATH = re.compile(
+    r"/((etc|usr|var|run|srv|opt|home|root|tmp|dev|proc|sys|bin|sbin|lib|lib64|mnt|media"
+    r"|boot|snap|private|Users|Applications|Library|System|Volumes)(/[A-Za-z0-9_.@%+-]*)*)?"
 )
 
 
@@ -51,14 +62,21 @@ def credential_name(name: str) -> bool:
     if name in ("PWD", "OLDPWD"):
         return False
     words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+", name)
-    upper = [w.upper() for w in words]
     return any(
-        w.endswith(_WORDS) or w.removesuffix("S").endswith(_WORDS) for w in upper
+        w.endswith(_WORDS) or w in _WHOLE_WORDS
+        for word in words
+        for w in (word.upper(), word.upper().removesuffix("S"))
+    )
+
+
+def plain(value: str) -> bool:
+    return bool(
+        _PLAIN.fullmatch(value) or all(_PATH.fullmatch(p) for p in value.split(":"))
     )
 
 
 def shown(name: str, value: str) -> str:
-    if not credential_name(name) and _PLAIN.fullmatch(value):
+    if not credential_name(name) and plain(value):
         return f"{name}={value}"
     return f"{name} set"
 

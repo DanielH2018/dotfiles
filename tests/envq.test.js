@@ -19,6 +19,8 @@ try {
   skip = 'python3 unavailable';
 }
 
+// The names and values envq and unitq must judge by the same rule.
+const CASES = require('./fixtures/credential-cases.json');
 const CANARY = 'Zx9Canary4f2e';
 const ENV = {
   GITHUB_TOKEN: CANARY,
@@ -63,6 +65,13 @@ test('prints plain values under plain names, and `set` for the rest', { skip }, 
     'CLAUDE_CODE_EFFORT_LEVEL=high', 'LAND_DEADLINE=28800s', 'CACHE_DIR=/var/cache/x',
     'TOKENIZERS_PARALLELISM=false', '',
   ]);
+});
+
+test('every shared credential case is hidden or printed as the table says', { skip }, () => {
+  for (const { name, value, envq: want } of CASES) {
+    const r = run('python3', [TOOL, name], { env: { PATH: process.env.PATH, [name]: value } });
+    assert.strictEqual(r.stdout, want === 'print' ? `${name}=${value}\n` : `${name} set\n`, name);
+  }
 });
 
 test('reports unset names with exit 1, and refuses a malformed name', { skip }, () => {

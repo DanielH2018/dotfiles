@@ -23,6 +23,8 @@ try {
   skip = 'python3 unavailable';
 }
 
+// The names and values envq and unitq must judge by the same rule.
+const CASES = require('./fixtures/credential-cases.json');
 const CANARY = 'c4n4ry-s3cr3t-9f8e7d';
 const DIR = scratch(os.tmpdir(), 'unitq-');
 const CAT = [
@@ -82,6 +84,15 @@ sys.exit(mod.main(sys.argv[3:]))
 function unitq(args) {
   return run('python3', ['-c', SEAM, TOOL, FAKE, ...args]);
 }
+
+// unitq's stdout lines for `args`, when systemctl prints `lines`.
+function reading(sub, lines, args, t) {
+  const file = path.join(DIR, `${sub}.txt`);
+  const kept = fs.readFileSync(file, 'utf8');
+  t.after(() => fs.writeFileSync(file, kept));
+  fs.writeFileSync(file, `${lines.join('\n')}\n`);
+  return unitq([sub, ...args]).stdout.trimEnd().split('\n');
+}
 const argv = () => JSON.parse(fs.readFileSync(path.join(DIR, 'argv.json'), 'utf8'));
 
 test('no canary survives cat or show', { skip }, () => {
@@ -127,6 +138,45 @@ test('show gives an Exec property as its path and Environment as names', { skip 
     'ActiveState=active',
     'ExecMainPID=4242',
   ]);
+});
+
+test('every shared credential case is hidden or printed as the table says', { skip }, (t) => {
+  const want = CASES.map(({ name, value, unitq: w }) => `${name}=${w === 'print' ? value : '<value>'}`);
+  const pairs = CASES.map(({ name, value }) => `${name}=${value}`);
+  assert.deepStrictEqual(reading('cat', pairs.map((p) => `Environment=${p}`), ['a.service'], t),
+    want.map((w) => `Environment=${w}`));
+  // The same pair inside a directive unitq has no rule for.
+  assert.deepStrictEqual(reading('cat', pairs.map((p) => `X=a ${p} b`), ['a.service'], t),
+    want.map((w) => `X=a ${w} b`));
+});
+
+test('directives that can carry a secret keep only their harmless part', { skip }, (t) => {
+  const lines = {
+    [`StandardInputText=${CANARY}`]: 'StandardInputText=<value>',
+    [`StandardInputData=${CANARY}`]: 'StandardInputData=<value>',
+    [`LogExtraFields=SITE=${CANARY} LEVEL=3`]: 'LogExtraFields=SITE=<value> LEVEL=3',
+    [`What=//user:${CANARY}@nas/share`]: 'What=//<login>@nas/share',
+    [`Options=rw,uid=1000,password=${CANARY}\\,x,_netdev`]: 'Options=rw,uid=1000,password=<value>,_netdev',
+    'StandardInputData=': 'StandardInputData=',
+    'TemporaryFileSystem=/tmp:mode=1777,size=65536k': 'TemporaryFileSystem=/tmp:mode=1777,size=65536k',
+    [`X="note=a ${CANARY}" y`]: 'X=note=<value> y',
+    [`X="note=${CANARY}`]: 'X="note=<value>',
+  };
+  for (const sub of ['cat', 'show']) {
+    const args = sub === 'cat' ? ['a.mount'] : ['a.mount', 'What'];
+    assert.deepStrictEqual(reading(sub, Object.keys(lines), args, t), Object.values(lines), sub);
+  }
+});
+
+test('a description that is a command line loses its arguments, and another keeps its words', { skip }, (t) => {
+  const lines = {
+    [`Description=[systemd-run] /usr/bin/curl --token ${CANARY}`]: 'Description=[systemd-run] /usr/bin/curl --token <arg>',
+    [`Description=/usr/bin/curl ${CANARY}`]: 'Description=/usr/bin/curl <arg>',
+    'Description=Land a PR': 'Description=Land a PR',
+  };
+  for (const [sub, args] of [['cat', ['a.service']], ['show', ['a.service', 'Description']]]) {
+    assert.deepStrictEqual(reading(sub, Object.keys(lines), args, t), Object.values(lines), sub);
+  }
 });
 
 test('runs a fixed systemctl invocation, --user included', { skip }, () => {

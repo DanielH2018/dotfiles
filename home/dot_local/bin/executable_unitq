@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""unitq — read systemd units with their secrets structurally removed.
+"""unitq — read systemd units with the places that carry secrets removed.
 
 A session often needs a fact from a unit file: the user it runs as, its
 binary, a timeout, `LAND_DEADLINE=28800`. `systemctl cat` and `systemctl show`
@@ -10,21 +10,28 @@ rewrites what comes back:
   unitq cat [--user] UNIT...          the unit and its drop-ins
   unitq show [--user] UNIT PROP...    the named properties, as `PROP=value`
 
-What survives, by structure rather than by guessing what looks like a secret:
+It hides the known risks below, not every possible secret. A secret written as
+an ordinary word, such as one in a hand-written Description=, still prints.
 
-  - Environment= keeps each name. A value is kept only when it is a number,
-    a duration, a boolean or an absolute path; anything else is `<value>`.
+  - Environment= and LogExtraFields= keep each name. A value is kept only when
+    the name holds no credential word (`envq --help` lists them) and the value
+    is a number of at most 7 digits, a duration, a size, a boolean or absolute
+    paths under the usual top directories; anything else is `<value>`.
   - Exec*= keeps its prefix characters, the binary, each single-letter flag
     (`-x`) and each long flag name (`--name`; `--name=v` becomes
     `--name=<v>`). Every other word is `<arg>`, so `-pSECRET` is an argument.
     `show` gives an Exec property as its `path=` only.
   - SetCredential= and SetCredentialEncrypted= keep the credential name only.
+  - StandardInputText= and StandardInputData= are `<value>`.
+  - A Description= that is a command line, as systemd-run writes it, is
+    reduced like an Exec*= value.
   - EnvironmentFile= keeps the path; the file is never read.
   - A line that continues the one above it, behind a trailing backslash, is `<line>`.
   - Comments are dropped, except the `# /path/to/unit` header systemctl
     prints above each file.
-  - Every other directive passes as written: none of systemd's other
-    directives takes a secret value.
+  - Every other directive passes, with two changes: a login in a URL becomes
+    `<login>`, and each `name=value` inside the line, mount options included,
+    follows the Environment= rule.
 
 systemctl is /usr/bin/systemctl, run with --no-pager and a fixed
 environment. A UNIT is letters, digits and @ . _ : - and must not start with
@@ -45,15 +52,40 @@ SYSTEMCTL = "/usr/bin/systemctl"
 _UNIT = re.compile(r"[A-Za-z0-9@._:\\-]+")
 _PROP = re.compile(r"[A-Za-z]+")
 _DIRECTIVE = re.compile(r"([A-Za-z][A-Za-z0-9]*)=(.*)")
+# The name and value rules match envq's. credential-cases.json holds both to one table.
+_WORDS = (
+    "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL", "APIKEY",
+    "KEY", "PAT", "AUTH", "COOKIE", "SESSION", "PRIVATE", "SALT", "DSN", "CERT",
+    "PASS", "PWD",
+)  # fmt: skip
+# Too short to match as the end of a longer word: SPIN and SACRED are harmless.
+_WHOLE_WORDS = ("PIN", "OTP", "TOTP", "PSK", "CRED", "PW")
+# At most 7 digits, because 8 can be a PIN or an account number.
 _PLAIN = re.compile(
-    r"-?\d+(\.\d+)?"
-    r"|\d+(\.\d+)?(us|ms|s|sec|m|min|h|hr|d|w)"
+    r"-?\d{1,7}(\.\d{1,6})?"
+    r"|\d{1,7}(\.\d{1,6})?(us|ms|s|sec|m|min|h|hr|d|w|[kKMGT%])"
     r"|(?i:yes|no|true|false|on|off)"
-    r"|/[A-Za-z0-9_./@%:+-]*"
+)
+# A path starts at a known top directory: a random base64 token can start with `/`.
+_PATH = re.compile(
+    r"/((etc|usr|var|run|srv|opt|home|root|tmp|dev|proc|sys|bin|sbin|lib|lib64|mnt|media"
+    r"|boot|snap|private|Users|Applications|Library|System|Volumes)(/[A-Za-z0-9_.@%+-]*)*)?"
 )
 _SHORT_FLAG = re.compile(r"-[A-Za-z]")
 _LONG_FLAG = re.compile(r"--[A-Za-z][A-Za-z0-9-]*")
 _CREDENTIALS = ("SetCredential", "SetCredentialEncrypted")
+_ASSIGNMENTS = ("Environment", "LogExtraFields")
+_INPUT = ("StandardInputText", "StandardInputData")
+_LOGIN = re.compile(r"//[^/\s]*@")
+# What systemd-run writes: `[systemd-run] /path/to/binary ARG...`.
+_COMMAND_LINE = re.compile(r"(\[[a-z0-9-]+\] (?=\S)|(?=/))(.*)")
+# An assignment inside another directive's value. A mount option ends at a comma.
+_QUOTED_INNER = re.compile(r"([\"'])([A-Za-z_][A-Za-z0-9_.-]*)=(.*?)\1")
+_INNER = re.compile(r"(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*)=(\S*)")
+_OPTION = re.compile(r"(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*)=((?:\\.|[^,])*)")
+# `systemctl show` writes these as `{ field=value ; ... }`, from timers and sockets.
+_STRUCTS = re.compile(r"Timers(Calendar|Monotonic)|Listen")
+_OPTION_LISTS = ("Options", "TemporaryFileSystem")
 # The directives and properties that hold a command line, with their Pre/Post/Ex forms.
 # ExecMainPID, ExecMainStatus and ExecSearchPath hold none and pass as written.
 _ARGV_KEY = re.compile(r"Exec(Start|Stop|Reload|Condition)")
@@ -65,8 +97,38 @@ class Refused(Exception):
     """A request unitq will not run. The message is fixed text and arguments."""
 
 
-def plain_value(value: str) -> str:
-    return value if _PLAIN.fullmatch(value) else "<value>"
+def credential_name(name: str) -> bool:
+    if name in ("PWD", "OLDPWD"):
+        return False
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+", name)
+    return any(
+        w.endswith(_WORDS) or w in _WHOLE_WORDS
+        for word in words
+        for w in (word.upper(), word.upper().removesuffix("S"))
+    )
+
+
+def plain(value: str) -> bool:
+    return bool(
+        _PLAIN.fullmatch(value) or all(_PATH.fullmatch(p) for p in value.split(":"))
+    )
+
+
+def shown(name: str, value: str) -> str:
+    """`value` when it is empty or may print under `name`, else `<value>`."""
+    if not value or (not credential_name(name) and plain(value)):
+        return value
+    return "<value>"
+
+
+def passed(key: str, value: str) -> str:
+    """The value of a directive that holds no secret by design, with the logins and the
+    assignments inside it hidden."""
+    value = _LOGIN.sub("//<login>@", value)
+    if key in _OPTION_LISTS:
+        return _OPTION.sub(lambda m: f"{m[1]}={shown(m[1], m[2])}", value)
+    value = _QUOTED_INNER.sub(lambda m: f"{m[2]}={shown(m[2], m[3])}", value)
+    return _INNER.sub(lambda m: f"{m[1]}={shown(m[1], m[2])}", value)
 
 
 def environment(value: str) -> str:
@@ -81,7 +143,7 @@ def environment(value: str) -> str:
         if not eq or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
             out.append("<value>")
         else:
-            out.append(f"{name}={plain_value(val)}")
+            out.append(f"{name}={shown(name, val)}")
     return " ".join(out)
 
 
@@ -110,13 +172,17 @@ def credential(value: str) -> str:
 
 
 def directive(key: str, value: str) -> str:
-    if key == "Environment":
+    if key in _ASSIGNMENTS:
         return environment(value)
     if _ARGV_KEY.match(key):
         return exec_line(value)
     if key in _CREDENTIALS:
         return credential(value)
-    return value
+    if key in _INPUT:
+        return value and "<value>"
+    if key == "Description" and (m := _COMMAND_LINE.fullmatch(value)):
+        return m[1] + exec_line(m[2])
+    return passed(key, value)
 
 
 def redact_cat(text: str) -> str:
@@ -134,7 +200,7 @@ def redact_cat(text: str) -> str:
         elif not stripped or re.fullmatch(r"\[[A-Za-z]+\]", stripped):
             out.append(stripped)
         elif m := _DIRECTIVE.fullmatch(stripped):
-            out.append(f"{m.group(1)}={directive(m.group(1), m.group(2))}")
+            out.append(f"{m[1]}={directive(m[1], m[2])}")
         else:
             out.append("<line>")
         continued = stripped.endswith("\\")
@@ -151,14 +217,14 @@ def redact_show(text: str) -> str:
         key, eq, value = line.partition("=")
         if not eq or not _PROP.fullmatch(key):
             out.append("<line>")
-        elif key == "Environment":
-            out.append(f"{key}={environment(value)}")
         elif _ARGV_KEY.match(key):
             out.append(f"{key}={exec_paths(value)}")
-        elif key.startswith("SetCredential"):
+        elif key in _CREDENTIALS:
             out.append(f"{key}=<value>")
-        else:
+        elif _STRUCTS.fullmatch(key):
             out.append(line)
+        else:
+            out.append(f"{key}={directive(key, value)}")
     return "\n".join(out)
 
 
