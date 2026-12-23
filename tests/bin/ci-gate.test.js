@@ -25,17 +25,18 @@ echo "$*" >> "$STUB_CALLS"
 case "$*" in
   *--method*) ;;
   *workflows/ci.yml/runs*) printf '%s' "$STUB_RUNS" ;;
-  *) [ -n "\${STUB_JOBS:-}" ] || { echo 'HTTP 502' >&2; exit 1; }; printf '%s' "$STUB_JOBS" ;;
+  *) if [ -n "\${STUB_JOBS_NEXT:-}" ] && grep -q POST "$STUB_CALLS"; then STUB_JOBS=$STUB_JOBS_NEXT; fi
+     [ -n "\${STUB_JOBS:-}" ] || { echo 'HTTP 502' >&2; exit 1; }; printf '%s' "$STUB_JOBS" ;;
 esac
 `, { mode: 0o755 });
 
 const env = { ...process.env, PATH: `${BIN}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 for (const key of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|PREFIX)$/.test(key)) delete env[key];
 
-function run(script, cwd, extra) {
+function run(script, cwd, extra, args = []) {
   const calls = path.join(scratch(os.tmpdir(), 'ci-gate-calls-'), 'calls');
   fs.writeFileSync(calls, '');
-  const r = spawnSync(repoPath('bin', script), [], { cwd, encoding: 'utf8', env: { ...env, STUB_CALLS: calls, ...extra } });
+  const r = spawnSync(repoPath('bin', script), args, { cwd, encoding: 'utf8', env: { ...env, STUB_CALLS: calls, ...extra } });
   return { ...r, calls: fs.readFileSync(calls, 'utf8') };
 }
 
@@ -163,9 +164,12 @@ test('the bash 3.2 files the rule names exist, and the Mac job still tests them'
   assert.match(job, /CLAUDE_GUARD_TEST_BASH: \/bin\/bash[\s\S]*tests\/core\/test_against_bash\.py/);
 });
 
-function retry(status, jobs) {
+// The re-runs asked for by one look, or by every look within HOURS, when the test ends in
+// `next` after the first re-run.
+function retry(status, jobs, { hours, next } = {}) {
   const runs = { workflow_runs: [{ id: 555, run_attempt: 3, status, head_sha: 'a'.repeat(40) }] };
-  const r = run('ci-mac-retry', os.tmpdir(), { STUB_RUNS: JSON.stringify(runs), STUB_JOBS: JSON.stringify({ jobs }) });
+  const r = run('ci-mac-retry', os.tmpdir(), { STUB_RUNS: JSON.stringify(runs), STUB_JOBS: JSON.stringify({ jobs }),
+    MAC_RETRY_PAUSE_MS: '50', ...(next && { STUB_JOBS_NEXT: JSON.stringify({ jobs: next }) }) }, hours ? [hours] : []);
   assert.strictEqual(r.status, 0, r.stderr);
   return r.calls.split('\n').filter((call) => call.includes('POST'));
 }
@@ -175,4 +179,10 @@ test("asks main's Mac test again only when it never ran", { skip }, () => {
   assert.deepStrictEqual(retry('completed', NO_MAC.jobs), [`api --method POST repos/{owner}/{repo}/actions/jobs/${mac.id}/rerun`]);
   assert.deepStrictEqual(retry('completed', RECORDED['ran and failed'].jobs), []);
   assert.deepStrictEqual(retry('in_progress', NO_MAC.jobs), []);
+});
+
+test('keeps asking while there is no Mac, and stops once the test ran or time is up', { skip }, () => {
+  // An hour would outlast the test run, so returning at all shows it stopped at the result.
+  assert.strictEqual(retry('completed', NO_MAC.jobs, { hours: '1', next: RECORDED['ran and failed'].jobs }).length, 1);
+  assert.ok(retry('completed', NO_MAC.jobs, { hours: '0.0002' }).length > 1);
 });

@@ -2,24 +2,40 @@
 'use strict';
 // ci-mac-retry — run the Mac test on main again when GitHub had no Mac for it.
 //
-// Usage: ci-mac-retry      (in mac-retry.yml, with GH_TOKEN holding `actions: write`)
+// Usage: ci-mac-retry [HOURS]   (in mac-retry.yml, with GH_TOKEN holding `actions: write`)
 //
-// Only main's newest CI run counts, because its tree holds every earlier change. A Mac test
-// that ran is left alone whatever it said: the homelab's monitor-bridge reports a failure, and
-// a main commit that goes too long without a Mac test.
+// Looks once, or keeps looking for HOURS until a Mac has run the test. Only main's newest CI run
+// counts, because its tree holds every earlier change. A Mac test that ran is left alone
+// whatever it said: the homelab's monitor-bridge reports a failure, and a main commit that goes
+// too long without a Mac test.
 const { gh, macJob, neverRan } = require('./lib/mac-job');
 
-const [run] = JSON.parse(gh('repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1')).workflow_runs;
-const at = `main's newest CI run ${run.id} (${run.head_sha.slice(0, 8)})`;
+// GitHub gives up on a queued job after about 15 minutes and allows 50 re-runs of one run, so
+// this pause spreads those re-runs over more than a day.
+const PAUSE_MS = Number(process.env.MAC_RETRY_PAUSE_MS || 40 * 60 * 1000);
 
-if (run.status !== 'completed') {
-  console.log(`${at} is still ${run.status}`);
-} else {
-  const job = macJob(run.id, run.run_attempt);
-  if (neverRan(job)) {
-    gh('--method', 'POST', `repos/{owner}/{repo}/actions/jobs/${job.id}/rerun`);
-    console.log(`${at} had no Mac on attempt ${run.run_attempt}; asked for its Mac test again`);
-  } else {
-    console.log(`${at} has a Mac test that ended ${job.conclusion}`);
+// Reads main's newest CI run, asks for its Mac test when that never ran, and returns true once
+// there is nothing left to wait for.
+function settled() {
+  const [run] = JSON.parse(gh('repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1')).workflow_runs;
+  const at = `main's newest CI run ${run.id} (${run.head_sha.slice(0, 8)})`;
+  if (run.status !== 'completed') {
+    console.log(`${at} is still ${run.status}`);
+    return false;
   }
+  const job = macJob(run.id, run.run_attempt);
+  if (!neverRan(job)) {
+    console.log(`${at} has a Mac test that ended ${job.conclusion}`);
+    return true;
+  }
+  gh('--method', 'POST', `repos/{owner}/{repo}/actions/jobs/${job.id}/rerun`);
+  console.log(`${at} had no Mac on attempt ${run.run_attempt}; asked for its Mac test again`);
+  return false;
 }
+
+(async () => {
+  const until = Date.now() + Number(process.argv[2] || 0) * 3600 * 1000;
+  while (!settled() && Date.now() + PAUSE_MS <= until) {
+    await new Promise((wake) => setTimeout(wake, PAUSE_MS));
+  }
+})();
