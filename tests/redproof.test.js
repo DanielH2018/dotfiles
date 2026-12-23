@@ -170,3 +170,24 @@ test('the repository root as a PATH is refused by name, from the root or a subdi
     assert.match(r.stderr, /repository root/);
   }
 });
+
+test('a PATH that is .git or inside it is refused, so the copy stays a git checkout', { skip }, (t) => {
+  const { dir, base } = repo(t);
+  for (const [cwd, inside] of [[dir, '.git'], [dir, '.git/HEAD'], [path.join(dir, 'sub'), '../.git']]) {
+    const r = run(cwd, [base, inside, '--', 'git', 'rev-parse']);
+    assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /inside \.git/);
+  }
+});
+
+test('a caller directory the base lacks is named as the problem, not the command', { skip }, (t) => {
+  const { dir, base } = repo(t);
+  const fresh = path.join(dir, 'fresh', 'deep');
+  fs.mkdirSync(fresh, { recursive: true });
+  fs.writeFileSync(path.join(fresh, 'new.py'), 'X = 1\n');
+  for (const removed of ['.', '..']) {
+    const r = run(fresh, [base, removed, '--', 'true']);
+    assert.strictEqual(r.status, 3, r.stdout + r.stderr);
+    assert.match(r.stderr, /^redproof: fresh\/deep does not exist at /);
+  }
+});

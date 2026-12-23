@@ -1,12 +1,15 @@
 """`systemd` against a fake `systemctl show`: unit properties in, a state out."""
 
+import functools
+import io
 import os
+import shlex
 import subprocess
 import sys
 
 import pytest
 
-from cc_wait import systemd
+from cc_wait import cli, systemd
 from cc_wait.source import ReadError, SourceError, validate
 
 ONESHOT = {"Type": "oneshot", "RemainAfterExit": "no", "LoadState": "loaded"}
@@ -87,6 +90,32 @@ def test_a_oneshot_unloaded_during_the_wait_is_judged_by_what_the_wait_saw(
     reading = wait.read()
     assert reading.state == state
     assert detail in reading.detail
+
+
+def test_a_resumed_wait_remembers_that_the_unit_ran(tmp_path, monkeypatch):
+    """The unit is mid-run when the budget elapses, and unloaded before the resume reads it."""
+    running = {**ONESHOT, "ActiveState": "activating"}
+    unloaded = {
+        **ONESHOT,
+        "ActiveState": "inactive",
+        "Result": "success",
+        "CollectMode": "inactive",
+    }
+    monkeypatch.setattr(systemd.shutil, "which", lambda _name: "/usr/bin/systemctl")
+    unit_wait = systemd.UnitWait
+
+    def wait(argv, props):
+        out = io.StringIO()
+        fake = functools.partial(unit_wait, run=show(props))
+        monkeypatch.setattr(systemd, "UnitWait", fake)
+        code = cli.main(argv, out=out, cwd=tmp_path, env={})
+        return code, out.getvalue().splitlines()[-1]
+
+    code, line = wait(["systemd", "tick.service", "--budget", "0.01"], running)
+    assert code == 75
+    resume = shlex.split(line.partition("re-run: ")[2])
+    code, line = wait(resume[1:], unloaded)
+    assert (code, line.split()[1]) == (0, "succeeded")
 
 
 def test_a_queued_start_job_keeps_an_inactive_unit_running():

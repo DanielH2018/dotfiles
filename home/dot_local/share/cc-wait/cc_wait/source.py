@@ -73,7 +73,8 @@ class Bound(Protocol):
 
     A bound source whose typed arguments would not resume it, such as `time --after`, which
     would restart the duration, may define `resume_args()`. That method returns the arguments
-    the printed resume command uses in their place.
+    the printed resume command uses in their place. The loop calls it when the budget elapses,
+    so it can carry what the reads saw.
 
     A bound source may also define `digest(reading) -> str`. The loop calls it once with the
     terminal reading and prints any text it returns after the verdict line, so a failure can say

@@ -26,8 +26,8 @@ before it reports `succeeded`.
 systemd can unload a oneshot as soon as its run ends, and the unit then reads as never run. So
 a wait remembers that it read the unit mid-run. By default systemd keeps a failed unit loaded,
 and the unload itself then shows that the run was clean. Under `CollectMode=inactive-or-failed`
-it unloads a failed unit too, so the result is lost and the state stays `stopped`. The memory
-lasts one cc-wait process: a wait re-run after exit 75 starts without it.
+it unloads a failed unit too, so the result is lost and the state stays `stopped`. The resume
+command carries the memory as `--seen-running`, so a wait re-run after exit 75 keeps it.
 """
 
 import os
@@ -77,10 +77,14 @@ class UnitWait:
     unit: str
     user: bool
     run: Runner = field(default=subprocess.run, compare=False, repr=False)
-    seen_mid_run: bool = field(default=False, init=False, compare=False, repr=False)
+    seen_mid_run: bool = field(default=False, compare=False, repr=False)
 
     def describe(self) -> Description:
         return Description(terminal={"active": 0, "succeeded": 0, "failed": 1, "stopped": 1})
+
+    def resume_args(self) -> list[str]:
+        user = ["--user"] if self.user else []
+        return [self.unit, *user, *(["--seen-running"] if self.seen_mid_run else [])]
 
     def _show(self) -> dict[str, str]:
         cmd = ["systemctl", *(["--user"] if self.user else []), "show", self.unit]
@@ -148,6 +152,11 @@ class UnitSource(ParsedSource):
         parser = ArgParser(prog="cc-wait systemd", add_help=False)
         parser.add_argument("unit")
         parser.add_argument("--user", action="store_true", help="a unit of the user's manager")
+        parser.add_argument(
+            "--seen-running",
+            action="store_true",
+            help="an earlier wait read the unit mid-run; the resume command sets it",
+        )
         return parser
 
     def bind(self, args: list[str]) -> UnitWait:
@@ -157,4 +166,4 @@ class UnitSource(ParsedSource):
             parser.error(f"{ns.unit!r} is not a unit name")
         if shutil.which("systemctl") is None:
             raise SourceError("cc-wait systemd: no systemctl on PATH; this host has no systemd")
-        return UnitWait(ns.unit, ns.user)
+        return UnitWait(ns.unit, ns.user, seen_mid_run=ns.seen_running)

@@ -32,7 +32,7 @@ def drive(bound, budget_s=100):
     code = loop.run(
         bound,
         budget_s,
-        "cc-wait thing 1",
+        lambda: "cc-wait thing 1",
         out=out,
         clock=lambda: now[0],
         wait_change=lambda _paths, timeout: now.__setitem__(0, now[0] + timeout),
@@ -90,14 +90,16 @@ def test_two_waits_on_one_remote_source_share_a_read(tmp_path):
     """The second waiter inside the interval reads the first one's result, not the API."""
     first, second = Remote([Reading("running")]), Remote([Reading("running")])
     for bound in (first, second):
-        assert loop.run(bound, 0, "r", out=io.StringIO(), cache=tmp_path) == 75
+        assert loop.run(bound, 0, lambda: "r", out=io.StringIO(), cache=tmp_path) == 75
     assert (first.reads, second.reads) == (1, 0)
 
 
 def _wait_after_a_cached_done(tmp_path, second):
     """Run `second` after another waiter's `done` reading went into the cache."""
-    assert loop.run(Remote([Reading("done")]), 0, "r", out=io.StringIO(), cache=tmp_path) == 0
-    return loop.run(second, 0, "r", out=io.StringIO(), cache=tmp_path)
+    assert (
+        loop.run(Remote([Reading("done")]), 0, lambda: "r", out=io.StringIO(), cache=tmp_path) == 0
+    )
+    return loop.run(second, 0, lambda: "r", out=io.StringIO(), cache=tmp_path)
 
 
 def test_a_cached_terminal_reading_a_fresh_read_confirms_is_clean(tmp_path):
@@ -116,5 +118,5 @@ def test_a_cached_terminal_reading_the_caller_undid_is_flagged(tmp_path):
 def test_a_local_source_never_reads_through_the_cache(tmp_path):
     first, second = Script([Reading("done", "ok")]), Script([Reading("done", "ok")])
     for bound in (first, second):
-        loop.run(bound, 100, "r", out=io.StringIO(), cache=tmp_path)
+        loop.run(bound, 100, lambda: "r", out=io.StringIO(), cache=tmp_path)
     assert (first.reads, second.reads) == (1, 1)

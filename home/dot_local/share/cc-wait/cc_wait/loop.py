@@ -42,7 +42,7 @@ def _say(out: TextIO, line: str) -> None:
 def run(
     bound: Bound,
     budget_s: float,
-    resume: str,
+    resume: Callable[[], str],
     out: TextIO = sys.stdout,
     clock: Callable[[], float] = time.monotonic,
     wait_change: Callable[[tuple[str, ...], float], None] = wait_for_change,
@@ -54,7 +54,8 @@ def run(
     Args:
       bound: the source, already bound to its arguments.
       budget_s: how long to wait before giving up with exit 75.
-      resume: the command that resumes this wait, printed when the budget elapses.
+      resume: returns the command that resumes this wait. Called once the budget elapses, so
+        the command can carry what the reads saw.
       out: where the event lines go.
       clock, wait_change, stamp: injected so the tests need no real time or real files.
       cache: the directory a remote source's reads are shared through; None reads directly.
@@ -102,6 +103,6 @@ def run(
         remaining = deadline - clock()
         if remaining <= 0:
             state = last.state if last else "unread"
-            _say(out, f"WAIT: timeout still {state} after {budget_s:g}s; re-run: {resume}")
+            _say(out, f"WAIT: timeout still {state} after {budget_s:g}s; re-run: {resume()}")
             return BUDGET_ELAPSED
         wait_change(desc.watch, min(desc.interval_s, remaining))
