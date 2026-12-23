@@ -142,7 +142,7 @@ Exploratory search output should not enter the main context, so delegate a wide 
 
 `pre-compact.sh` re-injects git state, files modified and test commands run. Carry across what it cannot derive: test **pass/fail results**, architectural decisions, and next steps. When space forces cuts, drop completed work first, then active work, then errors; a user correction is the last thing to go.
 
-Don't reach for `/compact` yourself. Auto-compaction fires at about 600k tokens.
+Don't reach for `/compact` yourself. Auto-compaction fires at about 400k tokens.
 
 {{ if .work }}
 @~/.claude/CLAUDE.local.md

@@ -318,23 +318,23 @@ test('model labels are derived per family, including releases postdating the scr
 });
 
 test('colour tiers follow CLAUDE_CODE_AUTO_COMPACT_WINDOW, not the real window', { skip }, () => {
-  // The deployed config sets window=726000 + pct=85, so the client compacts at
-  // min(floor(706000*0.85), 706000-13000) = 600100 — 60% of the real 1M window.
+  // The deployed config sets window=491000 + pct=85, so the client compacts at
+  // min(floor(471000*0.85), 471000-13000) = 400350 — 40% of the real 1M window.
   // Without honouring the env var the bar would put red at 83% and miss it entirely.
   const at = (tokens) => runCtx({
-    model: 'claude-opus-5', tokens, size: 200000, pctOverride: 85, compactWindow: 726000,
+    model: 'claude-opus-5', tokens, size: 200000, pctOverride: 85, compactWindow: 491000,
   });
-  assert.ok(at(650000).includes(`${RED}ctx:65%`), 'past the 60% compaction point is red');
-  assert.ok(at(550000).includes(`${YELLOW}ctx:55%`), 'approaching it is yellow');
-  assert.ok(at(300000).includes(`${GREEN}ctx:30%`), 'well below it is green');
+  assert.ok(at(450000).includes(`${RED}ctx:45%`), 'past the 40% compaction point is red');
+  assert.ok(at(370000).includes(`${YELLOW}ctx:37%`), 'approaching it is yellow');
+  assert.ok(at(200000).includes(`${GREEN}ctx:20%`), 'well below it is green');
   // The percentage itself stays a fraction of the real window, not of the compaction window.
-  assert.ok(at(600000).includes('ctx:60%'), '600k of 1M reads as 60%, not 82%');
+  assert.ok(at(400000).includes('ctx:40%'), '400k of 1M reads as 40%, not 81%');
 });
 
 test('a compaction window larger than the real one is ignored', { skip }, () => {
   // PY clamps to min(real, configured), so a too-large value must not inflate the threshold.
   const out = runCtx({
-    model: 'claude-sonnet-4-6', tokens: 150000, size: 200000, pctOverride: 85, compactWindow: 726000,
+    model: 'claude-sonnet-4-6', tokens: 150000, size: 200000, pctOverride: 85, compactWindow: 491000,
   });
   assert.ok(out.includes(`${YELLOW}ctx:75%`), `200k model keeps its own threshold, got: ${JSON.stringify(out.trim())}`);
 });

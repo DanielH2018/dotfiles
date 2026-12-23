@@ -137,8 +137,8 @@
     {{/* Compact at 85% rather than the previous 60%. At 60% we discarded 40% of the
          window unconditionally, and long sessions were compacting 3-6 times each.
          85 keeps a safety margin without paying full-window cache-read latency.
-         Applied to the pinned 726000-token window below (not the full 1M), 85%
-         lands compaction at about 600k tokens — see the derivation under
+         Applied to the pinned 491000-token window below (not the full 1M), 85%
+         lands compaction at about 400k tokens — see the derivation under
          CLAUDE_CODE_AUTO_COMPACT_WINDOW. */}}
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "85",
     {{/* Without this, auto-compaction did not run at all on claude-opus-5. The client
@@ -148,26 +148,32 @@
          claude-opus-5 was absent from the 2.1.218 model tables, so it hit that path and
          the client silently stopped managing context — no compaction and no blocking.
          2.1.220 lists it (window:1e6, native_1m), but pinning the window here keeps the
-         threshold at 60% rather than the client's ~85% default, and keeps the guard
+         threshold at 40% rather than the client's ~85% default, and keeps the guard
          satisfied on any client whose table lags a model release.
          Setting this env var takes PY's first branch, yielding source:"env", which
          satisfies the guard. The same fix covers the other native-1M models
          (opus-4-7/4-8, fable-5, mythos-5), which fall into the same hole.
 
-         Value derivation — the goal is compaction at 60% of the real 1M window:
-           budget E    = window - min(max_output, 20000) = 726000 - 20000 = 706000
+         A trial from 2026-12-23 to 2026-12-30, judged by the weekly usage percentage read
+         at the same hour: a long session re-reads its whole history on every call. To undo
+         it, set this to 726000 and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS to 600000, which
+         compact at 600100 tokens, and restore the text that names 400k in these comments
+         and in CLAUDE.md.
+
+         Value derivation — the goal is compaction at 40% of the real 1M window:
+           budget E    = window - min(max_output, 20000) = 491000 - 20000 = 471000
            compact at  = min(floor(E * 85/100), E - 13000)
-                       = min(600100, 693000) = 600100  ->  60.0% of 1M
+                       = min(400350, 458000) = 400350  ->  40.0% of 1M
          Tuning the window rather than the percentage keeps 200k models unchanged:
          PY clamps to min(Xv, configured), so they stay at 200000 and compact at
          153000 as before. That same clamp is why this only bites on a client that
          resolves 1e6 for the session model — see "model" below. */}}
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "726000",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "491000",
     {{/* Idle compaction (2.1.299; the Desktop Code tab since 2.1.314) compacts a conversation
-         of 200K tokens or more after about 54 idle minutes, which undercuts the ~600K
+         of 200K tokens or more after about 54 idle minutes, which undercuts the ~400K
          auto-compaction point derived above. This floor keeps the two thresholds equal.
          `"idleCompaction": false` is the off switch if the floor proves not enough. */}}
-    "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "600000",
+    "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "400000",
     "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE": "true",
     {{/* The model a subagent runs on when neither the Agent call nor the agent's own
          frontmatter names one. Without it an unpinned agent inherits the session model, so
@@ -281,7 +287,7 @@
          started (interactive REPL vs SDK vs background job vs hook), which is the axis
          that says whether spend is me typing or automation running. Cheap — it is a
          small closed set, unlike session_id. The sibling OTEL_METRICS_INCLUDE_VERSION is
-         deliberately left off: the collector's resource_to_telemetry_conversion already
+         deliberately left off: the collector's resource_constant_labels already
          puts service_version on every series, so it would only duplicate a label. */}}
     "OTEL_METRICS_INCLUDE_ENTRYPOINT": "true",
     {{/* Content logging, on deliberately. Default-off redacts prompts and responses to
