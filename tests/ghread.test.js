@@ -35,7 +35,14 @@ fs.mkdirSync(DECOY);
 // The absolute node path in the shebang matters: ghread pins gh's PATH to system
 // directories, where `env node` would not find an fnm-managed node.
 fs.writeFileSync(path.join(BIN, 'gh'), `#!${process.execPath}
-if (process.env.FAKE_GH_ENV) {
+if (process.env.FAKE_GH_LOG) {
+  // Raw bytes, as a coloured job log holds them: the argv, a colour code, CR and a bad byte.
+  process.stdout.write(Buffer.concat([
+    Buffer.from(JSON.stringify(process.argv.slice(2)) + '\\n\\x1b[31mred\\x1b[0m\\r\\n'),
+    Buffer.from([0xff, 0x0a]),
+  ]));
+  process.exitCode = Number(process.env.FAKE_GH_LOG);
+} else if (process.env.FAKE_GH_ENV) {
   process.stdout.write(JSON.stringify({ host: process.env.GH_HOST ?? null, path: process.env.PATH }));
 } else {
   process.stdout.write(JSON.stringify(process.argv.slice(2)));
@@ -173,6 +180,49 @@ test('run logs refuses an --attempt that is not a positive number without starti
     assert.strictEqual(r.code, 2, `${attempt}: ${r.stderr}`);
     assert.match(r.stderr, /refusing --attempt/, attempt);
     assert.strictEqual(r.stdout, '', `${attempt} reached gh`);
+  }
+});
+
+test('run view takes --log and --log-failed as run logs does', { skip }, () => {
+  assert.deepStrictEqual(
+    argvOf(['run', 'view', '42', '-R', 'o/r', '--log-failed']),
+    ['run', 'view', '--repo=o/r', '--log-failed', '--', '42']);
+  assert.deepStrictEqual(
+    argvOf(['run', 'view', '42', '--job', '7', '--log']),
+    ['run', 'view', '--job=7', '--log', '--', '42']);
+  for (const args of [['--log', '--log-failed'], ['--log', '--json', 'jobs']]) {
+    const r = ghread(['run', 'view', '42', ...args]);
+    assert.strictEqual(r.code, 2, `${args.join(' ')}: ${r.stderr}`);
+    assert.strictEqual(r.stdout, '', `${args.join(' ')} reached gh`);
+  }
+});
+
+test('issue list takes --milestone and run list takes --event', { skip }, () => {
+  assert.deepStrictEqual(argvOf(['issue', 'list', '--milestone', 'Q4 tools']),
+    ['issue', 'list', '--milestone=Q4 tools']);
+  assert.deepStrictEqual(argvOf(['run', 'list', '--event', 'pull_request']),
+    ['run', 'list', '--event=pull_request']);
+});
+
+const JOB_LOG = 'repos/o/r/actions/jobs/89/logs';
+
+test('api prints a job log without its escape codes, to stdout or --out', { skip }, (t) => {
+  const expected = (p) => `["api","--allow-escape-sequences","--","${p}"]\nred\n\ufffd\n`;
+  const r = ghread(['api', JOB_LOG], { FAKE_GH_LOG: '0' });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(r.stdout, expected(JOB_LOG));
+  const out = path.join(scratch(DIR, 'log-', t), 'job.log');
+  const placeholders = `/${JOB_LOG.replace('o/r', '{owner}/{repo}')}`;
+  const written = ghread(['api', placeholders, '--out', out], { FAKE_GH_LOG: '1' });
+  assert.strictEqual(written.code, 1, written.stderr);
+  assert.strictEqual(written.stdout, '');
+  assert.strictEqual(fs.readFileSync(out, 'utf8'), expected(placeholders));
+});
+
+test('api allows escape codes on no other path', { skip }, () => {
+  for (const p of ['repos/o/r/actions/jobs/89', 'repos/o/r/actions/runs/89/logs',
+    `${JOB_LOG}?x=1`, `x/${JOB_LOG}`]) {
+    assert.deepStrictEqual(argvOf(['api', p]), ['api', '--', p]);
   }
 });
 
