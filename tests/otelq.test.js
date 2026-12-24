@@ -66,7 +66,8 @@ elif verb == "wired":
     m.LOKI = m.LOKI_BASES[0]
     reachable = set(json.loads(sys.argv[2]))
     m._accepts = lambda base, timeout: base in reachable
-    m._savings_fetch = lambda *a, **k: []
+    m._savings_fetch = lambda *a, **k: ([], False)
+    m._count_by = lambda *a, **k: {}
     m._bytes_by_tool = lambda *a, **k: {}
     m._count_matching = lambda *a, **k: 0
     out = {}
@@ -74,6 +75,46 @@ elif verb == "wired":
         ns = argparse.Namespace(report=report, since="1d", timeout=1)
         out[report] = m.cmd_savings(ns, 1700000000)["scope"]
     print(json.dumps(out))
+elif verb == "savings":
+    # cmd_savings with only _get stubbed. The fake Loki holds "events" per second offset
+    # from the window start, includes the start bound, excludes the end bound, and returns
+    # at most "limit" of them. Like Loki, it drops the fields a keep stage does not name and
+    # then returns once any entries sharing a timestamp and every remaining field.
+    import argparse
+    a = json.loads(sys.stdin.read())
+    now = 1700000000
+    held = [(now - 86400 + int(at), "%s:%d" % (at, i))
+            for at, n in a.get("events", {}).items() for i in range(n)]
+    requests = []
+    def fake(base, path, params, timeout):
+        query = params["query"]
+        if path.endswith("query_range"):
+            limit = int(params["limit"])
+            hit = [e for e in held if int(params["start"]) <= e[0] < int(params["end"])][:limit]
+            requests.append(limit)
+            kept = query.split("| keep ")[1].split(", ") if "| keep " in query else None
+            streams = {}
+            for at, name in hit:
+                command = "git push" if a.get("same") else "cmd-" + name
+                labels = {"tool_name": "Bash", "session_id": "s", "event_sequence": name,
+                          "tool_parameters": json.dumps({"full_command": command})}
+                if kept:
+                    labels = {k: v for k, v in labels.items() if k in kept}
+                streams[(at, json.dumps(labels, sort_keys=True))] = (at, labels)
+            return {"data": {"result": [
+                {"stream": labels, "values": [[str(at * 10**9), "x"]]}
+                for at, labels in streams.values()]}}
+        for part, series in a.get("counts", {}).items():
+            if part in query and query.startswith("sum by (%s)" % series["label"]):
+                return {"data": {"result": [
+                    {"metric": {series["label"]: k}, "value": [now, str(v)]}
+                    for k, v in series["by"].items()]}}
+        return {"data": {"result": []}}
+    m._get = fake
+    m._accepts = lambda base, timeout: False
+    ns = argparse.Namespace(report=a["report"], since="1d", timeout=1)
+    out = m.cmd_savings(ns, now)
+    print(json.dumps({"out": out, "requests": requests, "page": m.SAVINGS_PAGE}))
 elif verb == "win":
     until = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "-" else None
     print(json.dumps(list(m._window(sys.argv[2], float(sys.argv[3]), until))))
@@ -118,7 +159,8 @@ elif verb == "logsinstant":
 elif verb == "prog":
     print(m.program_of(sys.argv[2]))
 elif verb == "prompts":
-    print(json.dumps(m.report_prompts(json.loads(sys.stdin.read()), "7d", m.SCOPE_LOCAL)))
+    hooks = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+    print(json.dumps(m.report_prompts(json.loads(sys.stdin.read()), hooks, "7d", m.SCOPE_LOCAL)))
 elif verb == "srows":
     print(m._savings_rows(json.loads(sys.stdin.read())))
 elif verb == "trend":
@@ -135,18 +177,13 @@ elif verb == "reduction":
     print(json.dumps(m.report_reduction(json.loads(sys.stdin.read()), "7d")))
 elif verb == "all":
     a = json.loads(sys.stdin.read())
-    parts = {
-        "prompts": m.report_prompts(a["decisions"], "1d", m.SCOPE_LOCAL),
-        "bytes": m.report_bytes(a["totals"], a["big"], "1d", 20000, m.SCOPE_LOCAL),
-        "failures": m.report_failures(a["failures"], "1d", m.SCOPE_LOCAL),
-        "reduction": m.report_reduction(a["filters"], "1d"),
-    }
-    for name in a.get("truncated", []):
-        parts[name]["truncated"] = True
+    reduction = m.report_reduction(a["filters"], "1d")
+    reduction["truncated"] = a.get("rotated", False)
     payload = m.report_all(
-        1700000000, "1d", parts["prompts"], parts["bytes"], parts["failures"],
+        1700000000, "1d", m.SCOPE_LOCAL, a["prompts_fired"], a["hooks"], a["failures"],
+        a["totals"], a["big_calls"],
         m.report_subst({k: tuple(v) for k, v in a["subst"].items()}, "1d", m.SCOPE_LOCAL),
-        parts["reduction"])
+        reduction)
     # Serialized exactly as the CLI does, since the rollup matches on the text.
     print(json.dumps(payload, indent=None, ensure_ascii=False))
 elif verb == "subagents":
@@ -170,11 +207,13 @@ elif verb == "until":
             seen.add(args[at])
             return result
         return call
-    m._savings_fetch = fake([], 2)
+    m._savings_fetch = fake(([], False), 2)
+    m._count_by = fake({}, 3)
     m._bytes_by_tool = fake({}, 1)
     m._count_matching = fake(0, 2)
-    ns = argparse.Namespace(report="all", since="1d", until=sys.argv[2], timeout=1)
-    out = m.cmd_savings_until(ns, 1700000000)
+    for report in ("prompts", "bytes", "failures", "all"):
+        ns = argparse.Namespace(report=report, since="1d", until=sys.argv[2], timeout=1)
+        out = m.cmd_savings_until(ns, 1700000000)
     print(json.dumps({"seen": sorted(seen), "generated_at": out["generated_at"]}))
 elif verb == "hangup":
     # A listener that reads each request and closes without answering, which is what
@@ -324,7 +363,7 @@ test('an instant logs query is evaluated at now minus --until', { skip }, () => 
 
 // Loki stops at --limit without saying so, and a 250-entry query once read as the whole week.
 test('a range query that fills --limit warns that the window may hold more', { skip }, () => {
-  assert.match(drive(['logslimit', '250', '250']), /returned 250 entries, the --limit; .*--until/);
+  assert.match(drive(['logslimit', '250', '250']), /returned 250 entries, the --limit; .*narrow the query first.*--until/);
 });
 
 test('a range query below --limit prints no warning', { skip }, () => {
@@ -497,15 +536,13 @@ test('program_of yields "?" when nothing names a program', { skip }, () => {
   }
 });
 
-test('prompts counts only decisions a human answered', { skip }, () => {
+test('prompts keeps hook decisions out of the count of prompts', { skip }, () => {
   const events = [
     bash('git push'),
     bash('git push'),
     bash('rsync -a src dst', { source: 'user_permanent' }),
-    bash('ls', { source: 'config' }), // auto-approved: not a prompt
-    bash('curl evil', { source: 'hook', decision: 'reject' }),
   ];
-  const out = JSON.parse(drive(['prompts'], JSON.stringify(events)));
+  const out = JSON.parse(drive(['prompts', '{"reject": 1}'], JSON.stringify(events)));
   assert.strictEqual(out.prompts_fired, 3, 'config-approved calls are not interruptions');
   assert.deepStrictEqual(out.by_program.map((r) => [r.program, r.count]),
     [['git', 2], ['rsync', 1]], 'ranked by count, descending');
@@ -565,7 +602,7 @@ test('savings --rows flags a truncated fetch instead of under-reporting', { skip
   const base = JSON.parse(drive(['prompts'], JSON.stringify([bash('git push')])));
   assert.ok(!drive(['srows'], JSON.stringify(base)).includes('truncated'));
   const rendered = drive(['srows'], JSON.stringify(Object.assign({}, base, { truncated: true })));
-  assert.match(rendered, /truncated at \d+ events/,
+  assert.match(rendered, /truncated: more than \d+ events in one second/,
     'a silently partial count reads as a real one — it has to say so');
 });
 
@@ -790,16 +827,64 @@ test('reduction survives a call that printed nothing', { skip }, () => {
 });
 
 // ---------------------------------------------------------------------------
+// A raw pull is what fills Loki's memory, so no request may ask for more than a page,
+// and a smaller request must not turn a total into an undercount.
+const savings = (input) => JSON.parse(drive(['savings'], JSON.stringify(input)));
+
+test('a ranking over more than a page reads every event once, a page at a time', { skip }, () => {
+  // 1400 events: a burst across two adjacent seconds, and the rest spread out.
+  const events = { 100: 450, 101: 450, 40000: 300, 86399: 200 };
+  const { out, requests, page } = savings({ report: 'failures', events });
+  assert.strictEqual(out.failures, 1400);
+  assert.strictEqual(out.by_program.length, 1400, 'no event read twice or skipped');
+  assert.strictEqual(out.truncated, false);
+  assert.ok(page <= 500 && requests.every((limit) => limit === page), `limits ${requests}`);
+});
+
+test('identical parallel calls are each counted', { skip }, () => {
+  const { out } = savings({ report: 'failures', events: { 100: 3 }, same: true });
+  assert.strictEqual(out.failures, 3);
+});
+
+test('a second holding more than a page is reported as truncated', { skip }, () => {
+  const { out } = savings({ report: 'failures', events: { 100: 600 } });
+  assert.strictEqual(out.truncated, true);
+});
+
+const COUNTS = {
+  'source=~"user_.*"': { label: 'tool_name', by: { Bash: 7000 } },
+  'source="hook"': { label: 'decision', by: { reject: 3, accept: 26000 } },
+  'success="false"': { label: 'tool_name', by: { Bash: 6000, Read: 1 } },
+  'tool_result_size_bytes >': { label: 'tool_name', by: { Read: 5500 } },
+};
+
+test('savings all reads no events and reports totals past any page', { skip }, () => {
+  const { out, requests } = savings({ report: 'all', counts: COUNTS });
+  assert.deepStrictEqual(requests, []);
+  assert.deepStrictEqual(
+    [out.prompts_fired, out.failures, out.big_calls, out.hook_decisions, out.truncated],
+    [7000, 6001, 5500, { accept: 26000, reject: 3 }, false]);
+});
+
+test('savings prompts takes its hook decisions from a count, not from events', { skip }, () => {
+  const { out } = savings({ report: 'prompts', events: { 5: 2 }, counts: COUNTS });
+  assert.strictEqual(out.prompts_fired, 2);
+  assert.deepStrictEqual(out.hook_decisions,
+    [{ decision: 'accept', count: 26000 }, { decision: 'reject', count: 3 }]);
+});
+
+// ---------------------------------------------------------------------------
 // savings all — the one shape the rollup writes down and keeps.
 
 const ROLLUP = srcPath('dot_local', 'bin',
   'executable_otel-savings-rollup');
 
 const allInput = (over) => Object.assign({
-  decisions: [bash('git push')],
+  prompts_fired: 1,
+  hooks: { reject: 2 },
   totals: { Bash: 100 },
-  big: [],
-  failures: [bash('ls /nope')],
+  big_calls: 0,
+  failures: 1,
   subst: { jsonq: [1, 1] },
   filters: [{ t: 2000, tool: 'jsonq', in: 1000, out: 10 }],
 }, over);
@@ -816,14 +901,12 @@ test('the rollup guard accepts what savings all actually emits', { skip }, () =>
     `guard ${JSON.stringify(guard[1])} rejects ${JSON.stringify(line.slice(0, 40))}`);
 });
 
-test('savings all carries a capped fetch into the record it keeps', { skip }, () => {
+test('savings all carries a rotated counter file into the record it keeps', { skip }, () => {
   const clean = JSON.parse(drive(['all'], JSON.stringify(allInput())));
   assert.strictEqual(clean.truncated, false);
-  for (const part of ['prompts', 'bytes', 'failures', 'reduction']) {
-    const out = JSON.parse(drive(['all'], JSON.stringify(allInput({ truncated: [part] }))));
-    assert.strictEqual(out.truncated, true,
-      `a capped ${part} fetch must not be written down as a whole count`);
-  }
+  const out = JSON.parse(drive(['all'], JSON.stringify(allInput({ rotated: true }))));
+  assert.strictEqual(out.truncated, true,
+    'a rotated counter file must not be written down as a whole count');
 });
 
 test('reduction flags a rotation that took part of the window with it', { skip }, () => {

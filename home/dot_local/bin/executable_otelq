@@ -94,17 +94,17 @@ MAX_OUTPUT_BYTES = 10 * 1024 * 1024
 _DURATION = re.compile(r"^(\d+)([smhdw])$")
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
-# `savings` fetches raw event lines and aggregates in Python rather than in
-# LogQL. That is not a style preference. Grouping in LogQL forces `bash_command`
+# The `savings` rankings read raw event lines and aggregate in Python rather than
+# in LogQL. That is not a style preference. Grouping in LogQL forces `bash_command`
 # as the key, which holds only the first token of the command — `cd` alone
 # accounts for ~40% of Bash calls, so a per-command ranking built on it
 # attributes work to a directory change instead of to whatever did the work.
-# The full text is in `tool_parameters`, a JSON string *inside* the line, and
-# extracting it there needs a double parse whose every line then carries
-# `__error__="JSONParserErr"` — which Loki refuses to aggregate over unless the
-# aggregation drops the label. Reading the lines and counting here avoids all
-# three problems and is testable without a backend.
-SAVINGS_LIMIT = 5000
+# The full text is in `tool_parameters`, a JSON string, which LogQL cannot parse
+# into a group key here. A figure that is only a count is counted by Loki.
+#
+# One request returns at most this many events: large raw pulls have pushed Loki
+# to its memory limit. _savings_fetch splits the window until every slice fits.
+SAVINGS_PAGE = 500
 
 # What counts as a call worth naming in the bytes report. Below this the volume
 # is real but no single call is the problem, and listing them all would be the
@@ -333,7 +333,8 @@ def limit_warning(result, limit):
         return None
     return (
         f"returned {entries} entries, the --limit; the window may hold more. "
-        "Raise --limit (Loki allows 5000), narrow the query, or page back with --until."
+        "Count with count_over_time or narrow the query first; to read every entry, "
+        "page back with --until."
     )
 
 
@@ -440,25 +441,64 @@ def cmd_ready(ns, now):
     return out
 
 
-def _savings_fetch(selector, since, now, timeout, limit=SAVINGS_LIMIT):
-    """Raw event lines over a window, as the label maps Loki returns.
+_CLAUDE = '{service_name=~"claude-code.*"}'
+_PROMPTS = f'{_CLAUDE} | event_name="tool_decision" | source=~"user_.*"'
+_HOOKS = f'{_CLAUDE} | event_name="tool_decision" | source="hook"'
+_FAILURES = f'{_CLAUDE} | event_name="tool_result" | success="false"'
+_BIG_CALLS = (f'{_CLAUDE} | event_name="tool_result" '
+              f'| tool_result_size_bytes > {BIG_RESULT_BYTES}')
+# What a ranking reads, out of some 40 fields an event carries, tool input included.
+# session_id and event_sequence are not read: they keep each event distinct. Loki
+# returns once any entries that share a timestamp and every kept field, and
+# parallel tool calls do.
+_RANKED_FIELDS = (" | keep tool_name, tool_parameters, error_type, "
+                  "session_id, event_sequence")
 
-    `| json` lifts every event field into the stream labels, so one event is one
-    stream and the caller gets a dict per event without parsing the body again.
+
+def _savings_fetch(selector, since, now, timeout):
+    """Every event `selector` matches over the window, as (events, truncated).
+
+    Each event is the label map Loki returns. A slice that fills a page is split
+    in half and read again, so no request returns more than SAVINGS_PAGE events.
+    `truncated` is True only when one second holds more than a page.
     """
-    start, end = _window(since, now)
-    payload = _get(LOKI, "/loki/api/v1/query_range", {
-        "query": selector,
-        "start": str(int(start)),
-        "end": str(int(end)),
-        "limit": str(limit),
-        "direction": "backward",
-    }, timeout)
-    events = []
+    slices = [tuple(int(t) for t in _window(since, now))]
+    events, truncated = [], False
+    while slices:
+        start, end = slices.pop()
+        payload = _get(LOKI, "/loki/api/v1/query_range", {
+            "query": selector + _RANKED_FIELDS,
+            "start": str(start),
+            "end": str(end),
+            "limit": str(SAVINGS_PAGE),
+            "direction": "backward",
+        }, timeout)
+        page = []
+        for series in (payload.get("data") or {}).get("result") or []:
+            labels = series.get("stream") or {}
+            page.extend(labels for _ in series.get("values") or [])
+        if len(page) >= SAVINGS_PAGE:
+            if end - start > 1:
+                # Loki includes `start` and excludes `end`, so the halves neither
+                # overlap nor leave a gap.
+                middle = (start + end) // 2
+                slices += [(start, middle), (middle, end)]
+                continue
+            truncated = True
+        events.extend(page)
+    return events, truncated
+
+
+def _count_by(label, selector, since, now, timeout):
+    """How many events `selector` matches over the window, per value of `label`."""
+    parse_duration(since)
+    query = f"sum by ({label}) (count_over_time({selector} [{since}]))"
+    payload = _get(LOKI, "/loki/api/v1/query",
+                   {"query": query, "time": str(int(now))}, timeout)
+    counts = {}
     for series in (payload.get("data") or {}).get("result") or []:
-        labels = series.get("stream") or {}
-        events.extend(labels for _ in series.get("values") or [])
-    return events
+        counts[(series.get("metric") or {}).get(label) or "?"] = int(series["value"][1])
+    return counts
 
 
 def _command_of(event):
@@ -568,20 +608,13 @@ def _example_cell(row):
     return cell
 
 
-def report_prompts(events, window, scope):
+def report_prompts(prompts, hooks, window, scope):
     """M1 — the interruption ledger.
 
     Every row is a permission prompt that actually fired and stopped the human.
-    Hook decisions are kept separate: no human was interrupted by those, so
-    folding them in would overstate the cost.
+    `hooks` counts hook decisions by verdict and stays separate: no human was
+    interrupted by those, so folding them in would overstate the cost.
     """
-    hooks, prompts = {}, []
-    for event in events:
-        source = event.get("source") or ""
-        if source == "hook":
-            _tally(hooks, event.get("decision") or "?")
-        elif source.startswith("user_"):
-            prompts.append(event)
     by_program, by_tool = _rank_by_program(prompts)
     return {
         "report": "prompts",
@@ -637,8 +670,8 @@ def report_bytes(totals, big_events, window, threshold, scope):
 
     Totals come from a Loki aggregation rather than a fetch: `tool_name` is a
     real top-level field, so this one grouping is both sound and cheap at any
-    window. The per-call list is a bounded fetch of the individual results over
-    the threshold, which is what names the commands worth bounding.
+    window. The per-call list reads the individual results over the threshold,
+    which is what names the commands worth bounding.
     """
     by_program, _ = _rank_by_program(big_events)
     return {
@@ -833,7 +866,8 @@ def report_subst(counts, window, scope):
     }
 
 
-def report_all(now, window, prompts, byte_report, failures, subst, reduction):
+def report_all(now, window, scope, prompts_fired, hooks, failures, byte_totals,
+               big_calls, subst, reduction):
     """Every headline figure on one line, for the daily rollup to append.
 
     Rankings are deliberately dropped. This shape is written once a day forever,
@@ -844,23 +878,23 @@ def report_all(now, window, prompts, byte_report, failures, subst, reduction):
         "report": "all",
         "generated_at": int(now),
         "window": window,
-        "scope": prompts["scope"],
+        "scope": scope,
         # reduction_ratio comes from a file on this machine, not from Loki.
         "reduction_scope": reduction["scope"],
-        "prompts_fired": prompts["prompts_fired"],
+        "prompts_fired": prompts_fired,
         "hook_decisions": {r["decision"]: r["count"]
-                           for r in prompts["hook_decisions"]},
-        "failures": failures["failures"],
-        "bytes_total": byte_report["bytes_total"],
-        "bytes_by_tool": {r["tool"]: r["bytes"] for r in byte_report["bytes_by_tool"]},
-        "big_calls": byte_report["big_calls"],
+                           for r in _ranked(hooks, "decision")},
+        "failures": failures,
+        "bytes_total": sum(byte_totals.values()),
+        "bytes_by_tool": dict(sorted(byte_totals.items(), key=lambda kv: -kv[1])),
+        "big_calls": big_calls,
         "adoption": {r["preferred"]: r["adoption"] for r in subst["pairs"]},
         "reduction_ratio": reduction["reduction_ratio"],
         "reduction_calls": reduction["calls"],
-        # The rollup keeps this line after the events behind it are gone, so a
-        # capped count recorded as whole can never be caught later.
-        "truncated": any(part.get("truncated")
-                         for part in (prompts, byte_report, failures, reduction)),
+        # Loki counts every other figure whole. The rollup keeps this line after
+        # the counter file has rotated, so a capped count recorded as whole can
+        # never be caught later.
+        "truncated": bool(reduction.get("truncated")),
     }
 
 
@@ -890,8 +924,6 @@ def report_trend(records, window):
         } for d in days],
     }
 
-
-_CLAUDE = '{service_name=~"claude-code.*"}'
 
 # (key, label) for the grouped queries. The keys are the ones
 # tests/fixtures/subagent-cost.json stores, so its refresh script writes this report's
@@ -996,45 +1028,39 @@ def cmd_savings(ns, now):
         return report_trend(
             _read_jsonl(DAILY_METRICS, "generated_at", cutoff, now), ns.since)
 
-    if ns.report == "all":
-        return report_all(
-            now, ns.since,
-            cmd_savings(argparse.Namespace(**{**vars(ns), "report": "prompts"}), now),
-            cmd_savings(argparse.Namespace(**{**vars(ns), "report": "bytes"}), now),
-            cmd_savings(argparse.Namespace(**{**vars(ns), "report": "failures"}), now),
-            cmd_savings(argparse.Namespace(**{**vars(ns), "report": "subst"}), now),
-            cmd_savings(argparse.Namespace(**{**vars(ns), "report": "reduction"}), now))
-
     if ns.report == "subst":
         counts = {name: (_count_matching(preferred, ns.since, now, ns.timeout),
                          _count_matching(replaced, ns.since, now, ns.timeout))
                   for name, preferred, _label, replaced in SUBSTITUTIONS}
         return report_subst(counts, ns.since, loki_scope())
 
+    window = (ns.since, now, ns.timeout)
+    if ns.report == "all":
+        part = argparse.Namespace(**{**vars(ns), "report": "subst"})
+        subst = cmd_savings(part, now)
+        part.report = "reduction"
+        return report_all(
+            now, ns.since, loki_scope(),
+            sum(_count_by("tool_name", _PROMPTS, *window).values()),
+            _count_by("decision", _HOOKS, *window),
+            sum(_count_by("tool_name", _FAILURES, *window).values()),
+            _bytes_by_tool(*window),
+            sum(_count_by("tool_name", _BIG_CALLS, *window).values()),
+            subst, cmd_savings(part, now))
+
     if ns.report == "bytes":
-        fetched = _savings_fetch(
-            '{service_name=~"claude-code.*"} | json | event_name="tool_result" '
-            f'| tool_result_size_bytes > {BIG_RESULT_BYTES}',
-            ns.since, now, ns.timeout)
-        payload = report_bytes(_bytes_by_tool(ns.since, now, ns.timeout),
-                               fetched, ns.since, BIG_RESULT_BYTES, loki_scope())
+        fetched, truncated = _savings_fetch(_BIG_CALLS, *window)
+        payload = report_bytes(_bytes_by_tool(*window), fetched, ns.since,
+                               BIG_RESULT_BYTES, loki_scope())
     elif ns.report == "failures":
-        fetched = _savings_fetch(
-            '{service_name=~"claude-code.*"} | json | event_name="tool_result" '
-            '| success="false"',
-            ns.since, now, ns.timeout)
+        fetched, truncated = _savings_fetch(_FAILURES, *window)
         payload = report_failures(fetched, ns.since, loki_scope())
     else:
-        # Filter in the selector, not in Python. Fetching every decision and
-        # discarding the auto-approved ones blows the entry limit long before
-        # the window ends — 7d is ~15k decisions but only ~600 prompts — and
-        # silently reports a fraction of the real count as if it were the whole.
-        fetched = _savings_fetch(
-            '{service_name=~"claude-code.*"} | json | event_name="tool_decision" '
-            '| source=~"user_.*|hook"',
-            ns.since, now, ns.timeout)
-        payload = report_prompts(fetched, ns.since, loki_scope())
-    payload["truncated"] = len(fetched) >= SAVINGS_LIMIT
+        # Hook decisions outnumber prompts many times over, so Loki counts them.
+        fetched, truncated = _savings_fetch(_PROMPTS, *window)
+        payload = report_prompts(fetched, _count_by("decision", _HOOKS, *window),
+                                 ns.since, loki_scope())
+    payload["truncated"] = truncated
     return payload
 
 
@@ -1072,7 +1098,8 @@ def _truncation_note(payload):
     the warning has to arrive before the numbers do."""
     if not payload.get("truncated"):
         return []
-    return [f"!\ttruncated at {SAVINGS_LIMIT} events — narrow --since"]
+    return [f"!\ttruncated: more than {SAVINGS_PAGE} events in one second, "
+            "so some are missing"]
 
 
 def _savings_rows(payload):

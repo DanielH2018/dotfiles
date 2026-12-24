@@ -140,8 +140,7 @@ Loki's memory limit, and Loki stalled for minutes.
   200 or less. A larger `--limit` needs `--since 24h` or less.
 - Run one query per Bash call, and wait for its result before the next. Do not chain, background
   or issue queries in parallel.
-- When `otelq` warns that it returned the whole `--limit` and says to raise it, aggregate or
-  narrow the query instead.
+- When `otelq` warns that it returned the whole `--limit`, aggregate or narrow the query.
 
 **`event_name` and `session_id` are structured metadata, not stream labels.** They select
 nothing inside `{...}` and must be filtered after a pipe:
@@ -173,9 +172,9 @@ The hook completion event is `hook_execution_complete`, not `hook_execution_end`
 node holding Loki, they report zero for the machine that did the work. Run those two on the
 machine being measured; every other `savings` subcommand goes where Loki is.
 
-**`savings prompts` truncates at 5000 events** and says so in a row that is easy to skim
-past. At `--since 7d` it reported 210 prompts against a true 487. For a count, aggregate
-`tool_decision` by `source`; keep `savings prompts` for composition, at `--since 24h`.
+**`savings prompts`, `failures` and `bytes` read every matching event,** in requests of
+at most 500. A wider window means more requests, so run them at `--since 24h`. `savings all`
+returns the headline counts without reading events.
 
 **In auto mode, `source=config` merges two outcomes.** It covers both a matched allow rule and
 a classifier allow, and only `classifier_verdict` separates them. Group by all three fields:
@@ -254,8 +253,8 @@ change between releases, so a step that returns nothing gets the enumerate query
 *Writing the query* before it is reported as zero.
 
 1. **Savings headlines.** The tooling rules have their own analyser; start there. Run each
-   line as its own Bash call. `failures`, `bytes` and `prompts` fetch raw events, so they take
-   `--since 24h` in place of the 7d window.
+   line as its own Bash call. `failures`, `bytes` and `prompts` read every matching event, so
+   they take `--since 24h` in place of the 7d window.
 
    ```bash
    otelq savings reduction --rows       # bytes the filter tools removed
