@@ -31,6 +31,11 @@ so for a plain Agent call tier is the lever: `model: 'sonnet'` for bulk context-
 judgment in it, the top tier reserved for your own synthesis. Bump a single subagent up only when
 its subtask genuinely needs the stronger reasoning.
 
+**State the price of a large run before it starts.** Before a Workflow or a fan-out of more than
+about 20 agents, write one line that says what share of the weekly allowance the run should use, and
+what that estimate rests on, such as the cost of a similar run. The line is a statement, not a
+question, so start the run in the same turn.
+
 **Every subagent brief carries:** one core objective; background on how it fits the whole; which tools
 to use (for internal questions, prefer internal MCP sources over the web); the expected output format;
 and the time budget described below, with no tool-call count. A small count shown to the agent makes
