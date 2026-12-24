@@ -254,12 +254,13 @@ change between releases, so a step that returns nothing gets the enumerate query
 *Writing the query* before it is reported as zero.
 
 1. **Savings headlines.** The tooling rules have their own analyser; start there. Run each
-   line as its own Bash call, because several of them fetch raw events.
+   line as its own Bash call. `failures`, `bytes` and `prompts` fetch raw events, so they take
+   `--since 24h` in place of the 7d window.
 
    ```bash
-   otelq savings all --rows
-   otelq savings failures --rows        # the retry tax
-   otelq savings bytes --rows           # where context goes
+   otelq savings reduction --rows       # bytes the filter tools removed
+   otelq savings failures --since 24h --rows   # the retry tax
+   otelq savings bytes --since 24h --rows      # where context goes
    otelq savings subst --rows           # is the substitution rule holding
    otelq savings prompts --since 24h --rows
    otelq savings subagents --rows
