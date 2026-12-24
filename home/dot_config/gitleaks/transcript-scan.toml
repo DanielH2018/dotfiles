@@ -38,7 +38,7 @@ disabledRules = ["generic-api-key"]
 [[rules]]
 id = "riot-api-key"
 description = "Riot Games API key"
-regex = '''\bRGAPI-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b'''
+regex = '''RGAPI-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b'''
 keywords = ["rgapi-"]
 
 # The suite's own fixtures. Neither string has ever been a credential — both are synthetic

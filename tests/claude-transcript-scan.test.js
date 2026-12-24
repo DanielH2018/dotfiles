@@ -646,7 +646,8 @@ test('both shipped rulesets flag a bare Riot key and pass its documented placeho
     const placeholder = writeTranscript(sb, 'placeholder.jsonl', '[[ $K == RGAPI-* ]] || RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
     const clean = run(['--session', placeholder], sb, env);
     assert.strictEqual(clean.status, 0, `${path.basename(cfg)}: ${clean.stdout}${clean.stderr}`);
-    const real = writeTranscript(sb, 'riot.jsonl', `RGAPI-${crypto.randomUUID()}`);
+    // An escaped newline puts a word character, `n`, right before the key.
+    const real = writeTranscript(sb, 'riot.jsonl', `key:\\nRGAPI-${crypto.randomUUID()}`);
     const r = run(['--session', real], sb, env);
     assert.strictEqual(r.status, 1, `${path.basename(cfg)}: ${r.stdout}${r.stderr}`);
     assert.match(fs.readFileSync(sb.log, 'utf8'), /"rule":"riot-api-key"/);
