@@ -131,6 +131,18 @@ Four shapes return a well-formed result that is wrong rather than an error, so t
 "nothing to report" and end the investigation. All four did exactly that on 2026-08-23; the
 first two hid 116 real hook failures, and the last two inverted a headline finding.
 
+**Bound what a query loads into Loki.** On 2026-12-16 the raw pulls of one review filled
+Loki's memory limit, and Loki stalled for minutes.
+
+- To count or group, aggregate with a LogQL metric query, as an instant query without
+  `--stream`: `sum by (<field>) (count_over_time({...} | ... [7d]))`.
+- Pull raw events only to read examples. On a window longer than a day, keep `--limit` at
+  200 or less. A larger `--limit` needs `--since 24h` or less.
+- Run one query per Bash call, and wait for its result before the next. Do not chain, background
+  or issue queries in parallel.
+- When `otelq` warns that it returned the whole `--limit` and says to raise it, aggregate or
+  narrow the query instead.
+
 **`event_name` and `session_id` are structured metadata, not stream labels.** They select
 nothing inside `{...}` and must be filtered after a pipe:
 
@@ -241,7 +253,8 @@ Every query here was checked against live data on 2026-10-09. The event and fiel
 change between releases, so a step that returns nothing gets the enumerate query from
 *Writing the query* before it is reported as zero.
 
-1. **Savings headlines.** The tooling rules have their own analyser; start there.
+1. **Savings headlines.** The tooling rules have their own analyser; start there. Run each
+   line as its own Bash call, because several of them fetch raw events.
 
    ```bash
    otelq savings all --rows
