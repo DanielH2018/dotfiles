@@ -33,6 +33,14 @@
 useDefault = true
 disabledRules = ["generic-api-key"]
 
+# gitleaks ships no rule for a Riot Games API key, whose shape is `RGAPI-` and a UUID. Mirrored in
+# transcript-scan-loki.toml.
+[[rules]]
+id = "riot-api-key"
+description = "Riot Games API key"
+regex = '''\bRGAPI-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b'''
+keywords = ["rgapi-"]
+
 # The suite's own fixtures. Neither string has ever been a credential — both are synthetic
 # `ghp_` shapes written to prove the scanner can go red, and they live in
 # tests/claude-transcript-scan.test.js.

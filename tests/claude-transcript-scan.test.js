@@ -639,6 +639,20 @@ test('both shipped rulesets still flag a real-shaped Cloudflare token and Discor
   }
 });
 
+test('both shipped rulesets flag a bare Riot key and pass its documented placeholder', { skip }, () => {
+  for (const cfg of [SHIPPED, SHIPPED_LOKI]) {
+    const sb = sandbox();
+    const env = { CLAUDE_TRANSCRIPT_GITLEAKS_CONFIG: cfg };
+    const placeholder = writeTranscript(sb, 'placeholder.jsonl', '[[ $K == RGAPI-* ]] || RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
+    const clean = run(['--session', placeholder], sb, env);
+    assert.strictEqual(clean.status, 0, `${path.basename(cfg)}: ${clean.stdout}${clean.stderr}`);
+    const real = writeTranscript(sb, 'riot.jsonl', `RGAPI-${crypto.randomUUID()}`);
+    const r = run(['--session', real], sb, env);
+    assert.strictEqual(r.status, 1, `${path.basename(cfg)}: ${r.stdout}${r.stderr}`);
+    assert.match(fs.readFileSync(sb.log, 'utf8'), /"rule":"riot-api-key"/);
+  }
+});
+
 test('the shipped Loki ruleset drops a snake_case identifier quoted in prose', { skip }, () => {
   const sb = sandbox();
   const env = stubOtelq(sb, lokiPayload({ tool_input: JSON.stringify({ file_path: '/x/y.md', old_string: SNAKE_IN_PROSE }) }));

@@ -19,6 +19,14 @@
 [extend]
 useDefault = true
 
+# gitleaks ships no rule for a Riot Games API key, whose shape is `RGAPI-` and a UUID. Mirrored
+# from transcript-scan.toml.
+[[rules]]
+id = "riot-api-key"
+description = "Riot Games API key"
+regex = '''\bRGAPI-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b'''
+keywords = ["rgapi-"]
+
 # An SSH public-key fingerprint. `git log --show-signature` and `ssh-keygen -l` print
 # `SHA256:` followed by 43 base64 characters, and a transcript carries that line every time
 # a session verifies a signed commit. The fingerprint is a hash of the PUBLIC key.
