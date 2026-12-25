@@ -395,16 +395,18 @@ def second_verdict(
         return NONE
     old = decider.deny_py
     before = signal.signal(signal.SIGALRM, _out_of_time)
+    # The outer try also catches an alarm that comes while the inner one turns it off.
     try:
-        signal.setitimer(signal.ITIMER_REAL, SECOND_LOOK_SECONDS)
-        v = old(command, cwd, env, background)
-        return merge(v, wrapped_verdict(command, cwd, env, background, old))
+        try:
+            signal.setitimer(signal.ITIMER_REAL, SECOND_LOOK_SECONDS)
+            v = old(command, cwd, env, background)
+            return merge(v, wrapped_verdict(command, cwd, env, background, old))
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, before)
     except _OutOfTime:
         reason = "claude-guard: this has too many commands to check in time."
         return Verdict("ask", "second-look", reason)
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, before)
 
 
 def _runs_unreviewed(event: PreToolUseEvent, command: str, env: Mapping[str, str]) -> bool:
@@ -448,9 +450,9 @@ def rule_verdict(
     guard: decider.Guard,
 ) -> Verdict:
     """The merged verdict of the deny rules pre_tool_use runs inside its fail-closed try:
-    `guard`'s, then the footgun, awk, worktree-escape, read-only-agent, homelab-deploy,
-    hand-wait and wrapper checks. Raises what any of them raises."""
-    rules = guard(command, cwd, env, background)
+    `guard`'s, then the guard-choice, footgun, awk, worktree-escape, read-only-agent,
+    homelab-deploy, hand-wait and wrapper checks. Raises what any of them raises."""
+    rules = merge(guard(command, cwd, env, background), decider.choice_verdict(command))
     rules = merge(merge(rules, footgun(command)), awk_verdict(command))
     rules = merge(rules, escape_verdict(command, cwd))
     rules = merge(rules, read_only_agent_verdict(agent_type, command, env))

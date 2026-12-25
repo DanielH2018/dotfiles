@@ -738,11 +738,23 @@ def _passed_as_typed(token: str) -> bool:
     return len(words) == 1 and words[0].literal and words[0].text == token
 
 
+_LEAD_IN = re.compile(
+    r"(?:(?:time|command|builtin|exec|if|then|elif|else|while|until|do|!|\{)(?:\s+-p)?(?=\s|$)"
+    r"|\()\s*"
+)
+_ONLY_SYNTAX = re.compile(r"(?:for|select|case)\s.*|(?:fi|done|esac|[})])(?!\S).*|", re.DOTALL)
+
+
 def command_in(segment: str) -> str:
-    """The command `segment` runs, without a loop keyword, assignments or a wrapper such as
-    `timeout 5` before it."""
-    bare = _bare_command(segment.strip(WS))
-    return unwrap_wrapper(bare) or bare
+    """The command `segment` runs, without the keywords, assignments and wrappers such as
+    `timeout 5` before it. Empty when there is none, or when a wrapper hides it."""
+    text = segment.strip()
+    while True:
+        bare = _bare_command(text[lead.end() :] if (lead := _LEAD_IN.match(text)) else text)
+        inner = unwrap_wrapper(bare) or ""
+        if inner == text:
+            return "" if _ONLY_SYNTAX.fullmatch(text) else text
+        text = inner
 
 
 def unwrap_wrapper(segment: str) -> str | None:

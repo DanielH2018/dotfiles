@@ -30,11 +30,11 @@ which chezmoi does not manage. The core decides where that file holds the word `
 
 - **To let the core decide,** run `claude-guard decider core`. It first runs the real hook on a
   copy of the package, with calls to refuse, ask about and leave alone and with a judge that
-  hangs. When an answer is wrong, it changes nothing. Inside a Claude session the command
-  refuses.
+  hangs. When an answer is wrong, it changes nothing. The hook refuses this command from a
+  session, and so does the command itself.
 - **To go back to `deny.py`,** run `rm ~/.local/share/claude-guard/claude_guard/decider` in your
   own terminal. The next call in every session of that user follows it. The triage and Renovate
-  agents follow it from their next run. The hook refuses this command from a session.
+  agents follow it from their next run. The hook refuses this command from a session too.
 
 While the core decides:
 

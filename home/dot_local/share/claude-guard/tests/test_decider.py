@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -119,7 +120,17 @@ def test_deny_py_still_stops_a_call_the_read_only_check_would_approve(env, core,
     assert answer(env, command="cat Foo") == "allow"
 
 
-@pytest.mark.parametrize("command", ["sed -n '1e id' a > b", "timeout 5 sed -n '1e id' a"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -n '1e id' a > b",
+        "timeout 5 sed -n '1e id' a",
+        "LANG=C time -p sed -n '1e id' a",
+        "(command sed -n '1e id' a)",
+        "if ls; then sed -n '1e id' a; fi",
+        "for i in 1; do ! sed -n '1e id' a; done",
+    ],
+)
 @pytest.mark.parametrize("file", ["repo/.claude/settings.json", "repo/.claude/settings.local.json"])
 def test_deny_py_still_stops_a_call_that_a_projects_rule_would_let_run(
     env, core, tmp_path, file, command
@@ -130,6 +141,11 @@ def test_deny_py_still_stops_a_call_that_a_projects_rule_would_let_run(
     for project in ("repo", "repo/.claude/worktrees/one"):
         there = env | {"CLAUDE_PROJECT_DIR": str(tmp_path / project)}
         assert answer(there, command=command) == "deny"
+
+
+def test_deny_py_still_answers_for_a_wrapper_that_cannot_be_read(env, core):
+    assert answer(env, command=f"timeout --kill-after 5 9 {RUNS_A_PROGRAM}") == "deny"
+    assert answer(env, command="timeout --kill-after 5 9 mkdir -p build") is None
 
 
 def test_deny_py_still_answers_where_the_settings_cannot_be_read(env, core, tmp_path):
@@ -160,6 +176,30 @@ def test_a_call_that_deny_py_cannot_check_in_time_asks(env, core, monkeypatch, t
     assert answer(env, command="echo '" + "some words here\n" * 600 + "'") != "ask"
     monkeypatch.setattr(hook, "SECOND_LOOK_SECONDS", 0.05)
     assert answer(env, command="\n".join(["sed -n 1p a"] * 300)) == "ask"
+
+
+def test_an_alarm_that_comes_while_the_timer_is_turned_off_asks(env, core, monkeypatch, tmp_path):
+    allow(tmp_path, "Bash(sed:*)")
+    real = hook.signal.setitimer
+
+    def late(which, seconds):
+        real(which, 0)
+        if not seconds:
+            hook._out_of_time()
+
+    monkeypatch.setattr(hook.signal, "setitimer", late)
+    assert answer(env, command="sed -n '1p;2p' a > /tmp/b") == "ask"
+
+
+@pytest.mark.parametrize("decided_by", ["core", "deny.py"])
+@pytest.mark.parametrize(
+    "typed", ["claude-guard decider core", "ssh h 'claude-guard decider core'"]
+)
+def test_a_session_cannot_choose_the_core_here_or_over_ssh(env, setting, decided_by, typed):
+    setting.write_text(decided_by)
+    assert answer(env, command=typed) == "deny"
+    assert not hook.decide(typed, env["HOME"], env).allow
+    assert answer(env, command=typed.replace(" core", "")) != "deny"
 
 
 def test_a_failure_in_the_last_step_asks(env, core, monkeypatch):
@@ -222,7 +262,10 @@ def installed(env, tmp_path, monkeypatch):
     return package
 
 
-def test_the_core_is_chosen_after_it_passes_through_the_real_hook(installed, capsys):
+def test_the_core_is_chosen_after_it_passes_through_the_real_hook(installed, capsys, monkeypatch):
+    # The claude user's sync service has this TMPDIR.
+    monkeypatch.setenv("TMPDIR", "/tmp")
+    monkeypatch.setattr(tempfile, "tempdir", None)
     assert cli.main(["decider"]) == 0
     assert "deny.py decides" in capsys.readouterr().out
     assert cli.main(["decider", "core"]) == 0
@@ -250,7 +293,7 @@ def test_the_setting_is_taken_back_when_the_installed_hook_does_not_follow_it(
     assert not (installed / "decider").exists()
 
 
-def test_a_session_cannot_choose_the_core(installed, monkeypatch, capsys):
+def test_the_command_refuses_inside_a_session(installed, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDECODE", "1")
     assert cli.main(["decider", "core"]) == 1
     assert "Ask the user" in capsys.readouterr().err

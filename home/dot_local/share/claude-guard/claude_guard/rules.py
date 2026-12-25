@@ -309,7 +309,7 @@ def user_settings(env: Mapping[str, str]) -> dict | None:
 def may_run_unasked(segments: Iterable[str], env: Mapping[str, str]) -> bool:
     """Whether Claude Code may run a command made of `segments` without asking anyone, because
     an allow rule covers each or it only reads. A project's rules count, and so do those of the
-    checkout a worktree belongs to.
+    checkout a worktree belongs to. An empty segment runs nothing that is known.
 
     It says yes at least as often as Claude Code does, so it can show where a check is needed
     and never that a command is safe."""

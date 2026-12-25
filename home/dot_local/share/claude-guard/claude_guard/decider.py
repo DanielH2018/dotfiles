@@ -11,6 +11,7 @@ both guards refuse a session's write to it.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -91,6 +92,18 @@ def _merged(answers: tuple[Refuse, ...]) -> Verdict:
     return Verdict(kind, told[0].rule, "\n".join(answer.message for answer in told))
 
 
+_CHOICE = re.compile(r"claude[-_]guard\S*\s+decider\s+(?:--\s+)?[\"']?core\b")
+
+
+def choice_verdict(command: str) -> Verdict:
+    """A deny for text that would let the core decide. `choose_core` refuses inside a session
+    too, but it cannot tell that a session is behind an ssh call."""
+    if not _CHOICE.search(command):
+        return NONE
+    reason = "Blocked: only the user chooses which guard decides. Ask them to run it."
+    return Verdict("deny", "guard-choice", reason)
+
+
 # What a working core answers through the real hook. deny.py refuses a program held in a variable
 # and the core does not, so that call shows which of them answered.
 _UNKNOWN = {"command": '"$TOOL" --version'}
@@ -110,9 +123,11 @@ def smoke(shim: Path, env: Mapping[str, str]) -> list[str]:
     """Runs `shim` on a copy of this package in which the core decides, then on the copy with the
     setting deleted, then on one that hangs. Returns what went wrong."""
     with tempfile.TemporaryDirectory(prefix="claude-guard-smoke-") as folder:
-        package = Path(folder) / PACKAGE.name
+        # As deep as the installed package is, because a module reads its fifth parent folder.
+        home = Path(folder, ".local/share/claude-guard")
+        package = home / PACKAGE.name
         shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
-        there = {**env, "CLAUDE_GUARD_HOME": folder, "CLAUDE_GUARD_CORE_LOG": "0"}
+        there = {**env, "CLAUDE_GUARD_HOME": str(home), "CLAUDE_GUARD_CORE_LOG": "0"}
         setting = package / SETTING.name
         setting.write_text(CORE)
         found = [
