@@ -2913,11 +2913,7 @@ def test_the_whole_corpus_is_not_silently_small():
 # --- sudo at any command position (dotfiles #863) -------------------------------------------
 #
 # The settings deny `Bash(sudo:*)` covers sudo as typed; this rule covers the other spellings.
-# The two tables are the spec: the rule refuses every sudo except `sudo -n <wrapper>` followed
-# by plain argument words, on which it has no view. A bypass found in review becomes a row here,
-# not a sentence.
-
-W = "/usr/local/sbin/homelab-takeover-check"
+# The two tables are the spec. A bypass found in review becomes a row here, not a sentence.
 
 # An executor runs its command word as the shell would, so an expansion in that word is
 # refused as a bare `$X -n true` is, under the variable message. A `read` keeps `X`
@@ -3003,25 +2999,14 @@ SUDO_REFUSE = [
     f"python3 - <<'EOF'\n{PLANT.format('x.md', 'sudo id')}EOF\npython3 x.md",
     "python3 -c \"print('sudo id')\" > x.md; python3 -m json.tool x.md",
     # another option or order
-    f"sudo {W}",
-    f"sudo -E -n {W}",
-    f"sudo -u root -n {W}",
-    f"sudo -n -E {W}",
-    f"sudo -n -u root {W}",
     "sudo -s",
     "sudo -i",
     "sudo bash",
     "sudo -n true",
     "sudo",
     "sudo -n",
-    f"sudo -n {W} --label L ; sudo -n true",
-    f"sudo -n {W} && sudo -n true",
-    f"FOO=1 sudo -n {W}",
-    f"PATH=/tmp sudo -n {W}",
-    f"sudo -n {W} --label 'a b'",
-    f"sudo -n sudo -n {W}",
+    "FOO=1 sudo -n true",
     # sudo reached through a prefix
-    f"env sudo -n {W}",
     "env sudo -n true",
     "env -i sudo -n true",
     "env -u HOME sudo -n true",
@@ -3043,7 +3028,6 @@ SUDO_REFUSE = [
     "watch sudo -n true",
     "builtin exec sudo -n true",
     "/usr/bin/sudo -n true",
-    f"/usr/bin/sudo -n {W}",
     "../../usr/bin/sudo -n true",
     "\\sudo -n true",
     '"sudo" -n true',
@@ -3054,7 +3038,6 @@ SUDO_REFUSE = [
     "sh -c 'sudo -n true'",
     "sh -lc 'sudo -n true'",
     "zsh -c 'ls; sudo -n true'",
-    f"bash -c 'sudo -n {W}'",
     "env bash -c 'sudo -n true'",
     "timeout 5 sh -c 'sudo -n true'",
     "eval 'sudo -n true'",
@@ -3085,25 +3068,6 @@ SUDO_REFUSE = [
     "2>/dev/null sudo -n true",
     "2>&1 sudo -n true",
     "f() { sudo -n true; }; f",
-    # an argument the wrapper line must not carry
-    f"sudo -n {W} $(id)",
-    f"sudo -n {W} `id`",
-    f"sudo -n {W} <(id)",
-    f"sudo -n {W} --label x > /tmp/out",
-    f"sudo -n {W} --label x >> /tmp/out",
-    f"sudo -n {W} --label x 2>&1",
-    f"sudo -n {W} --label x < /tmp/in",
-    f"sudo -n {W} $HOME",
-    f"sudo -n {W} --src ~/x",
-    f"sudo -n {W} --src /tmp/*",
-    f"sudo -n {W} --src {{a,b}}",
-    f"sudo -n {W} --label 'a;b'",
-    f"sudo -n {W} --label 'a|b'",
-    f"sudo -n {W} --label 'a&b'",
-    f'sudo -n {W} --label "a>b"',
-    f'sudo -n {W} --label "a$b"',
-    f"sudo -n {W} <<< x",
-    f"sudo -n {W} <<EOF\nx\nEOF",
     "sudo\\\n -n true",
     "su\\\ndo -n true",
     "coproc sudo -n true",
@@ -3122,7 +3086,6 @@ SUDO_REFUSE = [
     "case x in $(sudo id)) true;; esac",
     "(true; su*)",
     "s?do -n true",
-    f"case x in a) sudo -n {W};; esac",
     "tee >(sudo -n true) < /dev/null",
     "env -- sudo -n true",
     "env FOO=bar sudo -n true",
@@ -3137,13 +3100,6 @@ SUDO_REFUSE = [
     "bash -ic 'sudo -n true'",
     "/bin/bash -c 'sudo -n true'",
     "find / -name x -execdir sudo -n true ;",
-    # a different path
-    f"sudo -n {W}2",
-    "sudo -n /tmp/homelab-takeover-check",
-    "sudo -n ./homelab-takeover-check",
-    "sudo -n homelab-takeover-check",
-    "sudo -n /usr/local/sbin/../sbin/homelab-takeover-check",
-    "sudo -n /usr/local/bin/homelab-takeover-check",
     # an expansion that could spell sudo
     "$S -n true",
     '"$S" -n true',
@@ -3168,12 +3124,10 @@ SUDO_REFUSE = [
     "python3.11 -c \"import os; os.system('sudo id')\"",
     "uv run bash -c 'sudo id'",
     "npx sh -c 'sudo id'",
-    # npm runs the value of -c / --call as a shell command line, where even the allowed line
-    # is nested and refused
+    # npm runs the value of -c / --call as a shell command line
     "npx -c 'sudo -n true'",
     "npm exec --call 'doas id'",
     "npx -yc 'sudo -n true'",
-    f"npx -c 'sudo -n {W}'",
     "uv run npx -c 'sudo id'",
     "`echo sudo` -n true",
     # other escalators
@@ -3263,22 +3217,6 @@ SUDO_PASS = [
     "cd docs && python3 -c \"open('x.md', 'w').write('sudo id')\" 2>&1 | tail -3",
     "python3 -c \"print('run sudo id by hand')\" > notes.md",
     "uv run python - <<'EOF'\nimport re\ns = open('f').read()\nprint(re.sub('x', 'sudo', s))\nEOF",
-    f"sudo -n {W}",
-    f"sudo -n {W} --help",
-    f"sudo -n {W} --label L",
-    f"sudo -n {W} --label d5-flip --render /tmp/render --src /home/ubuntu/server/ansible",
-    f"sudo -n {W} --tags a,b",
-    f"sudo -n {W} --label=L --tags=a,b",
-    f"sudo -n {W} --label 'L'",
-    f'sudo -n {W} --label "L"',
-    f"sudo -n {W} --src ./rel/dir -- x@y+z:1.2_3",
-    f"sudo -n {W} --label L &",
-    f"sudo -n {W} --label L | cat",
-    f"sudo -n {W} --label L ; id",
-    f"sudo -n {W} --label L && echo done",
-    f"ls; sudo -n {W} --help",
-    f"ls\nsudo -n {W} --help",
-    f"true && sudo -n {W} --label L",
     # /usr/bin/time's format string is not a command line (2026-10-24)
     'for f in a b; do /usr/bin/time -f "$f %es" uv run pytest -q $f; done',
     '/usr/bin/time -o /tmp/t -f "[$a] %e s" make',
@@ -3297,7 +3235,6 @@ SUDO_PASS = [
     "which sudo",
     "command -v sudo",
     "type sudo",
-    "ls /usr/local/sbin/homelab-takeover-check",
     "cat /etc/sudoers.d/homelab",
     "git commit -m 'drop the sudo deny on daniel-box'",
     "timeout 5 git commit -m 'no sudo here'",
@@ -3377,21 +3314,19 @@ SUDO_PASS = [
     "S=git; echo '$S'; $S status",
     "grep -n x f | head; GL=/opt/bin/gitleaks; $GL version",
     "hash -p /usr/bin/git g; alias ll='ls -l'",
-    # the takeover-check shim's own line, piped and with a $PWD path (2026-10-24)
-    'takeover-check --label 5707 --render "$PWD/.fanout/render" --src . --tags a,b 2>&1 | tail -60',
     "false && true; X=git; $X status",
     'export PATH="/opt/bin:$PATH"; for py in python3.14 python3.12; do $py -V; done',
 ]
 
 
 @pytest.mark.parametrize("command", SUDO_REFUSE)
-def test_a_sudo_other_than_the_takeover_wrapper_line_is_refused(command):
+def test_sudo_at_any_command_position_is_refused(command):
     v = d.deny(command, "", ENV)
     assert (v.kind, v.rule) == ("deny", "sudo-boundary")
 
 
 @pytest.mark.parametrize("command", SUDO_PASS)
-def test_the_takeover_wrapper_line_and_sudo_as_text_is_no_decision(command):
+def test_sudo_as_text_is_no_decision(command):
     assert d.deny(command, "", ENV) == d.NONE
 
 
@@ -3445,8 +3380,6 @@ ROUTED = [
     ("python3 -c 'import os; os.environ[\"GITHUB_TOKEN\"]'", "secret-env", "Edit"),
     ("bash -c 'sudo id'", "sudo-boundary", "Edit"),
     ("ls | xargs -I{} sh -c 'echo {}' | sh", "pipe-to-shell", "while IFS= read"),
-    ("sudo -n /usr/local/sbin/homelab-takeover-check --help 2>&1 | head -20", "sudo-boundary",
-     "`takeover-check`"),
     ("sudo -n /usr/local/sbin/homelab-rootq ufw", "sudo-boundary", "run `rootq`"),
     ("sudo -n true", "sudo-boundary", "run `rootq`"),
     ("find . -name '*.py' -exec grep -l x {} +", "find-exec", "xargs -0 grep -l"),

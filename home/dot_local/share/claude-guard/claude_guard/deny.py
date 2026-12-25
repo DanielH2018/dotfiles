@@ -3571,10 +3571,7 @@ def machine_config_write(sc: Scan, target: str) -> Verdict | None:
 # --- sudo at any command position (dotfiles #863) -----------------------------------------------
 
 # The settings deny `Bash(sudo:*)` matches sudo as typed at the start of a command. This rule
-# refuses the spellings that deny cannot see, such as sudo behind a wrapper or a shell. It has
-# no view on the takeover-check line itself, which the settings deny refuses.
-SUDO_WRAPPER = "/usr/local/sbin/homelab-takeover-check"
-_SUDO_ARG = re.compile(r"^[A-Za-z0-9_./,=:@+-]+$")
+# refuses the spellings that deny cannot see, such as sudo behind a wrapper or a shell.
 _ESCALATORS = frozenset({"sudo", "sudoedit", "sudo-rs", "doas", "pkexec", "su", "run0"})
 _SHELLS = frozenset(
     {"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "fish", "csh", "tcsh", "eval", "busybox"}
@@ -3849,12 +3846,11 @@ def _loose_hit(s: str) -> bool:
     return any(posixpath.basename(p) in _ESCALATORS for p in _LOOSE_SPLIT.split(s) if p)
 
 
-def _command_lines(words: list[str]) -> tuple[list[list[str]], bool, list[str]]:
-    """(the simple commands, whether any redirect appeared, here-string operands). A redirect
-    and its operand are dropped, so `2>/dev/null sudo` leaves `sudo` in command position."""
+def _command_lines(words: list[str]) -> tuple[list[list[str]], list[str]]:
+    """(the simple commands, here-string operands). A redirect and its operand are dropped, so
+    `2>/dev/null sudo` leaves `sudo` in command position."""
     cmds: list[list[str]] = []
     cur: list[str] = []
-    redirected = False
     here: list[str] = []
     i = 0
     while i < len(words):
@@ -3865,7 +3861,6 @@ def _command_lines(words: list[str]) -> tuple[list[list[str]], bool, list[str]]:
                 cmds.append(cur)
                 cur = []
                 continue
-            redirected = True
             if cur and cur[-1].isdigit():
                 cur.pop()
             if i < len(words):
@@ -3875,7 +3870,7 @@ def _command_lines(words: list[str]) -> tuple[list[list[str]], bool, list[str]]:
             continue
         cur.append(w)
     cmds.append(cur)
-    return cmds, redirected, here
+    return cmds, here
 
 
 def _is_interpreter(name: str) -> bool:
@@ -4047,14 +4042,11 @@ def _segment_sudo(
     text: str,
     heredocs: tuple[str, ...],
     depth: int,
-    nested: bool,
     quoted: tuple[bool, ...] = (),
     contained: bool = False,
 ) -> int:
-    """The rank of what one segment runs: an escalator other than the one allowed command
-    line, a payload nested too deep to read (`_sudo_text`), a command word only an
-    expansion names, or none of them. The allowed line counts only
-    as a whole top-level segment: inside a payload or a substitution it is refused too.
+    """The rank of what one segment runs: an escalator, a payload nested too deep to read
+    (`_sudo_text`), a command word only an expansion names, or none of them.
     `quoted` holds whether each heredoc's delimiter is quoted, as the parse reports it.
     `contained` is whether no other segment of the command can run a file this one writes
     (`_contained_inert_sources`)."""
@@ -4073,7 +4065,7 @@ def _segment_sudo(
         words = list(lex)
     except ValueError:
         return _SUDO_ESCALATES if _loose_hit(text) else _SUDO_CLEAN
-    cmds, redirected, here = _command_lines(words)
+    cmds, here = _command_lines(words)
     # A closed-shape Python program that provably starts no process (`_inert_source`) holds
     # `sudo` only as text it writes or compares, so its word search is skipped.
     inert_source = (
@@ -4110,22 +4102,10 @@ def _segment_sudo(
         spelled = (brace_unquoted and _BRACE_LIST.search(name)) or (
             any(c in name for c in "*?[") and any(fnmatch.fnmatchcase(e, name) for e in _ESCALATORS)
         )
-        if name in _ESCALATORS or spelled or variable:
-            allowed = (
-                not nested
-                and argv[0] == "sudo"
-                and skip == 0
-                and len(cmds) == 1
-                and not redirected
-                and not here
-                and not heredocs
-                and argv[1:3] == ["-n", SUDO_WRAPPER]
-                and all(_SUDO_ARG.match(a) for a in argv[3:])
-            )
-            if not allowed:
-                if name in _ESCALATORS or spelled:
-                    return _SUDO_ESCALATES
-                found = _SUDO_VARIABLE
+        if name in _ESCALATORS or spelled:
+            return _SUDO_ESCALATES
+        if variable:
+            found = _SUDO_VARIABLE
             continue
         interpreter = _runs_interpreter(argv)
         # A runner that starts a shell (`uv run bash -c …`, `npx sh -c …`) passes its argv on
@@ -4194,17 +4174,16 @@ _CASE_PATTERN = re.compile(r"\s*\(?\s*[^\s()]*\s*\)")
 _CASE_ALTERNATIVE = re.compile(r"\s*\(?\s*[^\s()]*\s*")
 
 
-def _case_arms(segments: tuple[Segment, ...], nested: bool):
-    """Each segment as `(text, heredocs, heredoc_quoted, nested)` for the sudo check, with case
-    patterns cut.
+def _case_arms(segments: tuple[Segment, ...]):
+    """Each segment as `(text, heredocs, heredoc_quoted)` for the sudo check, with case patterns
+    cut.
 
     The segmenter cuts `case x in a) true;; *) y;; esac` at each `;`, so `*) y` would reach
     the check with the glob `*` as its command word, and `*` matches `sudo`. This walks the
     segments of one parse level with the case state bash keeps: after `case W in` and after
     `;;`, `;&` or `;;&`, a pattern comes before the arm's command, and a `|` between patterns
-    cuts a segment too. Only that pattern is dropped; the arm's command is checked, as nested,
-    so the one allowed sudo line is refused inside an arm. A segment the state does not
-    explain is checked whole, which over-refuses.
+    cuts a segment too. Only that pattern is dropped; the arm's command is checked. A segment
+    the state does not explain is checked whole, which over-refuses.
     """
     depth = 0
     expect = False
@@ -4214,7 +4193,7 @@ def _case_arms(segments: tuple[Segment, ...], nested: bool):
         masked = mask_substitutions(seg.text, _SUB_PLACEHOLDER) or seg.text
         bare = _unquoted(masked)
         if bare is None or (depth == 0 and not _CASE_HEAD.match(bare)):
-            yield seg.text, seg.heredocs, seg.heredoc_quoted, nested
+            yield seg.text, seg.heredocs, seg.heredoc_quoted
             continue
         if not bare.strip():
             # `;;` is two `;` cuts around an empty segment; `;&` and `;;&` end in `&`.
@@ -4224,7 +4203,7 @@ def _case_arms(segments: tuple[Segment, ...], nested: bool):
         if _CASE_END.match(bare):
             depth -= 1
             expect = False
-            yield seg.text, seg.heredocs, seg.heredoc_quoted, nested
+            yield seg.text, seg.heredocs, seg.heredoc_quoted
             continue
         pos = 0
         while True:
@@ -4245,14 +4224,14 @@ def _case_arms(segments: tuple[Segment, ...], nested: bool):
                 pos = len(bare)
             break
         if masked[pos:].strip():
-            yield masked[pos:], seg.heredocs, seg.heredoc_quoted, True
+            yield masked[pos:], seg.heredocs, seg.heredoc_quoted
 
 
 def _sudo_text(text: str, depth: int = 0, nested: bool = False) -> int:
-    """The highest rank anything in `text`, read as shell, reaches: an escalator other than
-    the one allowed line, a payload nested too deep to read, a command word only an
-    expansion names, or none of them. A command the parser refuses, or one nested too
-    deep, is searched word by word instead, which over-refuses."""
+    """The highest rank anything in `text`, read as shell, reaches: an escalator, a payload
+    nested too deep to read, a command word only an expansion names, or none of them. A
+    command the parser refuses, or one nested too deep, is searched word by word instead,
+    which over-refuses."""
     if depth > 4:
         return _SUDO_ESCALATES if _loose_hit(text) else _SUDO_UNREAD
     p = parse(text)
@@ -4261,10 +4240,7 @@ def _sudo_text(text: str, depth: int = 0, nested: bool = False) -> int:
     found = _SUDO_CLEAN
     contained = depth == 0 and not nested and _contained_inert_sources(p) is not None
     for rank in itertools.chain(
-        (
-            _segment_sudo(t, h, depth, arm, q, contained)
-            for t, h, q, arm in _case_arms(p.segments, nested)
-        ),
+        (_segment_sudo(t, h, depth, q, contained) for t, h, q in _case_arms(p.segments)),
         (_sudo_text(sub, depth, True) for sub in p.substitutions),
     ):
         found = max(found, rank)
@@ -4444,8 +4420,7 @@ def sudo_boundary(sc: Scan, target: str) -> Verdict | None:
     if rank == _SUDO_VARIABLE and (variants := _literal_variants(sc.command)):
         rank = max(map(_sudo_text, variants))
     if rank == _SUDO_ESCALATES:
-        hint = TAKEOVER_CHECK_HINT if SUDO_WRAPPER in sc.command else ""
-        return Verdict("deny", "sudo-boundary", SUDO_MSG + hint + ROOTQ_HINT)
+        return Verdict("deny", "sudo-boundary", SUDO_MSG + ROOTQ_HINT)
     if rank == _SUDO_UNREAD:
         return Verdict("deny", "nest-too-deep", NEST_TOO_DEEP_MSG)
     if rank == _SUDO_VARIABLE:
@@ -4453,12 +4428,6 @@ def sudo_boundary(sc: Scan, target: str) -> Verdict | None:
     return None
 
 
-# The takeover-check shim runs that one allowed line and nothing else, so a session that wraps
-# the line in a pipe, a redirect or a `$PWD` argument loses nothing by taking the route.
-TAKEOVER_CHECK_HINT = (
-    " To pipe or redirect the takeover check's output, or to pass a relative path, run "
-    "`takeover-check` with the same flags instead; it merges stderr into stdout."
-)
 # The rootq shim is the one entry point to homelab-rootq (#1050), so every refusal names it.
 ROOTQ_HINT = (
     " To read root-only host state on daniel-box or daniel-server, run `rootq` instead. "
