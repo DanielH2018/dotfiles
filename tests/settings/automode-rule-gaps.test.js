@@ -6,6 +6,8 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { skipUnless } = require('../lib/probe');
 const { SOURCE, srcPath } = require('../lib/paths');
 
@@ -88,13 +90,6 @@ test('the edited-or-shadowed clause names every tool an allow entry opens on', {
   }
 });
 
-test('the protected IaC scope names the read-only RBAC template, not the deleted setup role', { skip }, () => {
-  const hits = autoMode().environment.filter((e) => e.startsWith('Protected IaC scopes'));
-  assert.strictEqual(hits.length, 1);
-  assert.ok(hits[0].includes('k8s/roles/cluster-base/templates/readonly-rbac.yaml.j2'), hits[0]);
-  assert.ok(!hits[0].includes('ansible/roles/setup/'), hits[0]);
-});
-
 test('the secrets entry names the encrypted files and every unencrypted vars file', { skip }, () => {
   const hits = autoMode().environment.filter((e) => e.startsWith('Secrets management'));
   assert.strictEqual(hits.length, 1);
@@ -108,4 +103,19 @@ test('no auto-mode entry or permission rule names the deleted Ansible tooling or
   const entries = [...Object.values(mode), permissions.allow, permissions.ask, permissions.deny].flat();
   const stale = entries.filter((e) => /\bansible\/(vars|inventory|roles)\/|ansible-playbook|ansible-lint|\bAnsible\b|scripts\/deploy\.sh/.test(e));
   assert.deepStrictEqual(stale, []);
+});
+
+// The entries once named an RBAC template the server repo had replaced. CI has no server
+// checkout, so this runs where one exists.
+const SERVER = path.join(os.homedir(), 'server');
+const noServer = !fs.existsSync(path.join(SERVER, '.git')) && 'no server checkout';
+
+test('every server repo path an environment entry names exists', { skip: skip || noServer }, () => {
+  const named = autoMode().environment.join(' ')
+    .match(/(?:scripts|k8s|hosts|estate|secrets|ansible|\.github)\/[\w./-]*(?:\.\w+|\/)(?!\w)/g);
+  assert.ok(named.includes('scripts/deploy_tools/land.sh'), named.join(' '));
+  const tracked = execFileSync('git', ['-C', SERVER, 'ls-files'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const files = tracked.split('\n');
+  const missing = named.filter((n) => !files.some((f) => f === n || (n.endsWith('/') && f.startsWith(n))));
+  assert.deepStrictEqual(missing, []);
 });
