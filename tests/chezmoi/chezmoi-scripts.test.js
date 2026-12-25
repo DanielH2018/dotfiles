@@ -65,6 +65,15 @@ for (const file of PS1_TMPLS) {
   });
 }
 
+// The installer reads settings.json. Asked for a channel that is below minimumVersion, it reports
+// success and leaves no launcher.
+test('a first Claude Code install asks for the minimum version the settings set', { skip }, () => {
+  const script = renderFile(path.join(SCRIPTS_DIR, 'os-unix', 'run_once_after_install-claude.sh.tmpl'), { profile: 'server' });
+  const settings = JSON.parse(renderTemplate('{{ includeTemplate "settings.base.json" . }}', { profile: 'server' }));
+  assert.ok(settings.minimumVersion, 'the settings set no minimumVersion');
+  assert.ok(script.includes(`\nbash "$tmp" ${settings.minimumVersion}\n`), script.slice(-300));
+});
+
 // --- Part 1b: WSL scripts, rendered with the is-wsl guard bypassed ---------------------------
 //
 // Part 1 renders these to an empty string off WSL, so `bash -n` on the result proves nothing and

@@ -28,5 +28,7 @@ else
   exit 1
 fi
 # The installer's shebang is bash and it uses bashisms; run it with bash explicitly.
-bash "$tmp"
+# By number: the installer reads settings.json, and leaves no launcher when the channel it names
+# is below minimumVersion.
+bash "$tmp" {{ (includeTemplate "settings.base.json" . | fromJson).minimumVersion }}
 {{ end -}}
