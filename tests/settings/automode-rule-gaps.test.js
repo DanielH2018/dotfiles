@@ -21,9 +21,10 @@ function settings() {
 
 const autoMode = () => settings().autoMode;
 
-test('the sops allow names sops set and excludes every editor variable', { skip }, () => {
-  const hits = autoMode().allow.filter((e) => e.includes('secrets/secrets.yml') && e.includes('`sops set'));
+test('the secret allow names secret.py set and excludes every sops form that shows plaintext', { skip }, () => {
+  const hits = autoMode().allow.filter((e) => e.includes('scripts/secrets_mgmt/secret.py set'));
   assert.strictEqual(hits.length, 1);
+  assert.ok(hits[0].includes('does NOT cover a sops run'), hits[0]);
   for (const name of ['SOPS_EDITOR', 'EDITOR', 'VISUAL', '`exec-env`', '`--output`']) {
     assert.ok(hits[0].includes(name), name);
   }
@@ -97,7 +98,7 @@ test('the protected IaC scope names the read-only RBAC template, not the deleted
 test('the secrets entry names the server repo paths that replaced ansible/', { skip }, () => {
   const hits = autoMode().environment.filter((e) => e.startsWith('Secrets management'));
   assert.strictEqual(hits.length, 1);
-  for (const path of ['secrets/secrets.yml', 'anything under inventory/']) {
+  for (const path of ['secrets/values/', 'anything under inventory/']) {
     assert.ok(hits[0].includes(path), path);
   }
 });
