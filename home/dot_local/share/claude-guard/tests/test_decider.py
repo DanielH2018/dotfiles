@@ -111,13 +111,21 @@ def test_deny_py_still_stops_a_call_that_a_settings_rule_would_let_run(
     allow(tmp_path, "Bash(sed:*)", "Bash(runlog:*)")
     assert answer(env, command=command) == "deny"
     assert not hook.decide(command, env["HOME"], env).allow
-    assert hook.decide("sed -n 1p a", env["HOME"], env).allow
 
 
-def test_deny_py_still_stops_a_call_the_read_only_check_would_approve(env, core, monkeypatch):
+def test_deny_py_still_stops_a_call_that_reads_as_harmless(env, core, monkeypatch):
     monkeypatch.setattr(hook, "readonly", lambda *_: hook.Verdict("allow", "readonly", "read"))
     assert answer(env, command=ONLY_DENY_PY) == "deny"
-    assert answer(env, command="cat Foo") == "allow"
+
+
+@pytest.mark.parametrize("decided_by", ["core", "deny.py"])
+def test_the_core_approves_nothing(env, setting, tmp_path, decided_by):
+    setting.write_text(decided_by)
+    allow(tmp_path, "Bash(mkdir:*)")
+    old_guard = decided_by == "deny.py"
+    assert answer(env, command="ls") == ("allow" if old_guard else None)
+    asked = {"tool_name": "Bash", "tool_input": {"command": "mkdir -p a"}, "cwd": env["HOME"]}
+    assert bool(hook.permission_request(json.dumps(asked), env)) == old_guard
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,6 @@
 ---
 name: homelab
-description: Use when running commands against, inspecting, or debugging the homelab — the three hosts and their ssh aliases, how to read cluster state without ssh, and which remote verbs auto-approve without a permission prompt.
+description: Use when running commands against, inspecting, or debugging the homelab — the three hosts and their ssh aliases, how to read cluster state without ssh, and what decides whether an ssh command runs without a prompt.
 ---
 
 # homelab
@@ -35,10 +35,12 @@ server repo's `CLAUDE.md` is the authority for how a change reaches the cluster.
 
 ## Which ssh commands run without a prompt
 
-`ssh` sits in the permission `ask` list, but claude_guard's `readonly_remote_safe()` check
-auto-approves a narrow
-allowlist of provably read-only verbs. Anything outside it still prompts — that is working as
-intended, not a failure. Broadly allowed:
+In auto mode the classifier reads the whole `ssh` command and decides, so a plain read runs
+without a prompt. Nothing holds a remote command to reads: claude-guard refuses only the
+mistakes its rules name. For a session on daniel-box or daniel-server, that is all there is.
+
+On any other machine, claude-guard also approves a narrow allowlist of provably read-only
+verbs. Outside auto mode the rest prompts there, which is intended. Broadly allowed:
 
 - **Host state** — `uptime`, `whoami`, `hostname`, `id`, `date`, `uname`, `df`, `free`, `du`,
   `ps`, `top`, `vmstat`, `iostat`, `lscpu`, `lsblk`, `lsof`, `dmesg`, `sensors`, `nvidia-smi`
@@ -63,11 +65,9 @@ The guard also refuses chained (`hl uptime; rm -rf /`) and redirected (`hl cat x
 invocations, and pipes or command substitution. Keep remote calls to one plain verb; do the
 piping locally.
 
-For `daniel-server` and `daniel-pi` specifically, a second hook picks up where that one
-stops. claude_guard's read-only classifier (its `_ssh` handler, gated on
-`TRUSTED_SSH_HOSTS`) re-classifies the remote command, and it parses the whole line — so a local pipeline and connection flags come
-along too: `ssh daniel-pi docker logs alloy --since 24h 2>&1 | tail -20` and
-`ssh -o BatchMode=yes daniel-pi uptime` both go through, and the remote command is held to
-the same read-only standard as a local one. Still prompts: forwarding or proxying flags
-(`-L`/`-R`/`-D`/`-A`/`-F`, `-o ProxyCommand=…`), a second hop, any other host, and remote
-reads of secret paths or globs. Needs `~/server` present; without it the prompt just stands.
+On such a machine, a second check covers `daniel-server` and `daniel-pi`. claude_guard's
+read-only classifier (its `_ssh` handler, gated on `TRUSTED_SSH_HOSTS`) parses the whole
+line, so it also approves a local pipeline and connection flags: `ssh daniel-pi docker logs alloy --since 24h 2>&1 | tail -20` and
+`ssh -o BatchMode=yes daniel-pi uptime` both go through. It does not approve forwarding or proxying flags
+(`-L`/`-R`/`-D`/`-A`/`-F`, `-o ProxyCommand=…`), a second hop, any other host, or remote
+reads of secret paths or globs. It needs `~/server` present.

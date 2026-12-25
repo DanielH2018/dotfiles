@@ -5,8 +5,7 @@ and the CLI; slice 2 shipped the settings loader, the compound judge, the scratc
 safe-curl checks, and the PermissionRequest hook in shadow; slice 3 ported the remaining
 PermissionRequest hooks (readonly-remote, daniel-server host trust, ansible-readonly, plus
 #474's clean-reset and #477's compound-bash rule changes), adopted the spec's single-segment
-judging, and cut the hook over to live — `guard-permission-request.sh` is now the sole
-decision for Bash PermissionRequest, and the six bash hooks it replaces are deleted; slice 4
+judging, and cut the hook over to live, deleting the six bash hooks it replaced; slice 4
 ported the PreToolUse deny rules and cut `guard-pre-tool-use.sh` over to live, unregistering
 `block-dangerous-bash.sh` from the host; slice 6 retired the shadow apparatus on both sides —
 the allow side on 2026-09-17 (`CLAUDE_GUARD_SHADOW`, `BASH_CHAIN`, `bash_chain_allows`,
@@ -85,11 +84,13 @@ which chezmoi does not manage. The core decides where that file holds the word `
 While the core decides:
 
 - **Every check outside `deny.py` stays,** such as the git conventions and the footguns.
-- **`deny.py` still answers for a call nobody else would review** (`hook.second_verdict`): one
-  that an allow rule, the read-only check, the sandbox or the permission mode may let run, and
-  every call where the settings cannot be read, as in the triage and Renovate sessions. The core
-  passes `sed -n '1e id'`, and `Bash(sed:*)` would run it. When `deny.py` cannot finish in 3
-  seconds, the call asks.
+- **The hooks approve nothing.** The PermissionRequest hook and the read-only classifier say yes
+  only where `deny.py` decides. Here auto mode's classifier or the user decides instead.
+- **`deny.py` still answers for a call nobody else would review** (`hook.second_verdict`): a
+  read, one that an allow rule, the sandbox or the permission mode may let run, and every call
+  where the settings cannot be read, as in the triage and Renovate sessions. The core passes
+  `sed -n '1e id'`, and `Bash(sed:*)` would run it. When `deny.py` cannot finish in 3 seconds,
+  the call asks.
 - **A judge that runs out of time blocks the call.** One that crashes, or finds no `shfmt`,
   asks.
 
@@ -241,8 +242,8 @@ The PreToolUse read-only classifier and the judge's two git arms make the same c
 `xargs` adds arguments from stdin that no guard reads, so behind it only a `TIER1` verb
 is granted this way.
 
-`hook.decide` is the judge's entry point for the PermissionRequest hook, the prompt
-tool, `explain` and `replay --judge`, so the two diagnostics print the verdict a session
+`hook.decide` is the judge's entry point for the PermissionRequest hook, `explain` and
+`replay --judge`, so the two diagnostics print the verdict a session
 gets. Before it reads a rule, it runs `hook.rule_verdict`, the same checks the PreToolUse
 hook runs in its fail-closed try, with the call's subagent type and `run_in_background`.
 It refuses a command one of them or the git conventions deny or ask about, and refuses
@@ -251,8 +252,7 @@ It also refuses a command the homelab-deploy check matches, in every permission 
 a `chezmoi apply` that writes, which the apply guard may ask about. The PreToolUse hook
 denies a denied command before any prompt, so for a deny this gate decides only when that
 hook could not run. A PreToolUse ask raises the prompt this gate answers, so an allow
-there would answer the ask before the user saw it. The prompt tool reads the subagent type
-from the record the PreToolUse hook writes. The settings carry no deny rule for an awk
+there would answer the ask before the user saw it. The settings carry no deny rule for an awk
 `system()`, because a check denies it, and none for `find -exec` or the terraform verbs that
 change state, because `deny.py` denies each in a call that nobody else would review.
 They keep the force-push and `--no-verify` rules, because Claude Code's own matcher reads
@@ -264,19 +264,13 @@ behind.
 
 ## The hook, live
 
-`~/.claude/hooks/guard-permission-request.sh` runs `claude-guard permission-request` on the
-PermissionRequest event and is the sole decision for Bash PermissionRequest: it computes
-`judge()`'s verdict and allows, or stays silent and the prompt stands. Cannot run or cannot
-parse → it prints nothing and the prompt stands.
+Where `deny.py` decides, `~/.claude/hooks/guard-permission-request.sh` runs
+`claude-guard permission-request` on the PermissionRequest event. It computes `judge()`'s verdict
+and allows, or stays silent and the prompt stands. Where the core decides, it is always silent.
+Cannot run or cannot parse → it prints nothing and the prompt stands.
 
-The hook is always live and takes no env switch. Slice 3 cut it over from shadow; slice 6
-(2026-09-17, narrowed) retired the `CLAUDE_GUARD_SHADOW` switch itself and the shadow
-apparatus it fed (`BASH_CHAIN`, `bash_chain_allows`, `claude-guard-shadow.jsonl`,
-`shadow-report`'s allow half, `replay --compare-bash` and `replay --judge --compare-hooks`) —
-every `BASH_CHAIN` member (`allow-compound-bash.sh`, `allow-readonly-remote.sh`,
-`allow-safe-curl.sh`, `allow-safe-rm.sh`, `allow-ansible-readonly.sh`,
-`allow-daniel-server.sh`) was already deleted from disk in slice 3, so shadow mode was
-computing a verdict it could compare to nothing.
+A headless `claude -p` session passes `--permission-prompts none`, so Claude Code refuses whatever
+would prompt.
 
     claude-guard replay commands.jsonl --judge               # allow count and the allowed commands
 
@@ -298,26 +292,6 @@ The slice 3 cutover gate (spec row 3) was `replay --judge --compare-hooks` allow
 84 of the prompted corpus — the floor set by what the #477 prototype allowed — checked
 against the pre-cutover bash chain before the six hooks were deleted. `replay --judge` alone
 still prints that ALLOW tally and remains the load-bearing gate going forward.
-
-## The headless prompt tool
-
-A `claude -p` session opens no permission dialog, so the PermissionRequest hook never runs
-there, and every ask ends as "you haven't granted it yet". A PreToolUse `allow` does not
-override a settings `ask` rule either (measured 2026-10-24). `claude-guard prompt-server` is
-a stdio MCP server whose one tool, `decide`, a headless launch names with
-`--permission-prompt-tool`:
-
-    claude -p --mcp-config '{"mcpServers":{"claude-guard":{"command":"claude-guard","args":["prompt-server"]}}}' \
-      --permission-prompt-tool mcp__claude-guard__decide ...
-
-`decide` allows exactly what the PermissionRequest hook allows, by calling the same
-`hook.decide`, and denies everything else: another tool, a command the judge defers, a
-malformed request, any exception. Claude Code consults it for a settings ask rule and for a
-hook's ask, and never after a hook's deny. The request carries no working directory, so the
-PreToolUse arm records each Bash call's `cwd`, the environment values the judge reads and
-the subagent's `agent_id` and `agent_type` under `~/.cache/claude-guard/tool-context/<tool_use_id>.json` (mode 0700, records older than
-an hour pruned on write). `decide` reads and deletes the record. With no record it judges
-with no cwd (`None`), which every cwd-dependent check refuses.
 
 ## The deny rules, live
 
@@ -771,7 +745,7 @@ host's transcripts the rule refused 77 (2026-11-14), 12 of them probes of the gu
 edit scripts that rewrite a file under `.claude/hooks/`, or whose replaced text names
 `secrets.yml` or `.bashrc`; the denial points those at the Edit tool.
 
-When nothing above decides, `readonly.py` (dotfiles #628, ported from the server repo's
+Where `deny.py` decides and nothing above has, `readonly.py` (dotfiles #628, ported from the server repo's
 `auto-approve-readonly.py`) allows a command whose every stage is provably read-only. It
 applies only when the session cwd is `$HOME` itself or inside `~/server` or
 `~/.local/share/chezmoi`, because git reads a repo's own config and that config can run

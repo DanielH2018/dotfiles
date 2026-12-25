@@ -22,7 +22,7 @@ ORDER = ["syntax", "words", "options", "wrappers", "commands", "facts", "specs",
 MOST_LINES = 2200
 # The size of the rules and of the whole package on 2026-12-25. When either shrinks, lower it.
 MOST_RULE_LINES = 740
-MOST_PACKAGE_LINES = 24440
+MOST_PACKAGE_LINES = 24203
 # Conditions that test_core_rules.py checks on every example of a rule at once.
 PROMISED = ("shown", "foreground", "installed")
 

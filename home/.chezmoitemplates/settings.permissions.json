@@ -30,9 +30,10 @@
       "EnterWorktree",
       "ExitWorktree",
       {{/* No Bash rule here for a command claude_guard.readonly proves a read: `ls`, `cat`,
-           `grep`, `find`, `sort`, `systemctl status` and the rest of its verb tables. That
-           module allows such a command from PreToolUse in every mode, and
-           claude_guard.rules grants it to the judge as an allow rule would. A rule here
+           `grep`, `find`, `sort`, `systemctl status` and the rest of its verb tables. Where
+           deny.py is the guard that decides, that module allows such a command from
+           PreToolUse in every mode, and claude_guard.rules grants it to the judge as an
+           allow rule would. Elsewhere Claude Code decides it. A rule here
            would be a second list of the same verbs, and for a guarded verb a wider one:
            `Bash(find:*)` also granted `find -fls <file>`, which writes. `awk` and `sed`
            keep their rules because the guards refuse forms that only read, such as an awk
@@ -1013,10 +1014,8 @@
 
            Consequence worth knowing: an ask rule is what routes a call through the
            PermissionRequest hooks, so claude_guard's curl_safe() / readonly_remote_safe()
-           no longer fast-path these in auto mode — the classifier does. claude_guard's checks are retained because they still carry Manual mode,
-           where no classifier runs (curl_safe/readonly_remote_safe ran as the standalone
-           bash hooks allow-safe-curl.sh/allow-readonly-remote.sh until claude-guard slice 3
-           deleted them and moved the same decision into guard-permission-request.sh). */}}
+           do not fast-path these in auto mode — the classifier decides. The checks still carry
+           Manual mode on a machine where deny.py is the guard that decides. */}}
       {{/* GitGuardian. scan_secrets uploads the content it is given to GitGuardian's API, so a
            rendered manifest or a decrypted temp file would leave the machine in plaintext; it
            prompts so I see what is being sent. The rest change dashboard state other people see,

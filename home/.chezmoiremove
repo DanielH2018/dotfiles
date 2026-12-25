@@ -412,3 +412,7 @@ AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url
 # symlink stayed on every machine that had it.
 .local/bin/agentview
 .local/bin/av
+
+# 2026-12-25: the headless prompt server. A `claude -p` session passes `--permission-prompts none`.
+.local/share/claude-guard/claude_guard/prompt_tool.py
+.local/share/claude-guard/tests/test_prompt_tool.py

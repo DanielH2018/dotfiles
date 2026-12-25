@@ -29,7 +29,6 @@ from claude_guard import (
     apply_guard,
     bypass,
     decider,
-    prompt_tool,
     tq_wrap,
     waits,
     wrapped,
@@ -67,7 +66,8 @@ def decide(
     background: bool = False,
 ) -> Decision:
     """The judge's decision for `command`, never an allow where a PreToolUse check denies it
-    or asks about it (`refused_rule`).
+    or asks about it (`refused_rule`), or while the rewritten core decides, which approves
+    nothing.
 
     `cwd` is None when the payload names no session directory; the judge then refuses
     every check that needs one. `agent_id` and `agent_type` are None for the main session.
@@ -79,9 +79,9 @@ def decide(
     would approve a forced push here.
 
     An ask is refused too, because the PreToolUse ask raises the prompt this decision
-    answers: the headless prompt tool is consulted for a hook's ask
-    (claude_guard.prompt_tool), and the PermissionRequest hook answers the interactive
-    dialog. An allow here would answer the ask before anyone saw it."""
+    answers. An allow here would answer the ask before anyone saw it."""
+    if decider.core_decides():
+        return Decision(False, "core-decides", ())
     refused = refused_rule(command, cwd, env, agent_type, background)
     if refused is not None:
         return Decision(False, refused, ())
@@ -122,14 +122,9 @@ def refused_rule(
     than they ask in pre_tool_use. The homelab-deploy check refuses in every permission
     mode, and the chezmoi apply guard refuses every apply that writes, without the chezmoi
     calls that decide whether the apply reverts anything. A native allow rule approves a
-    call before any prompt, so the wider refusal takes away no allow that rule grants.
-
-    A command deny.py stops is refused here too while the rewritten core decides
-    (`second_verdict`)."""
+    call before any prompt, so the wider refusal takes away no allow that rule grants."""
     try:
-        guard = decider.chosen()
-        rules = rule_verdict(command, cwd, env, agent_type, None, background, guard)
-        rules = merge(rules, second_verdict(command, cwd, env, background, guard))
+        rules = rule_verdict(command, cwd, env, agent_type, None, background, decider.deny_py)
     except Exception:
         return "ask-rule:exception"
     v = combine_conventions(rules, conventions(command, cwd))
@@ -369,7 +364,7 @@ def file_tool_json(event: PreToolUseEvent, env: Mapping[str, str]) -> str | None
 
 
 # deny.py's time grows with the square of the number of commands. guard-pre-tool-use.sh blocks a
-# call after 7 seconds, and the core and the approvers run first.
+# call after 7 seconds, and the core runs first.
 SECOND_LOOK_SECONDS = 3.0
 # The modes in which a person or a classifier reviews a call that no rule allows.
 REVIEWING_MODES = frozenset({"default", "manual", "plan", "auto"})
@@ -389,8 +384,8 @@ def second_verdict(
     """What deny.py says about a call the core passed and nobody else would review. NONE when
     deny.py is the guard that decided, and an ask when deny.py runs out of time.
 
-    The approvers and the settings' allow rules were written behind deny.py, so they pass
-    commands that only deny.py stops, such as a `sed` script that runs a program."""
+    The settings' allow rules were written behind deny.py, so they pass commands that only
+    deny.py stops, such as a `sed` script that runs a program."""
     if guard is decider.deny_py:
         return NONE
     old = decider.deny_py
@@ -433,17 +428,16 @@ def _runs_unreviewed(event: PreToolUseEvent, command: str, env: Mapping[str, str
 def unreviewed_verdict(
     event: PreToolUseEvent, command: str, env: Mapping[str, str], guard: decider.Guard
 ) -> Verdict:
-    """The verdict on a call nothing has stopped: the read-only classifier's allow, a stop from
-    `second_verdict` where the call would otherwise run unreviewed, or NONE.
-    Raises what those checks raise."""
+    """The verdict on a call nothing has stopped. Where deny.py decides, the read-only
+    classifier's allow. Where the core decides, a stop from `second_verdict` on a read or on a
+    call that may run unreviewed. NONE otherwise. Raises what those checks raise."""
     cwd, background = event.cwd, event.bash is not None and event.bash.run_in_background
-    allowed = readonly(command, cwd, env)
+    read = readonly(command, cwd, env)
     if guard is decider.deny_py:
-        return allowed or NONE
-    if not allowed and not _runs_unreviewed(event, command, env):
+        return read or NONE
+    if not read and not _runs_unreviewed(event, command, env):
         return NONE
-    second = second_verdict(command, cwd, env, background, guard)
-    return allowed if allowed and second.kind == "none" else second
+    return second_verdict(command, cwd, env, background, guard)
 
 
 def rule_verdict(
@@ -481,9 +475,7 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
     stdin is no decision (:22-23). The git conventions run beside the deny rules and fail
     open (conventions()). The needless-bypass check (claude_guard.bypass) runs after them and
     also fails open. The read-only classifier runs last and only when nothing else
-    decided, so it can never outrank a deny or an ask (#628). Before anything decides, the
-    call's cwd is recorded for the headless prompt tool (claude_guard.prompt_tool), which
-    never raises."""
+    decided, so it can never outrank a deny or an ask (#628)."""
     event = parse_event(stdin_text)
     if event is None:
         return None
@@ -492,7 +484,6 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
             return file_tool_json(event, env)
         except Exception:
             return ASK_JSON
-    prompt_tool.record_context(event, env)
     if event.bash is None:
         return None
     command, cwd, background = event.bash.command, event.cwd, event.bash.run_in_background

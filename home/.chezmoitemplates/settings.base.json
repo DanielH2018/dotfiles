@@ -107,18 +107,9 @@
          directory with mode 0700 and ages its contents. ghread's --out accepts the same path. */}}
     "CLAUDE_CODE_TMPDIR": "/var/tmp/claude-scratch-{{ .chezmoi.uid }}",
 {{ end }}
-    {{/* claude-guard LIVE (docs/specs/2026-09-06-claude-guard-design.md, Rollout row 3).
-         guard-permission-request.sh is the decision for Bash PermissionRequest: it computes
-         judge()'s verdict and either allows or leaves the prompt standing. It is always live
-         and takes no env switch -- slice 3 cut it over and removed the six bash hooks it
-         replaced (allow-compound-bash.sh, allow-readonly-remote.sh, allow-safe-curl.sh,
-         allow-safe-rm.sh, allow-ansible-readonly.sh, allow-daniel-server.sh); slice 6
-         (2026-09-17) retired the CLAUDE_GUARD_SHADOW switch and the shadow apparatus it fed
-         (BASH_CHAIN, the shadow log, shadow-report's allow half), because by then every
-         BASH_CHAIN member was already gone and the comparison it logged was against nothing.
-         Exit gate that cleared the slice 3 cutover: `replay --judge --compare-hooks` allowed
-         at least 84 of the prompted corpus (the #477 prototype's floor); `replay --judge`
-         alone still prints that ALLOW tally. */}}
+    {{/* claude-guard's approval hook, guard-permission-request.sh, takes no env switch. It
+         allows a Bash prompt that judge() approves where deny.py is the guard that decides. Where
+         the rewritten core decides, it approves nothing and the prompt stands. */}}
     {{/* DECIDED: claude-guard slice 4 cutover (docs/specs/2026-09-06-claude-guard-design.md,
          Rollout row 4). guard-pre-tool-use.sh below is the sole decision for Bash PreToolUse
          on this host -- deny.py ports, rule for rule, the block-dangerous-bash.sh it replaced.
@@ -466,8 +457,8 @@
          approves `find . -delete`, `Bash(sed:*)` approves `sed -i` against any path, and
          `Bash(kubectl apply *)` approves `apply --prune`. A flag-level guard cannot be written
          at all. The classifier CAN read the whole line, which is the discrimination the rule
-         syntax structurally cannot express. Costs a classifier call per shell command that the
-         PermissionRequest hooks don't resolve first.
+         syntax structurally cannot express. Costs a classifier call per shell command, except
+         a read that claude-guard approves where deny.py is the guard that decides.
 
          OTEL does not show this directly. Claude Code logs the classifier's verdicts as
          `tool_decision source=config`, the same label an allow-rule match gets. On 2026-10-03
@@ -482,9 +473,7 @@
          session that falls back from auto to default (`permission_mode_changed`,
          trigger `auto_gate_denied`). Those are mostly headless, so an allow rule is their
          only way to accept a command without a prompt nobody answers. The tier holds no
-         rule for a command claude_guard.readonly proves a read: that module allows it from
-         PreToolUse in every mode, and grants it to the judge, which answers a headless
-         prompt through `claude-guard prompt-server`. */}}
+         rule for a command claude_guard.readonly proves a read. */}}
     "classifyAllShell": true,
 
     {{/* "$defaults" MUST stay first in every one of these arrays. Omitting it REPLACES the

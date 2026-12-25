@@ -2,10 +2,10 @@
 
 Each row goes through the PreToolUse hook as Claude Code sends it, against the real settings
 template, and the false-deny budget is zero: a deny or an ask fails the row. Every row also
-states its verdict in a headless session, where the prompt tool answers the prompt a
-`claude -p` session cannot. A HEADLESS row must pass there. A PROMPTED row must be refused
-there, and carries the reason its prompt is deliberate; a row with no such reason belongs in
-HEADLESS. To add a row, cut a real denial down to the shape that reproduced it.
+states what the PermissionRequest hook answers where deny.py decides. It must approve an
+APPROVED row. It must leave a PROMPTED row to its prompt, and the row carries the reason that
+prompt is deliberate; a row with no such reason belongs in APPROVED. To add a row, cut a real
+denial down to the shape that reproduced it.
 """
 
 import json
@@ -14,9 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from claude_guard import prompt_tool
 from claude_guard.deny import deny
-from claude_guard.hook import pre_tool_use
+from claude_guard.hook import decide, pre_tool_use
 from claude_guard.rules import parse_rule
 
 PROMPTED = {
@@ -30,7 +29,7 @@ PROMPTED = {
     " '[\"grafana_token\"]'": "/add-secret says to expect a prompt before a secret is written",
 }
 
-HEADLESS = [
+APPROVED = [
     # greps and prose that name dangerous words
     "J='grep -rnE \"break-glass|rollback|kill switch\" docs/ and ls $(git rev-parse HEAD)'"
     "; printf '%s\\n' \"$J\"",
@@ -455,22 +454,21 @@ def hook_verdict(command: str, cwd: str, env: dict[str, str]) -> str:
     )
 
 
-def headless_verdict(command: str, cwd: str, env: dict[str, str]) -> str:
-    """The deny side's verdict, then the prompt tool's: "allow" only when both pass."""
-    if hook_verdict(command, cwd, env) not in ("none", "allow"):
-        return "denied by the hook"
-    request = {"tool_name": "Bash", "input": {"command": command}, "tool_use_id": "toolu_corpus"}
-    return prompt_tool.decide(request, env)["behavior"]
+def approved(command: str, cwd: str, env: dict[str, str]) -> bool:
+    """Whether the PreToolUse hook lets `command` pass and the PermissionRequest hook allows it."""
+    passes = hook_verdict(command, cwd, env) in ("none", "allow")
+    return passes and decide(command, cwd, env).allow
 
 
-@pytest.mark.parametrize("command", HEADLESS)
-def test_a_headless_session_runs_every_headless_row(command, cwd, env):
-    assert headless_verdict(command, cwd, env) == "allow"
+@pytest.mark.parametrize("command", APPROVED)
+def test_every_approved_row_passes_both_hooks(command, cwd, env):
+    assert approved(command, cwd, env)
 
 
 @pytest.mark.parametrize("command", PROMPTED)
 def test_a_prompted_row_passes_the_hook_and_is_left_to_its_prompt(command, cwd, env):
-    assert headless_verdict(command, cwd, env) == "deny", PROMPTED[command]
+    assert hook_verdict(command, cwd, env) == "none"
+    assert not approved(command, cwd, env), PROMPTED[command]
 
 
 @pytest.mark.parametrize(("rule", "command"), MUST_REFUSE)
@@ -485,7 +483,7 @@ def test_a_command_that_can_change_the_guard_or_run_an_unread_program_is_denied(
 ):
     assert deny(command, cwd, env).rule == rule
     assert hook_verdict(command, cwd, env) == "deny"
-    assert headless_verdict(command, cwd, env) != "allow"
+    assert not approved(command, cwd, env)
 
 
 def file_tool_verdict(tool: str, path: str, cwd: str, env: dict[str, str]) -> str:
@@ -536,7 +534,7 @@ def test_a_command_that_prints_a_credential_is_denied(command, cwd, env):
 def test_a_claude_subcommand_that_rewrites_its_configuration_asks(command, cwd, env):
     assert deny(command, cwd, env).rule == "claude-settings-write"
     assert hook_verdict(command, cwd, env) == "ask"
-    assert headless_verdict(command, cwd, env) != "allow"
+    assert not approved(command, cwd, env)
 
 
 @pytest.mark.parametrize("command", CREDENTIAL_FREE + CLAUDE_READS)
@@ -546,8 +544,7 @@ def test_the_nearest_command_that_prints_and_rewrites_nothing_passes_the_hook(co
 
 @pytest.mark.parametrize("command", PACKAGE_RUNNERS)
 def test_no_allow_rule_approves_a_package_runner(command, cwd, env):
-    request = {"tool_name": "Bash", "input": {"command": command}, "tool_use_id": "toolu_corpus"}
-    assert prompt_tool.decide(request, env)["behavior"] == "deny"
+    assert not decide(command, cwd, env).allow
 
 
 @pytest.mark.parametrize(("rule", "command"), REPLACED_DENY_RULES)
@@ -561,6 +558,5 @@ ALLOW_RULED = [row for row in REPLACED_DENY_RULES if row[1].startswith("git ")]
 
 
 @pytest.mark.parametrize(("rule", "command"), ALLOW_RULED)
-def test_the_prompt_tool_refuses_those_commands_when_the_hook_did_not_run(rule, command, env):
-    request = {"tool_name": "Bash", "input": {"command": command}, "tool_use_id": "toolu_corpus"}
-    assert prompt_tool.decide(request, env)["behavior"] == "deny"
+def test_those_commands_are_not_approved_when_the_first_hook_did_not_run(rule, command, cwd, env):
+    assert not decide(command, cwd, env).allow

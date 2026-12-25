@@ -5456,7 +5456,7 @@ def secret_name_on_disk(command: str, cwd: str | None, home: str) -> Verdict | N
 # A probe that hands the guard test commands as text is refused for that text. Replay reads
 # them from a file and only judges them, so the route is safe whatever the commands are. A
 # probe imports the Python package or calls `explain`; running the binary for another
-# subcommand, such as `prompt-server` over ssh, is not one.
+# subcommand, such as `core` over ssh, is not one.
 _GUARD_PROBE = re.compile(r"\bclaude_guard\b|\bclaude-guard[ \t]+explain\b")
 GUARD_PROBE_HINT = (
     " To ask the guard about test commands, write them with the Write tool as JSONL "
