@@ -95,10 +95,10 @@ test('the protected IaC scope names the read-only RBAC template, not the deleted
   assert.ok(!hits[0].includes('ansible/roles/setup/'), hits[0]);
 });
 
-test('the secrets entry names the server repo paths that replaced ansible/', { skip }, () => {
+test('the secrets entry names the encrypted files and every unencrypted vars file', { skip }, () => {
   const hits = autoMode().environment.filter((e) => e.startsWith('Secrets management'));
   assert.strictEqual(hits.length, 1);
-  for (const path of ['secrets/values/', 'anything under inventory/']) {
+  for (const path of ['secrets/values/', 'estate/vars.yml', 'k8s/vars.yml', 'hosts/vars.yml', 'hosts/<host>/vars.yml']) {
     assert.ok(hits[0].includes(path), path);
   }
 });
