@@ -44,8 +44,8 @@
 # because that says nothing about the call.
 #
 # Live, always (spec "Rollout" rows 4 and 6): the Python side's verdict decides -- ask, deny,
-# a read-only allow, or silence, per the failure contract above. It never rewrites the
-# command: the `--force`→`--force-with-lease` upgrade became a deny in dotfiles #701.
+# a read-only allow where deny.py decides, or silence, per the failure contract above. It never
+# rewrites the command: the `--force`→`--force-with-lease` upgrade became a deny in dotfiles #701.
 # Slice 4 shipped this shim with a CLAUDE_GUARD_DENY_SHADOW switch that computed the verdict,
 # logged it against the deployed block-dangerous-bash.sh and decided nothing; slice 6 deleted
 # that bash hook and the switch with it, so there is no bash left to compare against and no

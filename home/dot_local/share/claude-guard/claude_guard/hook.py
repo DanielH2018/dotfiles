@@ -66,8 +66,7 @@ def decide(
     background: bool = False,
 ) -> Decision:
     """The judge's decision for `command`, never an allow where a PreToolUse check denies it
-    or asks about it (`refused_rule`), or while the rewritten core decides, which approves
-    nothing.
+    or asks about it (`refused_rule`).
 
     `cwd` is None when the payload names no session directory; the judge then refuses
     every check that needs one. `agent_id` and `agent_type` are None for the main session.
@@ -80,8 +79,6 @@ def decide(
 
     An ask is refused too, because the PreToolUse ask raises the prompt this decision
     answers. An allow here would answer the ask before anyone saw it."""
-    if decider.core_decides():
-        return Decision(False, "core-decides", ())
     refused = refused_rule(command, cwd, env, agent_type, background)
     if refused is not None:
         return Decision(False, refused, ())
@@ -138,10 +135,11 @@ def refused_rule(
 
 
 def permission_request(stdin_text: str, env: Mapping[str, str]) -> str | None:
-    """Live only (module docstring above): allow JSON on an allow verdict, nothing otherwise."""
+    """Live only (module docstring above): allow JSON on an allow verdict, nothing otherwise and
+    nothing at all while the rewritten core decides."""
     try:
         event = parse_event(stdin_text)
-        if event is None or event.bash is None:
+        if event is None or event.bash is None or decider.core_decides():
             return None
         decision = decide(
             event.bash.command,

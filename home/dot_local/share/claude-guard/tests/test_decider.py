@@ -128,6 +128,12 @@ def test_the_core_approves_nothing(env, setting, tmp_path, decided_by):
     assert bool(hook.permission_request(json.dumps(asked), env)) == old_guard
 
 
+def test_a_needless_sandbox_bypass_is_denied_while_the_core_decides(env, core, tmp_path):
+    settings = {"sandbox": {"enabled": True}}
+    (tmp_path / ".claude/settings.json").write_text(json.dumps(settings))
+    assert answer(env, command="git log -1", dangerouslyDisableSandbox=True) == "deny"
+
+
 @pytest.mark.parametrize(
     "command",
     [

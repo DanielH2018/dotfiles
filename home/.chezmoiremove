@@ -413,6 +413,8 @@ AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url
 .local/bin/agentview
 .local/bin/av
 
-# 2026-12-25: the headless prompt server. A `claude -p` session passes `--permission-prompts none`.
+# 2026-12-25: the headless prompt server and the records it read. The fan-out sessions that used
+# it pass `--permission-prompts none`.
+.cache/claude-guard/tool-context
 .local/share/claude-guard/claude_guard/prompt_tool.py
 .local/share/claude-guard/tests/test_prompt_tool.py

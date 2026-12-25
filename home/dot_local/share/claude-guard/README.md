@@ -269,8 +269,8 @@ Where `deny.py` decides, `~/.claude/hooks/guard-permission-request.sh` runs
 and allows, or stays silent and the prompt stands. Where the core decides, it is always silent.
 Cannot run or cannot parse → it prints nothing and the prompt stands.
 
-A headless `claude -p` session passes `--permission-prompts none`, so Claude Code refuses whatever
-would prompt.
+The homelab's fan-out and triage sessions pass `--permission-prompts none`, so Claude Code refuses
+whatever would prompt there.
 
     claude-guard replay commands.jsonl --judge               # allow count and the allowed commands
 
@@ -475,7 +475,7 @@ of `s` are data. `program_options.py` denies `man -P`, `go test -exec`, `go buil
 each is left to its prompt. `tests/test_must_pass.py` holds the case table: `FILE_ROUTES`
 must be denied for the file tools and `FILE_PASSES` must not be judged, `GUARD_ROUTES`
 must be denied, `PACKAGE_RUNNERS` must not be approved, and the rows beside them in
-`HEADLESS` are the nearest ordinary commands, which must pass.
+`APPROVED` are the nearest ordinary commands, which must pass.
 
 `checks/cli_verbs.py` reads two families of subcommand that a prefix rule cannot, because
 the words sit behind options. It denies a command that prints a credential to the
@@ -789,7 +789,7 @@ From this directory, under uv's managed 3.14, without writing a `.venv` into the
 
 `tests/test_must_pass.py` is the must-pass corpus: commands claude-guard must never refuse,
 seeded from transcript denials, with a false-deny budget of zero. Every row goes through the
-PreToolUse hook against the real settings template, and a `HEADLESS` row also through the
-headless prompt tool. `MUST_REFUSE` holds a case for each deny check that guards an
+PreToolUse hook against the real settings template, and an `APPROVED` row also through the
+judge. `MUST_REFUSE` holds a case for each deny check that guards an
 interpreter, through each interpreter form. To add a row, cut a real denial down to the
 shape that reproduced it.
