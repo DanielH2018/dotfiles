@@ -687,10 +687,10 @@
            and Claude Code applies it before any hook, so it also hides the check's message,
            which names the form to run instead. The checks, with the rules each replaced:
 
-           - wrapper_route: `find -exec`, `-execdir`, `-ok` and `-okdir`.
+           - wrapper_route (deny.py): `find -exec`, `-execdir`, `-ok` and `-okdir`.
            - checks/awk.py: an awk program that calls `system()`.
            - terraform (deny.py): the terraform, tofu and terragrunt verbs that change
-             state.
+             state. Where the core decides, deny.py answers only for a call nobody reviews.
 
            claude-guard's tests/test_must_pass.py holds one command per replaced rule and
            fails when its check stops denying it. hook.decide runs the same checks, so the

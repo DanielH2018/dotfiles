@@ -42,6 +42,7 @@
 .local/share/claude-guard/tests/test_git_branch.py
 .local/share/claude-guard/tests/test_git_conventions.py
 .local/share/claude-guard/tests/test_gitread.py
+.local/share/claude-guard/tests/test_guard_replay.py
 .local/share/claude-guard/tests/test_git_reset.py
 .local/share/claude-guard/tests/test_homelab_deploy.py
 .local/share/claude-guard/tests/test_hook.py

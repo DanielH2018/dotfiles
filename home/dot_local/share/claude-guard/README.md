@@ -30,7 +30,8 @@ Accounts, file permissions and server-side rules are the boundary.
 **It handles:**
 
 - shell commands, read by `shfmt`, and direct file edits;
-- the mistakes `core/rules.py` lists, each with the calls it refuses and the calls it allows;
+- the mistakes `core/rules.py` lists, each with the calls it refuses and the calls it allows, and
+  those of the checks in `checks/`;
 - the programs and options those rules need, and no others;
 - a command written out in an `ssh` call, by the same rules;
 - steering to a better tool, while that tool is installed and sessions still need the reminder.
@@ -52,8 +53,8 @@ an unfixed gap in an issue, a pull request, a commit or a doc.
 **A change may land** when all four hold:
 
 1. The test suite passes, and the change removes no rule example without the maintainer's word.
-2. `bin/guard-replay.py <changed folder>` lists every recorded call whose answer changes, and
-   each change is intended.
+2. `bin/guard-replay.py <changed folder>` lists the recorded calls that the core and the checks
+   answer differently, and each change is intended. It does not run `deny.py`.
 3. One review is done. A review is one pass, and only a failing suite or an unintended answer
    blocks the change. After the review the change may only get smaller, except to repair one of
    those two faults.

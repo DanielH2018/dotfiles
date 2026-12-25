@@ -9,9 +9,10 @@ such as a worktree's home/dot_local/share/claude-guard. With one, the script als
 each call that the changed guard answers differently.
 
 No recorded command runs, and nothing is written. The output names calls by ID and never
-shows a command. It leaves out the checks that read a call's sandbox flag or the state
-of a git checkout. A check that reads the disk reads it as it is today, so the check for
-writes outside a worktree is silent on a call from a worktree that is gone.
+shows a command. It leaves out deny.py, the chezmoi apply guard, and the checks that
+read a call's sandbox flag, its agent or the state of a git checkout. A check that reads
+the disk reads it as it is today, so the check for writes outside a worktree is silent
+on a call from a worktree that is gone.
 """
 
 import argparse
@@ -30,9 +31,7 @@ FILE_TOOLS = ("Edit", "Write", "NotebookEdit")
 # A session about the guard is full of commands made up to test it. An ordinary session
 # edited no guard file and named the guard in fewer calls than this.
 GUARD_CALLS = 5
-NAMES_GUARD = re.compile(
-    r"claude_guard|claude-guard|deny\.py|guard-core|do-not-land|held-back"
-)
+NAMES_GUARD = re.compile(r"claude_guard|claude-guard|deny\.py|guard-core")
 STOPPED = re.compile(
     r"PreToolUse:\w+ hook error|Permission (?:to use|for this)|The user doesn't want|"
     r"(?:Error: )?Blocked"
