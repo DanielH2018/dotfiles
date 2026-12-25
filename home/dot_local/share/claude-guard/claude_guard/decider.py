@@ -95,39 +95,40 @@ def _merged(answers: tuple[Refuse, ...]) -> Verdict:
 
 
 _REMOTE = re.compile(r"\b(?:ssh|scp|rsync)\b")
-_ONLY_MENTIONS = re.compile(r"\s*(?:git|gh|ghread|rg|grep|cat)\s")
+_ONLY_MENTIONS = re.compile(r"\s*(?:git(?!\s+-c)|gh|ghread|rg|grep)\s")
+_REDIRECT = re.compile(r"(?<!\d)\d*(?:&>>?|>>?[|&]?|<)\s*[^\s;|&()]+")
 _SETTING_NAME = re.compile(r"\bdecider\b(?!\.py|[\w-])")
 
 
 def _runs_choice(text: str) -> bool:
     """Whether `text` holds `claude-guard decider core`, whatever quotes or redirects it has."""
-    words = re.sub(r"[\"'\\]", "", text.replace("\\\n", " ").replace("\n", " ; ")).split()
-    for at, word in enumerate(words[1:], start=1):
-        if word != "decider" or not re.search("claude[-_]guard", words[at - 1]):
-            continue
-        for later in words[at + 1 :]:
-            if re.match(r"core(?![\w-])", later):
-                return True
-            if re.search(r"[;|()]|(?<!>)&", later):
-                break
-    return False
+    text = re.sub(r"[\"'\\]", "", text.replace("\\\n", " ").replace("\n", " ; "))
+    words = [word for word in _REDIRECT.sub(" ", text).split() if word != "--"]
+    return any(
+        verb == "decider"
+        and re.match(r"core(?![\w-])", what)
+        and re.search("claude[-_]guard", program)
+        for program, verb, what in zip(words, words[1:], words[2:], strict=False)
+    )
 
 
 def _names_remote_setting(text: str) -> bool:
-    remote = _REMOTE.search(text)
-    folder = text.find("claude_guard", remote.end()) if remote else -1
-    return folder >= 0 and _SETTING_NAME.search(text, folder) is not None
+    return bool(_REMOTE.search(text) and "claude_guard" in text and _SETTING_NAME.search(text))
 
 
 def choice_verdict(command: str) -> Verdict:
     """A deny for text that would let the core decide, or that names another host's setting.
-    `choose_core` refuses inside a session too, but it cannot tell that a session is behind an
-    ssh call. A commit message or a search may name the command, except beside an ssh call."""
-    texts = [" ".join((s.text, *s.heredocs)) for s in parse(command).segments] or [command]
-    if not _REMOTE.search(command):
-        texts = [text for text in texts if not _ONLY_MENTIONS.match(text)]
-    if not any(_runs_choice(text) or _names_remote_setting(text) for text in texts):
-        return NONE
+    `choose_core` refuses inside a session too, but a session can reach a host where it sees
+    none. A commit message or a search may name both. It is a check on text, so a command that
+    hides the words gets past it."""
+    parsed = parse(command)
+    texts = [" ".join((s.text, *s.heredocs)) for s in parsed.segments] or [command]
+    if not any(
+        _runs_choice(text) or _names_remote_setting(text)
+        for text in texts
+        if not _ONLY_MENTIONS.match(text)
+    ):
+        return next((v for s in parsed.substitutions if (v := choice_verdict(s)) != NONE), NONE)
     reason = "Blocked: only the user chooses which guard decides. Ask them to run it."
     return Verdict("deny", "guard-choice", reason)
 
