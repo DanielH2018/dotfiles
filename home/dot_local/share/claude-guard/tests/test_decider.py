@@ -219,6 +219,7 @@ def test_a_setting_that_changes_during_a_call_does_not_mix_the_guards(
 def test_the_log_and_replay_follow_the_setting(
     env, setting, tmp_path, capsys, monkeypatch, decided_by
 ):
+    monkeypatch.setenv("HOME", env["HOME"])
     setting.write_text(decided_by)
     event = json.dumps({"tool_name": "Bash", "tool_input": {"command": ONLY_DENY_PY}})
     assert side_by_side.record(event, None, env)["core_decides"] == (decided_by == "core")
@@ -226,7 +227,6 @@ def test_the_log_and_replay_follow_the_setting(
     cli.main(["replay", "--deny", str(tmp_path / "calls")])
     assert ("DENY" in capsys.readouterr().out) == (decided_by == "deny.py")
     allow(tmp_path, "Bash(sed:*)")
-    monkeypatch.setenv("HOME", env["HOME"])
     (tmp_path / "calls").write_text(json.dumps({"command": RUNS_A_PROGRAM}))
     cli.main(["replay", "--deny", str(tmp_path / "calls")])
     assert "DENY" in capsys.readouterr().out
