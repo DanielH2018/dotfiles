@@ -40,9 +40,10 @@ While the core decides:
 
 - **Every check outside `deny.py` stays,** such as the git conventions and the footguns.
 - **`deny.py` still answers for a call nobody else would review** (`hook.second_verdict`): one
-  that a settings rule, the read-only check, the sandbox or the permission mode would let run.
-  The core passes `sed -n '1e id'`, and `Bash(sed:*)` would run it. When `deny.py` cannot
-  finish in 3 seconds, the call asks.
+  that an allow rule, the read-only check, the sandbox or the permission mode may let run, and
+  every call where the settings cannot be read, as in the triage and Renovate sessions. The core
+  passes `sed -n '1e id'`, and `Bash(sed:*)` would run it. When `deny.py` cannot finish in 3
+  seconds, the call asks.
 - **A judge that runs out of time blocks the call.** One that crashes, or finds no `shfmt`,
   asks.
 

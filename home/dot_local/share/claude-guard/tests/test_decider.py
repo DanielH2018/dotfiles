@@ -119,7 +119,30 @@ def test_deny_py_still_stops_a_call_the_read_only_check_would_approve(env, core,
     assert answer(env, command="cat Foo") == "allow"
 
 
-@pytest.mark.parametrize("mode", ["bypassPermissions", "acceptEdits", "a mode added later"])
+@pytest.mark.parametrize("command", ["sed -n '1e id' a > b", "timeout 5 sed -n '1e id' a"])
+@pytest.mark.parametrize("file", ["repo/.claude/settings.json", "repo/.claude/settings.local.json"])
+def test_deny_py_still_stops_a_call_that_a_projects_rule_would_let_run(
+    env, core, tmp_path, file, command
+):
+    assert answer(env, command=command) is None
+    (tmp_path / "repo/.claude/worktrees/one").mkdir(parents=True)
+    (tmp_path / file).write_text(json.dumps({"permissions": {"allow": ["Bash(sed *)"]}}))
+    for project in ("repo", "repo/.claude/worktrees/one"):
+        there = env | {"CLAUDE_PROJECT_DIR": str(tmp_path / project)}
+        assert answer(there, command=command) == "deny"
+
+
+def test_deny_py_still_answers_where_the_settings_cannot_be_read(env, core, tmp_path):
+    (tmp_path / ".claude/settings.json").rename(tmp_path / "elsewhere.json")
+    assert answer(env, command=ONLY_DENY_PY) == "deny"
+    assert answer(env, command="mkdir -p build") is None
+    (tmp_path / "other/.claude").mkdir(parents=True)
+    (tmp_path / "elsewhere.json").rename(tmp_path / "other/.claude/settings.json")
+    there = env | {"CLAUDE_GUARD_SETTINGS_HOME": str(tmp_path / "other")}
+    assert answer(there, command=ONLY_DENY_PY) is None
+
+
+@pytest.mark.parametrize("mode", ["bypassPermissions", "dontAsk", "a mode added later"])
 def test_deny_py_still_stops_a_call_in_a_mode_that_reviews_nothing(env, core, mode):
     assert answer(env, command=ONLY_DENY_PY, mode=mode) == "deny"
     assert answer(env, command="mkdir -p build", mode=mode) is None

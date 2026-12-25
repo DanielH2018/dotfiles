@@ -22,15 +22,14 @@ two conditions exist. Failure contract: like the read-only classifier, this can 
 call cheaper, so anything it cannot evaluate is no decision, never a deny or an ask.
 """
 
-import json
 import shlex
 from collections.abc import Callable, Mapping
-from pathlib import Path
 
 from claude_guard.deny import Verdict
 from claude_guard.event import BashInput
 from claude_guard.judge import Decision, _bare_command
 from claude_guard.readonly import stages_read_only
+from claude_guard.rules import user_settings
 from claude_guard.segment import parse
 from claude_guard.tables import SECRET_PATH_RE
 
@@ -67,10 +66,9 @@ REASON = (
 )
 
 
-def sandbox_settings(home: str) -> dict | None:
+def sandbox_settings(env: Mapping[str, str]) -> dict | None:
     """The `sandbox` block of the deployed user settings, or None when it is off."""
-    data = json.loads((Path(home) / ".claude" / "settings.json").read_text())
-    sandbox = data.get("sandbox") if isinstance(data, dict) else None
+    sandbox = (user_settings(env) or {}).get("sandbox")
     if not isinstance(sandbox, dict) or sandbox.get("enabled") is not True:
         return None
     return sandbox
@@ -120,7 +118,7 @@ def needless_bypass(
     home = env.get("HOME", "")
     if not home:
         return False
-    sandbox = sandbox_settings(home)
+    sandbox = sandbox_settings(env)
     if sandbox is None:
         return False
     if SECRET_PATH_RE.search(command) or any(p in command for p in _denied_reads(sandbox, home)):

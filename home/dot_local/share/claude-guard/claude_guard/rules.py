@@ -298,6 +298,33 @@ class Rules:
         return any(r.kind == "wildcard" and r.covers(command) for r in (*self.deny, *self.ask))
 
 
+def user_settings(env: Mapping[str, str]) -> dict | None:
+    """The user's settings, or None when the file is missing or unreadable. A session started
+    with `--settings` in an empty home has none here, whatever rules it runs under."""
+    home = env.get("CLAUDE_GUARD_SETTINGS_HOME") or env.get("HOME", "")
+    found = _read_settings(Path(home) / USER_SETTINGS)
+    return found if isinstance(found, dict) else None
+
+
+def may_run_unasked(segments: Iterable[str], env: Mapping[str, str]) -> bool:
+    """Whether Claude Code may run a command made of `segments` without asking anyone, because
+    an allow rule covers each or it only reads. A project's rules count, and so do those of the
+    checkout a worktree belongs to.
+
+    It says yes at least as often as Claude Code does, so it can show where a check is needed
+    and never that a command is safe."""
+    # Imported here: readonly imports deny, which imports this module.
+    from claude_guard.readonly import command_reads_only
+
+    project = env.get("CLAUDE_PROJECT_DIR", "")
+    folders = {project, project.partition("/.claude/worktrees/")[0]} - {""}
+    files = [Path(folder) / name for folder in folders for name in PROJECT_SETTINGS]
+    rules = extract_bash_rules(user_settings(env), "allow")
+    for file in files:
+        rules += extract_bash_rules(_read_settings(file), "allow")
+    return all(not s or covered(s, rules) or command_reads_only(s) for s in segments)
+
+
 def load_rules(
     home: str | None = None,
     project_dir: str | None = None,

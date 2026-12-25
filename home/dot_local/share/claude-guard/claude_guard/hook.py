@@ -45,10 +45,10 @@ from claude_guard.deny import NONE, Verdict
 from claude_guard.event import PreToolUseEvent
 from claude_guard.event import parse as parse_event
 from claude_guard.footguns import footgun
-from claude_guard.judge import Decision, judge
+from claude_guard.judge import Decision, command_in, judge
 from claude_guard.nudges import claim, nudge
 from claude_guard.readonly import readonly
-from claude_guard.rules import load_rules
+from claude_guard.rules import load_rules, may_run_unasked, user_settings
 from claude_guard.segment import parse
 from claude_guard.tables import scratch_roots
 
@@ -371,9 +371,8 @@ def file_tool_json(event: PreToolUseEvent, env: Mapping[str, str]) -> str | None
 # deny.py's time grows with the square of the number of commands. guard-pre-tool-use.sh blocks a
 # call after 7 seconds, and the core and the approvers run first.
 SECOND_LOOK_SECONDS = 3.0
-# The modes in which a person or a classifier reviews a call that no rule allows. `dontAsk`
-# refuses such a call.
-REVIEWING_MODES = frozenset({"default", "manual", "plan", "auto", "dontAsk"})
+# The modes in which a person or a classifier reviews a call that no rule allows.
+REVIEWING_MODES = frozenset({"default", "manual", "plan", "auto"})
 
 
 class _OutOfTime(BaseException):
@@ -409,13 +408,16 @@ def second_verdict(
 
 
 def _runs_unreviewed(event: PreToolUseEvent, command: str, env: Mapping[str, str]) -> bool:
-    """Whether Claude Code runs a call that no guard stops without a person or a classifier
-    seeing it: the mode asks nobody, the sandbox stands in for a review, or a settings rule
-    allows it."""
-    if event.permission_mode not in REVIEWING_MODES:
+    """Whether Claude Code may run a call that no guard stops without a person or a classifier
+    seeing it: the mode asks nobody, the sandbox stands in for a review, or an allow rule
+    covers it. Where the settings cannot be read, so may be any of these."""
+    if event.permission_mode not in REVIEWING_MODES or user_settings(env) is None:
         return True
-    sandbox = bypass.sandbox_settings(env["HOME"])
+    sandbox = bypass.sandbox_settings(env)
     if sandbox and sandbox.get("autoAllowBashIfSandboxed") and not event.bash.disable_sandbox:
+        return True
+    # Each reads the allow rules in a way that the other misses in part.
+    if may_run_unasked([command_in(s.text) for s in parse(command).segments], env):
         return True
     return _settings_decision(command, event.cwd, env, event.agent_id).allow
 

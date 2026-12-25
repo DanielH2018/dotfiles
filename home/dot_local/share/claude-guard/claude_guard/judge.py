@@ -738,6 +738,13 @@ def _passed_as_typed(token: str) -> bool:
     return len(words) == 1 and words[0].literal and words[0].text == token
 
 
+def command_in(segment: str) -> str:
+    """The command `segment` runs, without a loop keyword, assignments or a wrapper such as
+    `timeout 5` before it."""
+    bare = _bare_command(segment.strip(WS))
+    return unwrap_wrapper(bare) or bare
+
+
 def unwrap_wrapper(segment: str) -> str | None:
     """:181-270. Resolve a segment to the command that will actually execute.
 
