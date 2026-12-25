@@ -233,7 +233,7 @@ def _changes_config(it: Invocation) -> bool:
 def _set_variable(it: Invocation) -> Iterator[SetsVariable]:
     """The variable a `gh` call sets or deletes, by its own subcommand or through the API."""
     reading, names = it.reading, it.arguments[:1]
-    method = [start(word) for word in reading.values("method")[-1:]]
+    method = [start(word).upper() for word in reading.values("method")[-1:]]
     if it.subcommand == "gh api":
         sends = reading.has("method", "raw-field", "field", "input") and method != ["GET"]
         names = (*names, *reading.values("raw-field", "field")) if sends and method != [""] else ()
@@ -242,8 +242,10 @@ def _set_variable(it: Invocation) -> Iterator[SetsVariable]:
     fields = reading.values("raw-field", "field")
     given = [*reading.values("body"), *(w for w in fields if "value=".startswith(start(w)[:6]))]
     known = [word.text.removeprefix("value=").strip() for word in given if isinstance(word, Known)]
-    gone = it.subcommand.endswith(("delete", "remove")) or method == ["DELETE"]
-    hidden = (reading.complete and not given) or any(text.startswith("@") for text in known)
+    gone = (
+        "DELETE" in method or it.subcommand.endswith(("delete", "remove")) or reading.has("input")
+    )
+    hidden = (reading.complete and not given) or any(start(w).startswith("value=@") for w in given)
     for name in names:
         text = "".join(part if isinstance(part, str) else "?" for part in parts(name))
         if found := re.fullmatch(r"(?:.*/variables/|name=)?(\w+)", text):

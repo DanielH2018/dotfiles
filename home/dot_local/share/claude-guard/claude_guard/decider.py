@@ -11,7 +11,6 @@ both guards refuse a session's write to it.
 
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -21,7 +20,6 @@ from typing import TYPE_CHECKING
 
 from claude_guard import protected_paths
 from claude_guard.deny import NONE, Verdict, deny
-from claude_guard.segment import parse
 
 if TYPE_CHECKING:
     from claude_guard.core.policy import Refuse
@@ -93,21 +91,6 @@ def _merged(answers: tuple[Refuse, ...]) -> Verdict:
     return Verdict(kind, told[0].rule, "\n".join(answer.message for answer in told))
 
 
-def choice_verdict(command: str) -> Verdict:
-    """A deny for a session that runs `claude-guard decider core`: the operator picks the guard."""
-    for segment in parse(command).segments:
-        try:
-            words = shlex.split(segment.text)
-        except ValueError:
-            continue
-        for index, word in enumerate(words):
-            names_cli = word.endswith(("claude-guard", "claude_guard.cli"))
-            if names_cli and words[index + 1 : index + 3] == ["decider", CORE]:
-                reason = "Blocked: only the user chooses which guard decides. Ask them to run it."
-                return Verdict("deny", "guard-choice", reason)
-    return NONE
-
-
 # What a working core answers through the real hook. deny.py refuses a program held in a variable
 # and the core does not, so that call shows which of them answered.
 _UNKNOWN = {"command": '"$TOOL" --version'}
@@ -121,7 +104,6 @@ _SMOKE = (
 )
 # Claude Code stops the hook after 10 seconds and then runs the call unchecked.
 _MAX_SECONDS = 9
-_TEST_ONLY = ("CLAUDE_GUARD_TIMEOUT_S", "RUN_BOUNDED_LIB", "HOOK_INPUT_LIB")
 
 
 def smoke(shim: Path, env: Mapping[str, str]) -> list[str]:
@@ -130,8 +112,7 @@ def smoke(shim: Path, env: Mapping[str, str]) -> list[str]:
     with tempfile.TemporaryDirectory(prefix="claude-guard-smoke-") as folder:
         package = Path(folder) / PACKAGE.name
         shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
-        there = {name: value for name, value in env.items() if name not in _TEST_ONLY}
-        there |= {"CLAUDE_GUARD_HOME": folder, "CLAUDE_GUARD_CORE_LOG": "0"}
+        there = {**env, "CLAUDE_GUARD_HOME": folder, "CLAUDE_GUARD_CORE_LOG": "0"}
         setting = package / SETTING.name
         setting.write_text(CORE)
         found = [
@@ -152,6 +133,7 @@ def _answer(
 ) -> str | None:
     """The hook's decision on one call, or None when it makes none."""
     event = {"tool_name": tool, "tool_input": tool_input, "cwd": env["HOME"]}
+    event["permission_mode"] = "auto"
     try:
         done = subprocess.run(
             ["bash", str(shim)],
@@ -172,14 +154,19 @@ def choose_core(env: Mapping[str, str]) -> list[str]:
     """Lets the core decide on this host, unless `smoke` finds something wrong. Returns that.
 
     The installed hook then answers one call too, and the setting is taken back when it does
-    not answer as the core."""
+    not answer as the core. Inside a Claude session this refuses: the user picks the guard."""
+    if env.get("CLAUDECODE"):
+        return ["a Claude session cannot choose the guard. Ask the user to run this."]
     shim = Path(env["HOME"]) / SHIM
     if wrong := smoke(shim, env):
         return wrong
     fresh = SETTING.with_name(f"{SETTING.name}.{os.getpid()}")
     fresh.write_text(f"{CORE}\n")
     fresh.replace(SETTING)
-    if (got := _answer(shim, "Bash", _UNKNOWN, env)) is None:
-        return []
-    SETTING.unlink()
-    return [f"the installed hook: expected None, got {got}"]
+    got: str | None = "no answer"
+    try:
+        got = _answer(shim, "Bash", _UNKNOWN, env)
+    finally:
+        if got is not None:
+            SETTING.unlink()
+    return [] if got is None else [f"the installed hook: expected None, got {got}"]

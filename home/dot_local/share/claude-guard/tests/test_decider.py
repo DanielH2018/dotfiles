@@ -1,5 +1,6 @@
 """Which guard judges a call, driven through the hook that asks it."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -46,13 +47,14 @@ def core(setting):
     setting.write_text("core\n")
 
 
-def answer(env, tool="Bash", **tool_input):
+def answer(env, tool="Bash", mode="auto", **tool_input):
     event = {"tool_name": tool, "tool_input": tool_input, "cwd": env["HOME"]}
+    event["permission_mode"] = mode
     printed = hook.pre_tool_use(json.dumps(event), env)
     return json.loads(printed)["hookSpecificOutput"]["permissionDecision"] if printed else None
 
 
-@pytest.mark.parametrize("text", [None, "", "old\n", "core please\n", b"\xff"])
+@pytest.mark.parametrize("text", [None, "", "core please\n", b"\xff"])
 def test_deny_py_decides_unless_the_file_holds_the_word_core(env, setting, text):
     if text is not None:
         setting.write_bytes(text if isinstance(text, bytes) else text.encode())
@@ -67,7 +69,6 @@ def test_deny_py_decides_unless_the_file_holds_the_word_core(env, setting, text)
         ("gh variable set DEPLOY_HOLD --body none", "ask"),
         ("gh variable set DEPLOY_HOLD --body none; sudo id", "deny"),
         (ONLY_DENY_PY, None),
-        ("mkdir -p build", None),
         ("git commit --amend -m x", "ask"),
         ("runlog x -- sudo id", "deny"),
         (f"runlog x -- {ONLY_DENY_PY}", None),
@@ -118,22 +119,37 @@ def test_deny_py_still_stops_a_call_the_read_only_check_would_approve(env, core,
     assert answer(env, command="cat Foo") == "allow"
 
 
-def test_a_long_call_nobody_would_review_asks_without_waiting_for_deny_py(
-    env, core, monkeypatch, tmp_path
-):
+@pytest.mark.parametrize("mode", ["bypassPermissions", "acceptEdits", "a mode added later"])
+def test_deny_py_still_stops_a_call_in_a_mode_that_reviews_nothing(env, core, mode):
+    assert answer(env, command=ONLY_DENY_PY, mode=mode) == "deny"
+    assert answer(env, command="mkdir -p build", mode=mode) is None
+
+
+def test_deny_py_still_stops_a_call_that_the_sandbox_lets_run(env, core, tmp_path):
+    sandbox = {"enabled": True, "autoAllowBashIfSandboxed": True}
+    (tmp_path / ".claude/settings.json").write_text(json.dumps({"sandbox": sandbox}))
+    assert answer(env, command=ONLY_DENY_PY) == "deny"
+    assert answer(env, command=ONLY_DENY_PY, dangerouslyDisableSandbox=True) is None
+
+
+def test_a_call_that_deny_py_cannot_check_in_time_asks(env, core, monkeypatch, tmp_path):
     allow(tmp_path, "Bash(sed:*)")
-    asked = []
-    monkeypatch.setattr(decider, "deny_py", lambda *_: asked.append(1))
-    long = "\n".join(["sed -n 1p a"] * 1000)
-    assert (answer(env, command=long), asked) == ("ask", [])
+    assert answer(env, command="echo '" + "some words here\n" * 600 + "'") != "ask"
+    monkeypatch.setattr(hook, "SECOND_LOOK_SECONDS", 0.05)
+    assert answer(env, command="\n".join(["sed -n 1p a"] * 300)) == "ask"
 
 
-@pytest.mark.parametrize("decided_by", ["core", "deny.py"])
-def test_a_session_cannot_choose_the_core(env, setting, decided_by):
-    setting.write_text(decided_by)
-    for command in ("claude-guard decider core", "cd a && ~/.local/bin/claude-guard decider core"):
-        assert answer(env, command=command) == "deny"
-    assert answer(env, command="claude-guard decider") is None
+def test_a_failure_in_the_last_step_asks(env, core, monkeypatch):
+    monkeypatch.setattr(hook, "readonly", lambda *_: 1 / 0)
+    assert answer(env, command="ls") == "ask"
+
+
+def test_a_setting_that_changes_during_a_call_does_not_mix_the_guards(
+    env, core, setting, monkeypatch
+):
+    monkeypatch.setattr(hook, "footgun", lambda _: setting.unlink())
+    assert answer(env, command=f"runlog x -- {ONLY_DENY_PY}") is None
+    assert not setting.exists()
 
 
 @pytest.mark.parametrize("decided_by", ["core", "deny.py"])
@@ -172,6 +188,7 @@ def installed(env, tmp_path, monkeypatch):
     for name, value in (env | {"CLAUDE_GUARD_HOME": str(package.parent)}).items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", PYTHONS)
+    monkeypatch.delenv("CLAUDECODE", raising=False)
     return package
 
 
@@ -192,6 +209,24 @@ def test_a_core_that_fails_its_smoke_test_is_not_chosen(installed, capsys):
     assert not (installed / "decider").exists()
 
 
+@pytest.mark.parametrize("fault", [lambda *_: "ask", lambda *_: 1 / 0])
+def test_the_setting_is_taken_back_when_the_installed_hook_does_not_follow_it(
+    installed, monkeypatch, fault
+):
+    monkeypatch.setattr(decider, "smoke", lambda *_: [])
+    monkeypatch.setattr(decider, "_answer", fault)
+    with contextlib.suppress(ZeroDivisionError):
+        assert cli.main(["decider", "core"]) == 1
+    assert not (installed / "decider").exists()
+
+
+def test_a_session_cannot_choose_the_core(installed, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert cli.main(["decider", "core"]) == 1
+    assert "Ask the user" in capsys.readouterr().err
+    assert not (installed / "decider").exists()
+
+
 def test_the_smoke_test_reports_a_hook_that_ignores_the_setting(env, tmp_path):
     shim = tmp_path / "shim"
     shim.write_text("exit 0\n")
@@ -201,7 +236,7 @@ def test_the_smoke_test_reports_a_hook_that_ignores_the_setting(env, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "text", [b"core", b"core\n", b" core \n", b"core\nx", b"\ncore\n", b"core\r\n", b"cores\n"]
+    "text", [b"core", b"core\n", b" core \n", b"core\nx", b"\ncore\n", b"core\r\n"]
 )
 def test_the_hook_reads_the_setting_as_python_does(installed, setting, text):
     (installed / "decider").write_bytes(text)

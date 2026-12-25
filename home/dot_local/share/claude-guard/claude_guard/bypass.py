@@ -67,7 +67,7 @@ REASON = (
 )
 
 
-def _sandbox_settings(home: str) -> dict | None:
+def sandbox_settings(home: str) -> dict | None:
     """The `sandbox` block of the deployed user settings, or None when it is off."""
     data = json.loads((Path(home) / ".claude" / "settings.json").read_text())
     sandbox = data.get("sandbox") if isinstance(data, dict) else None
@@ -120,7 +120,7 @@ def needless_bypass(
     home = env.get("HOME", "")
     if not home:
         return False
-    sandbox = _sandbox_settings(home)
+    sandbox = sandbox_settings(home)
     if sandbox is None:
         return False
     if SECRET_PATH_RE.search(command) or any(p in command for p in _denied_reads(sandbox, home)):

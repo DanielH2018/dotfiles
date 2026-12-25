@@ -21,6 +21,7 @@ agreement record both shadows produced is in the spec's Rollout table, rows 2 an
 
 import json
 import os
+import signal
 from collections.abc import Mapping
 from functools import partial
 
@@ -367,38 +368,69 @@ def file_tool_json(event: PreToolUseEvent, env: Mapping[str, str]) -> str | None
     return pre_tool_use_json(decider.file_verdict(path, event.cwd, env))
 
 
-# deny.py takes about 2 seconds for this much text, and its time grows with the square of it.
-MAX_SECOND_LOOK = 8000
+# deny.py's time grows with the square of the number of commands. guard-pre-tool-use.sh blocks a
+# call after 7 seconds, and the core and the approvers run first.
+SECOND_LOOK_SECONDS = 3.0
+# The modes in which a person or a classifier reviews a call that no rule allows. `dontAsk`
+# refuses such a call.
+REVIEWING_MODES = frozenset({"default", "manual", "plan", "auto", "dontAsk"})
+
+
+class _OutOfTime(BaseException):
+    """Not an Exception, so that no check inside deny.py can take it for a failure of its own."""
+
+
+def _out_of_time(*_: object) -> None:
+    raise _OutOfTime
 
 
 def second_verdict(
     command: str, cwd: str | None, env: Mapping[str, str], background: bool, guard: decider.Guard
 ) -> Verdict:
     """What deny.py says about a call the core passed and nobody else would review. NONE when
-    deny.py is the guard that decided.
+    deny.py is the guard that decided, and an ask when deny.py runs out of time.
 
     The approvers and the settings' allow rules were written behind deny.py, so they pass
     commands that only deny.py stops, such as a `sed` script that runs a program."""
     if guard is decider.deny_py:
         return NONE
-    if len(command) > MAX_SECOND_LOOK:
-        return Verdict("ask", "second-look", "claude-guard: this is too long to check in time.")
     old = decider.deny_py
-    v = old(command, cwd, env, background)
-    return merge(v, wrapped_verdict(command, cwd, env, background, old))
+    before = signal.signal(signal.SIGALRM, _out_of_time)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, SECOND_LOOK_SECONDS)
+        v = old(command, cwd, env, background)
+        return merge(v, wrapped_verdict(command, cwd, env, background, old))
+    except _OutOfTime:
+        reason = "claude-guard: this has too many commands to check in time."
+        return Verdict("ask", "second-look", reason)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def _runs_unreviewed(event: PreToolUseEvent, command: str, env: Mapping[str, str]) -> bool:
+    """Whether Claude Code runs a call that no guard stops without a person or a classifier
+    seeing it: the mode asks nobody, the sandbox stands in for a review, or a settings rule
+    allows it."""
+    if event.permission_mode not in REVIEWING_MODES:
+        return True
+    sandbox = bypass.sandbox_settings(env["HOME"])
+    if sandbox and sandbox.get("autoAllowBashIfSandboxed") and not event.bash.disable_sandbox:
+        return True
+    return _settings_decision(command, event.cwd, env, event.agent_id).allow
 
 
 def unreviewed_verdict(
     event: PreToolUseEvent, command: str, env: Mapping[str, str], guard: decider.Guard
 ) -> Verdict:
     """The verdict on a call nothing has stopped: the read-only classifier's allow, a stop from
-    `second_verdict` where a settings rule or that classifier would let the call run, or NONE.
+    `second_verdict` where the call would otherwise run unreviewed, or NONE.
     Raises what those checks raise."""
     cwd, background = event.cwd, event.bash is not None and event.bash.run_in_background
     allowed = readonly(command, cwd, env)
     if guard is decider.deny_py:
         return allowed or NONE
-    if not allowed and not _settings_decision(command, cwd, env, event.agent_id).allow:
+    if not allowed and not _runs_unreviewed(event, command, env):
         return NONE
     second = second_verdict(command, cwd, env, background, guard)
     return allowed if allowed and second.kind == "none" else second
@@ -414,9 +446,9 @@ def rule_verdict(
     guard: decider.Guard,
 ) -> Verdict:
     """The merged verdict of the deny rules pre_tool_use runs inside its fail-closed try:
-    `guard`'s, then the guard-choice, footgun, awk, worktree-escape, read-only-agent,
-    homelab-deploy, hand-wait and wrapper checks. Raises what any of them raises."""
-    rules = merge(guard(command, cwd, env, background), decider.choice_verdict(command))
+    `guard`'s, then the footgun, awk, worktree-escape, read-only-agent, homelab-deploy,
+    hand-wait and wrapper checks. Raises what any of them raises."""
+    rules = guard(command, cwd, env, background)
     rules = merge(merge(rules, footgun(command)), awk_verdict(command))
     rules = merge(rules, escape_verdict(command, cwd))
     rules = merge(rules, read_only_agent_verdict(agent_type, command, env))

@@ -572,7 +572,7 @@ def test_live_mode_prints_nothing_for_unparseable_stdin(tmp_path):
 def test_live_mode_turns_an_exception_into_ask(tmp_path, monkeypatch):
     # The deny side fails CLOSED to ask (spec, Failure contracts). A crash must never read as
     # "nothing to worry about here".
-    def boom(command, cwd="", env=None):
+    def boom(command, cwd, env, background):
         raise RuntimeError("synthetic")
 
     monkeypatch.setattr(hook.decider, "deny_py", boom)
