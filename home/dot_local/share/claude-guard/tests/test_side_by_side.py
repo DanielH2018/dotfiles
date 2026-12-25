@@ -13,7 +13,7 @@ from claude_guard import side_by_side
 from claude_guard.core import syntax
 
 PACKAGE = Path(__file__).resolve().parents[1]
-FIELDS = {"time", "id", "tool", "old", "new", "ms", "version"}
+FIELDS = {"time", "id", "tool", "old", "new", "asks", "ms", "version"}
 SECRET = "hunter2-do-not-log"
 
 
@@ -129,6 +129,13 @@ def test_nothing_from_the_call_but_its_id_is_logged(home, stdin_text):
     line = side_by_side.record(stdin_text, None, {"HOME": str(home)})
     assert {*line} == FIELDS
     assert SECRET not in json.dumps(line)
+
+
+def test_a_question_for_the_user_is_not_logged_as_a_refusal(home):
+    stdin_text = call("gh variable set DEPLOY_HOLD --body none; pkill -f x")
+    line = side_by_side.record(stdin_text, None, {"HOME": str(home)})
+    assert line is not None
+    assert (line["new"], line["asks"]) == (["kill-by-pattern"], ["deploy-variable"])
 
 
 def test_only_the_owner_can_read_the_log(home):

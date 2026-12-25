@@ -16,8 +16,12 @@ from claude_guard.core.pushes import updates
 from claude_guard.core.words import HOME, Hole, Known, Partial, Word, made, parts, start
 
 
+class Effect:
+    """Something a command certainly does."""
+
+
 @dataclass(frozen=True)
-class PrintsSecret:
+class PrintsSecret(Effect):
     """Prints a stored secret where the session sees it.
 
     Attributes:
@@ -30,77 +34,61 @@ class PrintsSecret:
 
 
 @dataclass(frozen=True)
-class ReadsPath:
-    """Puts a protected file's contents where the session or another program sees them.
-
-    Attributes:
-      group: "secret", from paths.groups.
-    """
+class ReadsPath(Effect):
+    """Shows the session or another program a file of this `group`, "secret" of paths.groups."""
 
     group: str
 
 
 @dataclass(frozen=True)
-class WritesPath:
-    """Changes, replaces or removes a protected file.
-
-    Attributes:
-      group: any of paths.groups.
-    """
+class WritesPath(Effect):
+    """Changes, replaces or removes a file of this `group`, any of paths.groups."""
 
     group: str
 
 
 @dataclass(frozen=True)
-class PushesRef:
-    """Updates a remote branch.
-
-    Attributes:
-      how: "main" when it is main or master, "force" when it may drop commits.
-    """
+class PushesRef(Effect):
+    """Updates a remote branch: `how` is "main" for main or master, "force" if it drops commits."""
 
     how: str
 
 
 @dataclass(frozen=True)
-class SkipsHooks:
+class SetsVariable(Effect):
+    """Sets or deletes the GitHub Actions variable `name`, given in upper case."""
+
+    name: str
+
+
+@dataclass(frozen=True)
+class SkipsHooks(Effect):
     """Commits or pushes without the repository's hooks, or points git at other hooks."""
 
 
 @dataclass(frozen=True)
-class DeletesEverything:
+class DeletesEverything(Effect):
     """Deletes the root folder, the home folder, or all that is in one of them."""
 
 
 @dataclass(frozen=True)
-class NamesKeyFile:
+class NamesKeyFile(Effect):
     """Names a private key or credential file anywhere in its text, other than to list it."""
 
 
 @dataclass(frozen=True)
-class Titles:
+class Titles(Effect):
     """Titles a pull request with a type prefix or a ticket number."""
 
 
 @dataclass(frozen=True)
-class Sleeps:
+class Sleeps(Effect):
     """Sleeps for 10 seconds or more, or in a polling loop."""
 
 
-type Effect = (
-    PrintsSecret
-    | ReadsPath
-    | WritesPath
-    | PushesRef
-    | SkipsHooks
-    | DeletesEverything
-    | NamesKeyFile
-    | Titles
-    | Sleeps
-)
-
 SECRET_NAME = re.compile(
-    r"(?i)(?:^|_)(?:token|secret|password|passwd|api_?key|private_?key|access_?key|credentials?)"
+    r"(?i)(?:^|_)(?:token|(?-i:PAT)|(?:secret|password|passwd|passphrase|credential"
+    r"|(?:api|private|access|encryption|signing|age)_?key)s?)"
     r"(?!_(?:names?|files?|path|dir|count|limit|type)$)(?:_[A-Za-z0-9]+)?$"
 )
 NOT_SECRET = re.compile(r"\.metadata\.(?:name|namespace|creationTimestamp|labels[\w.]*)|\.type")
@@ -158,6 +146,7 @@ def effects(index: int, scene: Scene) -> Iterator[Effect]:
         if any(is_everything(path, scene.facts) for path in paths):
             yield DeletesEverything()
     yield from _git(index, invocation, scene)
+    yield from _set_variable(invocation)
     if invocation.subcommand in ("gh pr create", "gh pr edit"):
         for title in invocation.reading.values("title"):
             if TITLE.search(start(title)) or TICKET.search(start(title)):
@@ -241,6 +230,21 @@ def _changes_config(it: Invocation) -> bool:
         case (Known(first), _, *_):
             return first not in ("get", "list")
     return False
+
+
+def _set_variable(it: Invocation) -> Iterator[SetsVariable]:
+    """The variable a `gh` call sets or deletes, by its own subcommand or through the API."""
+    reading, names = it.reading, it.arguments[:1]
+    if it.subcommand == "gh api":
+        sends = reading.has("method", "raw-field", "field", "input")
+        reads = not sends or reading.values("method")[-1:] == (Known("GET"),)
+        names = () if reads else (*names, *reading.values("raw-field", "field"))
+    elif it.subcommand not in ("gh variable set", "gh variable delete", "gh variable remove"):
+        return
+    for name in names:
+        text = "".join(part if isinstance(part, str) else "?" for part in parts(name))
+        if found := re.fullmatch(r"(?:.*/variables/|name=)?(\w+)", text):
+            yield SetsVariable(found[1].upper())
 
 
 def _git(index: int, it: Invocation, scene: Scene) -> Iterator[Effect]:

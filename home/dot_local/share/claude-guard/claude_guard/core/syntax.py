@@ -3,14 +3,6 @@
 The only module that runs shfmt. Bash runs commands that shfmt's tree leaves out in a few
 odd shapes, so a text holding one is `Unreadable` rather than read wrongly. Each such shape,
 and each limit here, has a test in tests/core.
-
-Typical usage example:
-
-  match read(command):
-      case Script() as script:
-          commands.listed(script)
-      case Unreadable(shape, instead):
-          ...
 """
 
 import json

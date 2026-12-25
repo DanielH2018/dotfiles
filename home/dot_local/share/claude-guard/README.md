@@ -26,13 +26,15 @@ code it replaces. It decides nothing yet. `claude-guard core '<command>'` prints
 a command.
 
 Where `CLAUDE_GUARD_CORE_LOG` is `1`, the PreToolUse hook also logs the core's answer beside its
-own, in `~/.claude/logs/guard-core.jsonl`. `side_by_side.py` runs the core in a process of its own
-after the hook has answered. The log holds the call's id and never its command. To list the calls
-where only one of the two refuses:
+own, in `~/.claude/logs/guard-core.jsonl`: `new` holds the rules that refuse the call, and
+`asks` those that would ask the user about it. `side_by_side.py` runs the core in a process of
+its own after the hook has answered. The log holds the call's id and never its command. To list
+the calls where only one of the two refuses:
 
     jq -c 'select((.old == "deny") != (.new != []))' ~/.claude/logs/guard-core.jsonl
 
-- **It refuses or stays silent, and never approves.** Auto mode's classifier decides the rest.
+- **It refuses, asks the user or stays silent, and never approves.** Auto mode's classifier
+  decides the rest. A rule asks when its `mode` is `ask`.
 - **A command it cannot read is refused, with a request to rewrite it.** A word whose value is
   only known at run time is different: the guard stays silent on it.
 - **Each stage takes the previous stage's type and nothing else:**

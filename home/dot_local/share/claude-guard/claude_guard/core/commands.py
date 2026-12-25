@@ -2,13 +2,6 @@
 
 A command inside a listed wrapper, such as `timeout` or `bash -c`, is listed too, after the
 wrapper itself. A command whose name bash works out at run time is listed with that name unknown.
-
-Typical usage example:
-
-  match listed(script):
-      case Unreadable(): ...
-      case commands:
-          for command in commands: ...
 """
 
 import re

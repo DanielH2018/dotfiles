@@ -109,6 +109,11 @@ def test_a_plain_push_is_judged_by_the_branch_its_folder_is_on():
         assert judge(text, host, RULES) == (), text
 
 
+def test_a_rule_asks_only_where_its_mode_says_so():
+    for rule, text in REFUSED:
+        assert [each.ask for each in judge(text, HOST, (rule,))] == [rule.mode == "ask"], text
+
+
 def test_a_rule_that_is_off_or_only_logged_refuses_nothing():
     for mode in ("off", "log"):
         for rule in RULES:

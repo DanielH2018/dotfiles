@@ -18,8 +18,12 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from claude_guard.event import PreToolUseEvent, parse
+
+if TYPE_CHECKING:
+    from claude_guard.core.policy import Refuse
 
 SWITCH = "CLAUDE_GUARD_CORE_LOG"
 LOG = ".claude/logs/guard-core.jsonl"
@@ -64,7 +68,9 @@ def record(stdin_text: str, answer: str | None, env: Mapping[str, str]) -> dict[
     }
     started = time.perf_counter()
     try:
-        line["new"] = _core_answer(event, env)
+        answers = _core_answers(event, env)
+        line["new"] = [answer.rule for answer in answers if not answer.ask]
+        line["asks"] = [answer.rule for answer in answers if answer.ask]
     except Exception as error:
         line["error"] = type(error).__name__
     line["ms"] = round((time.perf_counter() - started) * 1000, 1)
@@ -72,8 +78,8 @@ def record(stdin_text: str, answer: str | None, env: Mapping[str, str]) -> dict[
     return line
 
 
-def _core_answer(event: PreToolUseEvent, env: Mapping[str, str]) -> list[str]:
-    """The ids of the rules that refuse the call."""
+def _core_answers(event: PreToolUseEvent, env: Mapping[str, str]) -> tuple[Refuse, ...]:
+    """The core's refusals of the call, and its questions about it."""
     # Loaded here because the hook itself has no use for the core until it decides.
     from claude_guard.core.facts import Facts
     from claude_guard.core.policy import judge, judge_file
@@ -82,10 +88,10 @@ def _core_answer(event: PreToolUseEvent, env: Mapping[str, str]) -> list[str]:
     home = env["HOME"]
     if event.bash and event.tool_name == "Bash":
         facts = Facts(home, event.cwd or home, event.bash.run_in_background)
-        return [refusal.rule for refusal in judge(event.bash.command, facts, RULES)]
+        return judge(event.bash.command, facts, RULES)
     path = event.tool_input.get("file_path") or event.tool_input.get("notebook_path")
     facts = Facts(home, event.cwd or home)
-    return [refusal.rule for refusal in judge_file(str(path), facts, RULES)] if path else []
+    return judge_file(str(path), facts, RULES) if path else ()
 
 
 def _decision(answer: str | None) -> str:

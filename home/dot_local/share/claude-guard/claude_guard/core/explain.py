@@ -19,7 +19,7 @@ def explain(text: str) -> tuple[list[str], bool]:
         return [f"unreadable: {commands.shape}. {commands.instead}"], False
     refusals = judge(text, here(), RULES)
     lines = [f"[{index}] {_line(command)}" for index, command in enumerate(commands)]
-    answers = [f"refused by {refusal.rule}: {refusal.message}" for refusal in refusals]
+    answers = [f"{refusal.rule}: {refusal.message}" for refusal in refusals]
     return [*lines, *(answers or ["silent"])], not refusals
 
 
