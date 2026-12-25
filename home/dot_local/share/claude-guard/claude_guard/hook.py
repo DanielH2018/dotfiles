@@ -399,8 +399,12 @@ def second_verdict(
     try:
         try:
             signal.setitimer(signal.ITIMER_REAL, SECOND_LOOK_SECONDS)
-            v = old(command, cwd, env, background)
-            return merge(v, wrapped_verdict(command, cwd, env, background, old))
+            v = NONE
+            # As typed, and with continued lines joined as bash joins them.
+            for text in dict.fromkeys((command, command.replace("\\\n", ""))):
+                v = merge(v, old(text, cwd, env, background))
+                v = merge(v, wrapped_verdict(text, cwd, env, background, old))
+            return v
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, before)
