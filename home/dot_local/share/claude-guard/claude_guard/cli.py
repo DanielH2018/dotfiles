@@ -92,7 +92,8 @@ def cmd_core(args: argparse.Namespace) -> int:
 
 def cmd_decider(args: argparse.Namespace) -> int:
     if args.choice and (wrong := decider.choose_core(os.environ)):
-        print("claude-guard: the core failed its smoke test, so nothing changed:", file=sys.stderr)
+        now = "core still decides" if decider.core_decides() else "deny.py still decides"
+        print(f"claude-guard: the core failed its smoke test; {now}:", file=sys.stderr)
         print("\n".join(f"  {each}" for each in wrong), file=sys.stderr)
         return 1
     if decider.core_decides():
@@ -176,7 +177,7 @@ def _replay_deny(records: list[dict]) -> int:
                 print(f"    {v.reason}")
             continue
         command = rec["command"]
-        v = decider.verdict(command, cwd, os.environ, rec.get("background", False))
+        v = decider.chosen()(command, cwd, os.environ, rec.get("background", False))
         v = combine_conventions(v, conventions(command, cwd))
         if v.kind != "none":
             print(f"{v.kind.upper()} {v.rule}: {_head(command)}")

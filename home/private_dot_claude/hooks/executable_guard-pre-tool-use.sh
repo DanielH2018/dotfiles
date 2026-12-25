@@ -76,7 +76,7 @@
 # run bounded, so it does not run. A missing guard-python.sh is `fail` the same way.
 set -u
 ASK='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"claude-guard: the dangerous-command rules could not be evaluated (interpreter or package unavailable). Review this command yourself."}}'
-BLOCK='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"claude-guard: checking this call took too long, so it did not run. Try it once more. If it is blocked again, split the command or write a script file and run that."}}'
+BLOCK='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"claude-guard: checking this call took too long, so it did not run. Try it once more. If it is blocked again, make the call smaller."}}'
 fail() {
   local decider=''
   if [ "${GUARD_PY_STATUS:-}" = ok ] && [ "${RB_STATUS:-}" = timeout ]; then

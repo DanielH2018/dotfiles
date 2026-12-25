@@ -169,7 +169,7 @@ def test_the_judge_never_allows_a_command_the_pre_tool_use_side_asks_about(tmp_p
     cwd.mkdir()
     env = env_for(home_with(tmp_path, ASK_COVERED_PERMS))
     asked = hook.combine_conventions(
-        hook.decider.verdict(command, str(cwd), env, False), hook.conventions(command, str(cwd))
+        hook.decider.deny_py(command, str(cwd), env, False), hook.conventions(command, str(cwd))
     )
     assert (asked.kind, asked.rule) == ("ask", rule)
     decision = hook.decide(command, str(cwd), env)
@@ -250,7 +250,7 @@ def _raise(*_args, **_kwargs):
 @pytest.mark.parametrize(
     ("owner", "name"),
     [
-        (hook.decider, "verdict"),
+        (hook.decider, "deny_py"),
         (hook, "footgun"),
         (hook, "awk_risk"),
         (hook.worktree_escape, "verdict"),
@@ -575,7 +575,7 @@ def test_live_mode_turns_an_exception_into_ask(tmp_path, monkeypatch):
     def boom(command, cwd="", env=None):
         raise RuntimeError("synthetic")
 
-    monkeypatch.setattr(hook.decider, "verdict", boom)
+    monkeypatch.setattr(hook.decider, "deny_py", boom)
     home = home_with(tmp_path)
     assert pre_tool_use(payload("ls"), denv(home)) == ASK_JSON
 

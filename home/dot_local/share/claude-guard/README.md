@@ -29,17 +29,19 @@ which chezmoi does not manage. The core decides where that file holds the word `
 `deny.py` decides everywhere else. `claude-guard decider` prints which one does.
 
 - **To let the core decide,** run `claude-guard decider core`. It first runs the real hook on a
-  copy of the package, with a refused, an unreadable, an unknown and a harmless command. When an
-  answer is wrong, it changes nothing.
+  copy of the package, with calls to refuse, ask about and leave alone and with a judge that
+  hangs. When an answer is wrong, it changes nothing. The hook refuses this command from a
+  session.
 - **To go back to `deny.py`,** run `rm ~/.local/share/claude-guard/claude_guard/decider` in your
-  own terminal. The next call in every session of that user follows it. The hook refuses the
-  same command from a session.
+  own terminal. The next call in every session of that user follows it. The triage and Renovate
+  agents follow it from their next run. The hook refuses this command from a session too.
 
 While the core decides:
 
 - **Every check outside `deny.py` stays,** such as the git conventions and the footguns.
-- **No check approves a call that `deny.py` stops,** although the core is silent on it
-  (`decider.withheld`).
+- **`deny.py` still answers for a call nobody else would review** (`hook.second_verdict`): one
+  that a settings rule or the read-only check would let run. The core passes `sed -n '1e id'`,
+  and `Bash(sed:*)` would run it.
 - **A judge that runs out of time blocks the call.** One that crashes, or finds no `shfmt`,
   asks.
 

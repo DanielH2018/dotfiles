@@ -226,28 +226,28 @@ def _changes_config(it: Invocation) -> bool:
         return False
     if it.reading.has("unset", "unset-all", "edit", "remove-section", "rename-section"):
         return True
-    match it.arguments:
-        case (Known(first), _, *_):
-            return first not in ("get", "list")
-    return False
+    given = it.arguments
+    return len(given) > 1 and isinstance(given[0], Known) and given[0].text not in ("get", "list")
 
 
 def _set_variable(it: Invocation) -> Iterator[SetsVariable]:
     """The variable a `gh` call sets or deletes, by its own subcommand or through the API."""
     reading, names = it.reading, it.arguments[:1]
+    method = [start(word) for word in reading.values("method")[-1:]]
     if it.subcommand == "gh api":
-        sends = reading.has("method", "raw-field", "field", "input")
-        reads = not sends or reading.values("method")[-1:] == (Known("GET"),)
-        names = () if reads else (*names, *reading.values("raw-field", "field"))
+        sends = reading.has("method", "raw-field", "field", "input") and method != ["GET"]
+        names = (*names, *reading.values("raw-field", "field")) if sends and method != [""] else ()
     elif it.subcommand not in ("gh variable set", "gh variable delete", "gh variable remove"):
         return
-    given = reading.values("body", "raw-field", "field")
-    values = [word for word in given if not start(word).startswith("name=")]
-    clears = {Known("none"), Known("value=none")} & {*values} or (reading.complete and not values)
+    fields = reading.values("raw-field", "field")
+    given = [*reading.values("body"), *(w for w in fields if "value=".startswith(start(w)[:6]))]
+    known = [word.text.removeprefix("value=").strip() for word in given if isinstance(word, Known)]
+    gone = it.subcommand.endswith(("delete", "remove")) or method == ["DELETE"]
+    hidden = (reading.complete and not given) or any(text.startswith("@") for text in known)
     for name in names:
         text = "".join(part if isinstance(part, str) else "?" for part in parts(name))
         if found := re.fullmatch(r"(?:.*/variables/|name=)?(\w+)", text):
-            yield SetsVariable(found[1].upper(), bool(clears))
+            yield SetsVariable(found[1].upper(), gone or hidden or "none" in known)
 
 
 def _git(index: int, it: Invocation, scene: Scene) -> Iterator[Effect]:
@@ -343,9 +343,8 @@ def _names_secret(word: Word) -> bool:
 
 
 def _shows_environment(template: Word) -> bool:
-    shown = start(template)
-    whole = re.search(r"\{\{\s*(?:json\s+)?\.(?:Config)?\s*\}\}", shown) or shown == "json"
-    return bool(whole) or re.search(r"\.Config\.Env\b|\.Env\b", shown) is not None
+    whole = r"json$|.*\{\{\s*(?:json\s+)?\.(?:Config)?\s*\}\}"
+    return re.match(rf"(?s){whole}|.*\.Env\b", start(template)) is not None
 
 
 def _prints_cluster_secret(it: Invocation) -> bool:
@@ -366,9 +365,8 @@ def _prints_cluster_secret(it: Invocation) -> bool:
 def _diffs_sops_file(it: Invocation) -> bool:
     reading = it.reading
     quiet = ("stat", "name-only", "name-status", "numstat", "shortstat", "quiet", "no-patch")
-    if not reading.complete or reading.has(*quiet, "no-textconv", "summary"):
-        return False
-    if it.subcommand == "git log" and not reading.has("patch"):
+    no_patch = it.subcommand == "git log" and not reading.has("patch")
+    if no_patch or not reading.complete or reading.has(*quiet, "no-textconv", "summary"):
         return False
     paths = [word.text for word in it.arguments if isinstance(word, Known)]
     return any(SOPS_FILE.search(path) and ":" not in path for path in paths)

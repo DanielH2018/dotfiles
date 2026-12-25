@@ -84,7 +84,7 @@ def read(text: str) -> Script | Unreadable:
     """`text` as shfmt reads it, or why it cannot be trusted. Never raises on any text.
 
     Raises:
-      OSError: shfmt is missing or cannot be started, which says nothing about the text.
+      OSError: shfmt is missing or crashed, which says nothing about the text.
     """
     if "\r" in text or "\0" in text:
         return CONTROL
@@ -128,6 +128,8 @@ def _shfmt(source: bytes) -> bytes | Unreadable:
                 process.kill()
                 return TOO_BIG
             status = process.wait()
+            if status not in (0, 1) and deadline.is_alive():
+                raise ChildProcessError("shfmt did not judge the text")
         finally:
             deadline.cancel()
     if status < 0:

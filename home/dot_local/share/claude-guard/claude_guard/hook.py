@@ -40,7 +40,7 @@ from claude_guard.checks import (
     worktree_escape,
 )
 from claude_guard.checks.awk import awk_risk
-from claude_guard.deny import Verdict
+from claude_guard.deny import NONE, Verdict
 from claude_guard.event import PreToolUseEvent
 from claude_guard.event import parse as parse_event
 from claude_guard.footguns import footgun
@@ -84,6 +84,12 @@ def decide(
     refused = refused_rule(command, cwd, env, agent_type, background)
     if refused is not None:
         return Decision(False, refused, ())
+    return _settings_decision(command, cwd, env, agent_id)
+
+
+def _settings_decision(
+    command: str, cwd: str | None, env: Mapping[str, str], agent_id: str | None
+) -> Decision:
     rules = load_rules(env=env)
     roots = scratch_roots(env.get("HOME", ""), env.get("TMPDIR"))
     return judge(
@@ -117,11 +123,12 @@ def refused_rule(
     calls that decide whether the apply reverts anything. A native allow rule approves a
     call before any prompt, so the wider refusal takes away no allow that rule grants.
 
-    While the rewritten core decides, a command deny.py stops is refused here too
-    (`decider.withheld`)."""
+    A command deny.py stops is refused here too while the rewritten core decides
+    (`second_verdict`)."""
     try:
-        rules = rule_verdict(command, cwd, env, agent_type, None, background)
-        rules = merge(rules, decider.withheld(command, cwd, env))
+        guard = decider.chosen()
+        rules = rule_verdict(command, cwd, env, agent_type, None, background, guard)
+        rules = merge(rules, second_verdict(command, cwd, env, background, guard))
     except Exception:
         return "ask-rule:exception"
     v = combine_conventions(rules, conventions(command, cwd))
@@ -320,11 +327,13 @@ def homelab_deploy_verdict(permission_mode: str | None, command: str) -> Verdict
 
 
 def wrapped_verdict(
-    command: str, cwd: str | None, env: Mapping[str, str], background: bool
+    command: str, cwd: str | None, env: Mapping[str, str], background: bool, guard: decider.Guard
 ) -> Verdict | None:
     """claude_guard.wrapped's deny or ask for a wrapped command, or None. It is a deny rule, so
     it runs inside pre_tool_use's fail-closed try."""
-    v = wrapped.settings_verdict(command, cwd, env, background)
+    v = wrapped.settings_verdict(
+        command, cwd, env, lambda inner: guard(inner, cwd, env, background)
+    )
     return Verdict(*v) if v else None
 
 
@@ -358,14 +367,41 @@ def file_tool_json(event: PreToolUseEvent, env: Mapping[str, str]) -> str | None
     return pre_tool_use_json(decider.file_verdict(path, event.cwd, env))
 
 
-def approval(command: str, cwd: str | None, env: Mapping[str, str]) -> Verdict | None:
-    """The read-only classifier's allow, or None. Never raises: this side only ever removes a
-    prompt, so a failure in it is no decision."""
+# deny.py takes about 2 seconds for this much text, and its time grows with the square of it.
+MAX_SECOND_LOOK = 8000
+
+
+def second_verdict(
+    command: str, cwd: str | None, env: Mapping[str, str], background: bool, guard: decider.Guard
+) -> Verdict:
+    """What deny.py says about a call the core passed and nobody else would review. NONE when
+    deny.py is the guard that decided.
+
+    The approvers and the settings' allow rules were written behind deny.py, so they pass
+    commands that only deny.py stops, such as a `sed` script that runs a program."""
+    if guard is decider.deny_py:
+        return NONE
+    if len(command) > MAX_SECOND_LOOK:
+        return Verdict("ask", "second-look", "claude-guard: this is too long to check in time.")
+    old = decider.deny_py
+    v = old(command, cwd, env, background)
+    return merge(v, wrapped_verdict(command, cwd, env, background, old))
+
+
+def unreviewed_verdict(
+    event: PreToolUseEvent, command: str, env: Mapping[str, str], guard: decider.Guard
+) -> Verdict:
+    """The verdict on a call nothing has stopped: the read-only classifier's allow, a stop from
+    `second_verdict` where a settings rule or that classifier would let the call run, or NONE.
+    Raises what those checks raise."""
+    cwd, background = event.cwd, event.bash is not None and event.bash.run_in_background
     allowed = readonly(command, cwd, env)
-    try:
-        return allowed if allowed and decider.withheld(command, cwd, env).kind == "none" else None
-    except Exception:
-        return None
+    if guard is decider.deny_py:
+        return allowed or NONE
+    if not allowed and not _settings_decision(command, cwd, env, event.agent_id).allow:
+        return NONE
+    second = second_verdict(command, cwd, env, background, guard)
+    return allowed if allowed and second.kind == "none" else second
 
 
 def rule_verdict(
@@ -375,17 +411,18 @@ def rule_verdict(
     agent_type: str | None,
     permission_mode: str | None,
     background: bool,
+    guard: decider.Guard,
 ) -> Verdict:
     """The merged verdict of the deny rules pre_tool_use runs inside its fail-closed try:
-    the deciding guard's (claude_guard.decider), then the footgun, awk, worktree-escape,
-    read-only-agent, homelab-deploy, hand-wait and wrapper checks. Raises what any raises."""
-    rules = decider.verdict(command, cwd, env, background)
+    `guard`'s, then the guard-choice, footgun, awk, worktree-escape, read-only-agent,
+    homelab-deploy, hand-wait and wrapper checks. Raises what any of them raises."""
+    rules = merge(guard(command, cwd, env, background), decider.choice_verdict(command))
     rules = merge(merge(rules, footgun(command)), awk_verdict(command))
     rules = merge(rules, escape_verdict(command, cwd))
     rules = merge(rules, read_only_agent_verdict(agent_type, command, env))
     rules = merge(rules, homelab_deploy_verdict(permission_mode, command))
     rules = merge(rules, waits.hand_wait(command, background))
-    return merge(rules, wrapped_verdict(command, cwd, env, background))
+    return merge(rules, wrapped_verdict(command, cwd, env, background, guard))
 
 
 def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
@@ -416,10 +453,11 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
     prompt_tool.record_context(event, env)
     if event.bash is None:
         return None
-    command, cwd = event.bash.command, event.cwd
+    command, cwd, background = event.bash.command, event.cwd, event.bash.run_in_background
     try:
+        guard = decider.chosen()
         rules = rule_verdict(
-            command, cwd, env, event.agent_type, event.permission_mode, event.bash.run_in_background
+            command, cwd, env, event.agent_type, event.permission_mode, background, guard
         )
     except Exception:
         return ASK_JSON
@@ -434,7 +472,10 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
     if verdict.kind != "deny":
         verdict = merge(verdict, apply_guard_verdict(command, env))
     if verdict.kind == "none":
-        verdict = approval(command, cwd, env) or verdict
+        try:
+            verdict = unreviewed_verdict(event, command, env, guard)
+        except Exception:
+            return ASK_JSON
     # One updatedInput at most, and none for a call auto mode reviewed. A cc-wait call is never a
     # test run tq claims, and the wait rewrite changes how the call runs, so it goes first.
     updated = None if event.input_is_reviewed else wait_rewrite(event) or tq_rewrite(event, env)

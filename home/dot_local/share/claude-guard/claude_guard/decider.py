@@ -5,21 +5,23 @@ file is missing or holds anything else, deny.py decides. So deleting the file go
 deny.py on the next call, in every session, and needs no working guard and no Python.
 
 The file sits inside the package folder for two reasons. The server repo's triage and Renovate
-setups copy that folder, so those agents follow the operator's choice. And both guards refuse
-a session's write to it.
+setups copy that folder before each run, so those agents follow the operator's choice. And
+both guards refuse a session's write to it.
 """
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from claude_guard import protected_paths
 from claude_guard.deny import NONE, Verdict, deny
+from claude_guard.segment import parse
 
 if TYPE_CHECKING:
     from claude_guard.core.policy import Refuse
@@ -29,37 +31,39 @@ SETTING = PACKAGE / "decider"
 SHIM = ".claude/hooks/guard-pre-tool-use.sh"
 CORE = "core"
 
+# A guard's answer on a shell command, from its text, folder, environment and whether it runs in
+# the background. It raises what the guard raises.
+type Guard = Callable[[str, str | None, Mapping[str, str], bool], Verdict]
+
 
 def core_decides() -> bool:
+    """Whether the setting names the core. guard-pre-tool-use.sh reads it the same way."""
     try:
-        return SETTING.read_text().strip() == CORE
-    except OSError, ValueError:
+        return SETTING.read_bytes().partition(b"\n")[0].strip(b" \t") == CORE.encode()
+    except OSError:
         return False
 
 
-def verdict(command: str, cwd: str | None, env: Mapping[str, str], background: bool) -> Verdict:
-    """The deciding guard's answer for a shell call. Raises what that guard raises."""
-    if core_decides():
-        return _merged(core_answers(command, cwd, env, background))
+def chosen() -> Guard:
+    """The guard that decides. A caller asks once per call, so that one call never gets half its
+    answer from each guard when the setting changes under it."""
+    return core if core_decides() else deny_py
+
+
+def deny_py(command: str, cwd: str | None, env: Mapping[str, str], _background: bool) -> Verdict:
     return deny(command, cwd, env)
 
 
+def core(command: str, cwd: str | None, env: Mapping[str, str], background: bool) -> Verdict:
+    return _merged(core_answers(command, cwd, env, background))
+
+
 def file_verdict(path: str, cwd: str | None, env: Mapping[str, str]) -> Verdict:
-    """The deciding guard's answer for a file tool writing `path`."""
-    if core_decides():
-        return _merged(core_file_answers(path, cwd, env))
+    """The answer for a file tool writing `path`. The path list holds whichever guard decides,
+    because it follows links and the core does not."""
     if protected_paths.protects_file(path, cwd or "", env.get("HOME", "")):
         return Verdict("deny", protected_paths.FILE_RULE, protected_paths.FILE_REASON)
-    return NONE
-
-
-def withheld(command: str, cwd: str | None, env: Mapping[str, str]) -> Verdict:
-    """What deny.py says against approving `command` while the core decides.
-
-    The core only refuses or stays silent, so a call it is silent on goes on to whoever
-    approves calls. Those checks were written behind deny.py, and would approve commands
-    that only deny.py stops. NONE while deny.py decides, because `verdict` has asked it."""
-    return deny(command, cwd, env) if core_decides() else NONE
+    return _merged(core_file_answers(path, cwd, env)) if core_decides() else NONE
 
 
 def core_answers(
@@ -89,37 +93,58 @@ def _merged(answers: tuple[Refuse, ...]) -> Verdict:
     return Verdict(kind, told[0].rule, "\n".join(answer.message for answer in told))
 
 
-# What a working core answers through the real hook, and what deny.py answers once the file is
-# gone. deny.py refuses a program held in a variable and the core does not, so that call shows
-# which of them answered.
+def choice_verdict(command: str) -> Verdict:
+    """A deny for a session that runs `claude-guard decider core`: the operator picks the guard."""
+    for segment in parse(command).segments:
+        try:
+            words = shlex.split(segment.text)
+        except ValueError:
+            continue
+        for index, word in enumerate(words):
+            names_cli = word.endswith(("claude-guard", "claude_guard.cli"))
+            if names_cli and words[index + 1 : index + 3] == ["decider", CORE]:
+                reason = "Blocked: only the user chooses which guard decides. Ask them to run it."
+                return Verdict("deny", "guard-choice", reason)
+    return NONE
+
+
+# What a working core answers through the real hook. deny.py refuses a program held in a variable
+# and the core does not, so that call shows which of them answered.
 _UNKNOWN = {"command": '"$TOOL" --version'}
 _SMOKE = (
     ("a refused command", "Bash", {"command": "sudo id"}, "deny"),
     ("an unreadable command", "Bash", {"command": "echo 'a"}, "deny"),
     ("an unknown command", "Bash", _UNKNOWN, None),
     ("a harmless command", "Bash", {"command": "mkdir -p build"}, None),
+    ("a question", "Bash", {"command": "gh variable set DEPLOY_HOLD --body none"}, "ask"),
     ("a write to a password file", "Write", {"file_path": "/etc/shadow"}, "deny"),
 )
+# Claude Code stops the hook after 10 seconds and then runs the call unchecked.
+_MAX_SECONDS = 9
+_TEST_ONLY = ("CLAUDE_GUARD_TIMEOUT_S", "RUN_BOUNDED_LIB", "HOOK_INPUT_LIB")
 
 
 def smoke(shim: Path, env: Mapping[str, str]) -> list[str]:
-    """Runs `shim` on a copy of this package in which the core decides, then on the same copy
-    with the file deleted. Returns what went wrong, which is nothing when both work."""
-    wrong = []
+    """Runs `shim` on a copy of this package in which the core decides, then on the copy with the
+    setting deleted, then on one that hangs. Returns what went wrong."""
     with tempfile.TemporaryDirectory(prefix="claude-guard-smoke-") as folder:
         package = Path(folder) / PACKAGE.name
         shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
-        there = {**env, "CLAUDE_GUARD_HOME": folder, "CLAUDE_GUARD_CORE_LOG": "0"}
+        there = {name: value for name, value in env.items() if name not in _TEST_ONLY}
+        there |= {"CLAUDE_GUARD_HOME": folder, "CLAUDE_GUARD_CORE_LOG": "0"}
         setting = package / SETTING.name
         setting.write_text(CORE)
-        for name, tool, tool_input, expected in _SMOKE:
-            answered = _answer(shim, tool, tool_input, there)
-            if answered != expected:
-                wrong.append(f"{name}: expected {expected}, got {answered}")
+        found = [
+            (name, expected, _answer(shim, tool, tool_input, there))
+            for name, tool, tool_input, expected in _SMOKE
+        ]
         setting.unlink()
-        if (answered := _answer(shim, "Bash", _UNKNOWN, there)) != "deny":
-            wrong.append(f"the way back to deny.py: expected deny, got {answered}")
-    return wrong
+        found.append(("the way back to deny.py", "deny", _answer(shim, "Bash", _UNKNOWN, there)))
+        setting.write_text(CORE)
+        (package / "cli.py").write_text("import time\ntime.sleep(60)\n")
+        hung = _answer(shim, "Bash", _UNKNOWN, there | {"CLAUDE_GUARD_TIMEOUT_S": "1"})
+        found.append(("a judge that hangs", "deny", hung))
+    return [f"{name}: expected {want}, got {got}" for name, want, got in found if want != got]
 
 
 def _answer(
@@ -134,7 +159,7 @@ def _answer(
             env=dict(env),
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=_MAX_SECONDS,
             check=True,
         )
         printed = json.loads(done.stdout) if done.stdout.strip() else {}
@@ -144,10 +169,17 @@ def _answer(
 
 
 def choose_core(env: Mapping[str, str]) -> list[str]:
-    """Lets the core decide on this host, unless `smoke` finds something wrong. Returns that."""
-    wrong = smoke(Path(env["HOME"]) / SHIM, env)
-    if not wrong:
-        fresh = SETTING.with_name(f"{SETTING.name}.{os.getpid()}")
-        fresh.write_text(f"{CORE}\n")
-        fresh.replace(SETTING)
-    return wrong
+    """Lets the core decide on this host, unless `smoke` finds something wrong. Returns that.
+
+    The installed hook then answers one call too, and the setting is taken back when it does
+    not answer as the core."""
+    shim = Path(env["HOME"]) / SHIM
+    if wrong := smoke(shim, env):
+        return wrong
+    fresh = SETTING.with_name(f"{SETTING.name}.{os.getpid()}")
+    fresh.write_text(f"{CORE}\n")
+    fresh.replace(SETTING)
+    if (got := _answer(shim, "Bash", _UNKNOWN, env)) is None:
+        return []
+    SETTING.unlink()
+    return [f"the installed hook: expected None, got {got}"]
