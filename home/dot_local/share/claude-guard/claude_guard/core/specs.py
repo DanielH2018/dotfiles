@@ -12,25 +12,12 @@ from claude_guard.core.wrappers import SHELL, SHELLS
 
 LENIENT = table()
 
-_GIT_LOG = """--stat,name-only,name-status,numstat,shortstat,no-patch,textconv,no-textconv,cached,
-staged,color,no-color,oneline,graph,all,check,raw,patch,exit-code,no-ext-diff,no-index,merge-base,
-first-parent,no-merges,merges,follow,reverse,minimal,patience,histogram,ignore-all-space,summary,
-ignore-space-change,ignore-blank-lines,no-renames,no-prefix,decorate,no-decorate,abbrev-commit"""
-_GIT_LOG_VALUES = """--format,pretty,since,until,after,before,author,grep,date,diff-filter,
-max-count,skip,output,unified,word-diff[=]"""
-
 PROGRAMS: Mapping[str, Table] = {
     "git": table(
         "C=", "c config=", "p paginate", "P no-pager",
         "--git-dir,work-tree,namespace,super-prefix,config-env=", "--exec-path[=]",
         "--bare,no-replace-objects,literal-pathspecs,no-optional-locks,no-advice",
     ),
-    **dict.fromkeys(("git diff", "git show"), table(
-        "s no-patch", "q quiet", "-pwbRz", "U unified[=]", "-GSOMCDB[=]", _GIT_LOG,
-        _GIT_LOG_VALUES, abbreviates=True)),
-    "git log": table("s no-patch", "q quiet", "p patch", "u patch", "-wbRzcm", "U unified[=]",
-                     "n max-count=", "-0123456789", "-GSOMCDBL[=]", _GIT_LOG, _GIT_LOG_VALUES,
-                     abbreviates=True),
     "git push": table(
         "f force", "n dry-run", "q quiet", "v verbose", "u set-upstream", "d delete", "4 ipv4",
         "6 ipv6", "o push-option=", "--no-force,force-if-includes,porcelain,tags,follow-tags",
@@ -67,10 +54,6 @@ PROGRAMS: Mapping[str, Table] = {
     "gh issue create": table("t title=", "b body=", "F body-file=", "l label=", "R repo="),
     "gh pr checks": table("--watch,fail-fast,required", "R repo=", "i interval=", "--json=",
                           "q jq="),
-    "gcloud": table("--project,account,configuration,format,region,zone,verbosity=", "q quiet"),
-    "aws": table("--region,profile,output,query,endpoint-url=", "--no-cli-pager,debug",
-                 "--with-decryption"),
-    "az": table("s subscription=", "o output=", "--query,name,vault-name,resource=", "n name="),
     "kubectl": table(
         "n namespace=", "o output=", "l selector=", "f filename=", "c container=",
         "--context,cluster,kubeconfig,user,server,token,as,field-selector,request-timeout=",
@@ -86,19 +69,12 @@ PROGRAMS: Mapping[str, Table] = {
         "-alqr", "--state,root,job-mode=", "--user,system,value,no-pager,all,full,quiet,now",
         "--no-legend,plain,failed,wait",
     ),
-    "docker": table("H host=", "c context=", "l log-level=", "D debug", "--config="),
-    "docker inspect": table("f format=", "s size", "--type="),
-    "docker container inspect": table("f format=", "s size"),
-    **dict.fromkeys(("fdisk", "sfdisk"), table("l list")),
-    "parted": table("l list", "s script"),
     "env": table("i ignore-environment", "0 null", "v debug", "u unset=", "C chdir=",
                  "S split-string=", permutes=False),
     "printenv": table("0 null"),
     "export": table("-pfn"),
     "declare": table("-pxaAfFgilnrtu"),
     "set": table(permutes=False),
-    "op": table("--reveal", "--account,vault,format,fields="),
-    "security": table("-gw", "-alsDcCjGr="),
     **dict.fromkeys(("grep", "egrep", "fgrep"), table(
         "c count", "q quiet", "-EFGPivwxhHnosaILrRzZlTUub", "-efmABCdD=",
         "--include,exclude,exclude-dir,color,max-count,regexp,file=")),

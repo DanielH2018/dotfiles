@@ -26,8 +26,7 @@ class PrintsSecret(Effect):
 
     Attributes:
       kind: "environment" for every variable, "variable" for one named like a credential,
-        "container" for a container's variables, "unit" for a systemd unit's, "cluster" for
-        a Kubernetes Secret, or "diff" for a SOPS file that git may decrypt.
+        or "unit" for a systemd unit's.
     """
 
     kind: str
@@ -79,11 +78,6 @@ class NamesKeyFile(Effect):
 
 
 @dataclass(frozen=True)
-class Titles(Effect):
-    """Titles a pull request with a type prefix or a ticket number."""
-
-
-@dataclass(frozen=True)
 class Sleeps(Effect):
     """Sleeps for 10 seconds or more, or in a polling loop."""
 
@@ -93,22 +87,12 @@ SECRET_NAME = re.compile(
     r"|(?:api|private|access|encryption|signing|age)_?key)s?)"
     r"(?!_(?:names?|files?|path|dir|count|limit|type)$)(?:_[A-Za-z0-9]+)?$"
 )
-NOT_SECRET = re.compile(r"\.metadata\.(?:name|namespace|creationTimestamp|labels[\w.]*)|\.type")
-SOPS_FILE = re.compile(r"(?:^|/)(?:secrets?|[^/]+\.sops)\.(?:ya?ml|json|env|ini)$")
 # The one pattern matched against the raw text, so that it also sees inside a Python or Node
 # one-liner. Kubeconfig is left out, because `kubectl --kubeconfig` names it all the time.
 KEY_FILE = re.compile(
     r"\.ssh/id_(?:rsa|ed25519|ecdsa)(?!\.pub)|\.config/sops/age|\.agekey\b|\.aws/credentials"
     r"|\.claude/\.credentials\.json|\.docker/config\.json|\.git-credentials|\.netrc\b"
     r"|/etc/g?shadow\b|\.config/gh/hosts|\.gnupg/"
-)
-TITLE = re.compile(
-    r"(?i)^\s*(?:feat|fix|chore|docs|refactor|tests?|ci|build|perf|style|revert)(?:\([^)]*\))?!?\s*:"
-)
-# Names that share a ticket's shape, such as SHA-256.
-TICKET = re.compile(
-    r"\b(?!(?:SHA|UTF|CVE|CWE|ISO|RFC|PEP|TLS|SSL|HTTP|AES|RSA|ECMA|IEEE|MD|ED|ES|IPV|ADR)-)"
-    r"[A-Z]{2,10}-\d+\b"
 )
 # Programs that show a file's contents, and which operand is the first file.
 READERS = {
@@ -147,10 +131,6 @@ def effects(index: int, scene: Scene) -> Iterator[Effect]:
             yield DeletesEverything()
     yield from _git(index, invocation, scene)
     yield from _set_variable(invocation)
-    if invocation.subcommand in ("gh pr create", "gh pr edit"):
-        for title in invocation.reading.values("title"):
-            if TITLE.search(start(title)) or TICKET.search(start(title)):
-                yield Titles()
     if invocation.program == "sleep" and not (scene.facts.background or command.background):
         long = sum(map(_seconds, invocation.arguments)) >= 10
         if long or command.in_loop:
@@ -303,20 +283,10 @@ def _printed(index: int, it: Invocation, scene: Scene) -> Iterator[PrintsSecret]
             holes = [part.name for w in it.arguments for part in parts(w) if type(part) is Hole]
             if any(name and SECRET_NAME.search(name) for name in holes):
                 yield PrintsSecret("variable")
-        case "docker inspect" | "docker container inspect":
-            formats = reading.values("format")
-            if _shows_environment(formats[-1]) if formats else reading.complete:
-                yield PrintsSecret("container")
         case "systemctl" if reading.operands[:1] == (Known("show"),):
             named = ",".join(map(start, reading.values("property", "value-of")))
             if re.search(r"(?i)Environment|Exec(Start|Stop|Reload|Condition)", named):
                 yield PrintsSecret("unit")
-        case "kubectl":
-            if _prints_cluster_secret(it):
-                yield PrintsSecret("cluster")
-        case "git diff" | "git show" | "git log":
-            if _diffs_sops_file(it):
-                yield PrintsSecret("diff")
 
 
 def _names_only(index: int, scene: Scene) -> bool:
@@ -340,33 +310,3 @@ def _drops_values(reader: Invocation) -> bool:
 
 def _names_secret(word: Word) -> bool:
     return isinstance(word, Known) and SECRET_NAME.search(word.text) is not None
-
-
-def _shows_environment(template: Word) -> bool:
-    whole = r"json$|.*\{\{\s*(?:json\s+)?\.(?:Config)?\s*\}\}"
-    return re.match(rf"(?s){whole}|.*\.Env\b", start(template)) is not None
-
-
-def _prints_cluster_secret(it: Invocation) -> bool:
-    match it.reading.operands:
-        case (Known("create"), Known("token"), *_):
-            return True
-        case (Known("config"), Known("view"), *_):
-            return it.reading.has("raw", "flatten")
-        case (Known("get"), Known(kind), *_) if re.match(r"secrets?(?:/|,|$)", kind):
-            formats = it.reading.values("output")
-            chosen = start(formats[-1]).removeprefix("=") if formats else ""
-            fields = re.findall(r"\.\w[\w.]*", chosen.replace(".items[*]", ""))
-            only_names = fields and all(map(NOT_SECRET.fullmatch, fields))
-            return not only_names and bool(re.match(r"yaml|json|.*template|custom-col", chosen))
-    return False
-
-
-def _diffs_sops_file(it: Invocation) -> bool:
-    reading = it.reading
-    quiet = ("stat", "name-only", "name-status", "numstat", "shortstat", "quiet", "no-patch")
-    no_patch = it.subcommand == "git log" and not reading.has("patch")
-    if no_patch or not reading.complete or reading.has(*quiet, "no-textconv", "summary"):
-        return False
-    paths = [word.text for word in it.arguments if isinstance(word, Known)]
-    return any(SOPS_FILE.search(path) and ":" not in path for path in paths)

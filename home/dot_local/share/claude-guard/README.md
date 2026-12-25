@@ -19,6 +19,50 @@ their node suites, `CLAUDE_GUARD_DENY_SHADOW`, `claude-guard-deny-shadow.jsonl`,
 `shadow-report` and `replay --deny --compare-hook`. Both hooks are live-only and take no
 env switch. Spec: `docs/specs/2026-09-06-claude-guard-design.md` (dotfiles repo).
 
+## What it is for, and when it is finished
+
+claude-guard stops a Claude session from making a known, costly mistake in a shell command or a
+file edit, and names the safer way. It acts only when the text makes certain what will happen.
+
+It is for honest mistakes. It is not a security boundary, and nothing may rely on it as one.
+Accounts, file permissions and server-side rules are the boundary.
+
+**It handles:**
+
+- shell commands, read by `shfmt`, and direct file edits;
+- the mistakes `core/rules.py` lists, each with the calls it refuses and the calls it allows;
+- the programs and options those rules need, and no others;
+- a command written out in an `ssh` call, by the same rules;
+- steering to a better tool, while that tool is installed and sessions still need the reminder.
+
+It also refuses text that `shfmt` cannot read, and a command that names a private key file.
+Anything else is out of scope: the guard stays silent and the permission mode decides.
+
+**A change may start** for one of three reasons:
+
+- One recorded call from ordinary work ran and did harm that a rule describes.
+- Three recorded calls from ordinary work in 30 days were refused by the same rule, for the same
+  cause, with a reason that is not true of them. A crash or a timeout counts as a refusal.
+- The maintainer asks for the change by name.
+
+Ordinary work is work on anything but the guard. A form that someone made up while reading,
+testing or reviewing does not start a change. Do not open an issue for one, and do not describe
+an unfixed gap in an issue, a pull request, a commit or a doc.
+
+**A change may land** when all four hold:
+
+1. The test suite passes, and the change removes no rule example without the maintainer's word.
+2. `bin/guard-replay.py <changed folder>` lists every recorded call whose answer changes, and
+   each change is intended.
+3. One review is done. A review is one pass, and only a failing suite or an unintended answer
+   blocks the change. After the review the change may only get smaller, except to repair one of
+   those two faults.
+4. The line limits in `tests/core/test_growth.py` hold. The core's limit is never raised, and
+   the package only shrinks.
+
+**It is finished** when no recorded call from ordinary work meets the bar for starting a change.
+It does not have to know every form of every command.
+
 ## The rewritten core
 
 `claude_guard/core/` is the replacement for the deny rules in `deny.py`.
@@ -207,8 +251,9 @@ a `chezmoi apply` that writes, which the apply guard may ask about. The PreToolU
 denies a denied command before any prompt, so for a deny this gate decides only when that
 hook could not run. A PreToolUse ask raises the prompt this gate answers, so an allow
 there would answer the ask before the user saw it. The prompt tool reads the subagent type
-from the record the PreToolUse hook writes. The settings carry no deny rule for `find -exec`, an
-awk `system()` or the terraform verbs that change state, because a check denies each.
+from the record the PreToolUse hook writes. The settings carry no deny rule for an awk
+`system()`, because a check denies it, and none for `find -exec` or the terraform verbs that
+change state, because `deny.py` denies each in a call that nobody else would review.
 They keep the force-push and `--no-verify` rules, because Claude Code's own matcher reads
 them when the hook is killed at its timeout and `git push:*` is an allow rule.
 `tests/test_must_pass.py` holds one command for each settings deny rule a check stands

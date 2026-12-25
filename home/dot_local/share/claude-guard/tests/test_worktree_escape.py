@@ -87,6 +87,12 @@ ESCAPING_WRITES = [
     # A quoted target is still a relative write into the `cd` directory.
     'cd {primary} && printf x > "n.md"',
     'cd {primary} && printf x > "sub/$T"',
+    # Quoted text that a shell still runs.
+    "bash -c 'echo x > {primary}/README.md'",
+    "eval 'echo x > {primary}/README.md'",
+    'echo "$(echo x > {primary}/README.md)"',
+    # A quoted `>` before a real redirect hides nothing.
+    "cd {primary} && jq '.a > 0' x.json > out.json",
 ]
 
 # Near misses, each one token from a case above. A `cd` outside is not itself a write, and a
@@ -104,6 +110,12 @@ CONTAINED_WRITES = [
     # to the `cd` directory. Measured 2026-10-21 with a mktemp dir under $TMPDIR.
     'cd {primary} && T=$(mktemp -d "$TMPDIR/x.XXXXXX"); printf x > "$T/n.md"',
     'cd {primary} && printf x > "${{T}}/n.md"',
+    # A `>` inside quotes is a comparison or plain text. Cut down from recorded refusals.
+    "cd {primary} && jq 'map(select(.r>0))' x.json",
+    'cd {primary} && uv run probe.py "sum(x) > 0"',
+    "cd {primary} && git grep -n rss | sed -E 's#/rss/.+#/rss/<redacted>#g'",
+    "cd {primary} && uv run python -c '\nn = 1\nprint(n > 0)\n'",
+    'cd {primary} && echo "a \\"b\\" > c"',
 ]
 
 

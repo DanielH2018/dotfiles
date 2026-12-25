@@ -60,14 +60,32 @@ HEREDOC_INTERPRETERS = frozenset(
     {"python", "python3", "bash", "sh", "zsh", "perl", "ruby", "node", "uv"}
 )
 
+# An escaped character or a quoted stretch, and a program that runs quoted text as shell.
+_QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
+_RUNS_TEXT = re.compile(r"(?:^|[\s/(])(?:bash|sh|zsh|eval)\s")
+
 _CD = re.compile(r"^\s*(?:cd|pushd)\s+([^\s;&|<>()]+)\s*$")
 _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _without_quoted_arrows(command: str) -> str:
+    """`command` without each `>` that quotes make plain text, such as `jq '.a > 0'`.
+
+    A `>` that a shell still runs stays: in `bash -c '…'`, `eval '…'` and `"$(…)"`."""
+    if _RUNS_TEXT.search(command):
+        return command
+
+    def plain(found: re.Match[str]) -> str:
+        runs = found[0].startswith('"') and ("$(" in found[0] or "`" in found[0])
+        return found[0] if runs else found[0].replace(">", " ")
+
+    return _QUOTED.sub(plain, command)
 
 
 def written_paths(command: str) -> list[str]:
     """Candidate paths `command` writes to. Best-effort, biased toward missing one."""
     found = []
-    for line in command.splitlines():
+    for line in _without_quoted_arrows(command).splitlines():
         for shape in _WRITE_SHAPES:
             found.extend(m.group(1).strip("\"'") for m in shape.finditer(line))
     # A heredoc delimiter and a process substitution are not paths; neither is a bare `-`. A

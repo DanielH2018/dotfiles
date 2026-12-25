@@ -20,6 +20,9 @@ ORDER = ["syntax", "words", "options", "wrappers", "commands", "facts", "specs",
 # Everything but the rules, whose examples are most of their lines. A feature that needs more
 # room replaces something.
 MOST_LINES = 2200
+# The size of the rules and of the whole package on 2026-12-25. When either shrinks, lower it.
+MOST_RULE_LINES = 740
+MOST_PACKAGE_LINES = 24443
 # Conditions that test_core_rules.py checks on every example of a rule at once.
 PROMISED = ("shown", "foreground", "installed")
 
@@ -69,10 +72,12 @@ def test_only_the_key_file_rule_reads_the_text_as_typed():
     assert readers == {("effects", "names_key_file")}
 
 
-def test_the_core_stays_small():
-    lines = {name: len((CORE / f"{name}.py").read_text().splitlines()) for name in ORDER}
-    del lines["rules"]
-    assert sum(lines.values()) <= MOST_LINES, lines
+def test_the_guard_stays_small():
+    lines = {path: len(path.read_text().splitlines()) for path in CORE.parent.rglob("*.py")}
+    core = {path.stem: count for path, count in lines.items() if path.parent == CORE}
+    assert core.pop("rules") <= MOST_RULE_LINES
+    assert sum(core.values()) <= MOST_LINES, core
+    assert sum(lines.values()) <= MOST_PACKAGE_LINES
 
 
 def loosened(when: object) -> list[object]:

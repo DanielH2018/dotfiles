@@ -33,8 +33,6 @@ _STARTUP = (
     "~/.zshenv", "~/.zprofile", "~/.zlogin", "~/.zlogout", "~/.config/fish/config.fish",
     "/etc/profile", "/etc/bash.bashrc", "*/.ssh/authorized_keys",
 )  # fmt: skip
-_DEVICE = ("/dev/sd*", "/dev/nvme*", "/dev/vd*", "/dev/mmcblk*", "/dev/dm-*", "/dev/mapper/*",
-           "/dev/disk/*", "/dev/loop*", "/dev/md*")  # fmt: skip
 # SOPS checks a file's integrity, so an edit that goes around `sops` breaks it.
 _SOPS = ("*/secret.yaml", "*/secrets.yaml", "*/secret.yml", "*/secrets.yml", "*?.sops.yaml",
          "*?.sops.yml", "*?.sops.json", "*?.sops.env", "*?.sops.ini")  # fmt: skip
@@ -56,8 +54,8 @@ def resolved(word: Word, folder: Word | None, facts: Facts) -> str:
 
 
 def groups(path: str, facts: Facts, *, writes: bool) -> set[str]:
-    """Which protected groups the path certainly belongs to: any of "secret", "guard", "git",
-    "startup" and "device". A scratch copy under /tmp belongs to none, but a name in an
+    """Which protected groups the path certainly belongs to: any of "secret", "guard", "git"
+    and "startup". A scratch copy under /tmp belongs to none, but a name in an
     unknown folder counts."""
     if path.startswith(("/tmp/", "/var/tmp/", "/private/tmp/")):
         return set()
@@ -66,7 +64,7 @@ def groups(path: str, facts: Facts, *, writes: bool) -> set[str]:
     found = {"secret"} if secret else set()
     if writes:
         found |= {"guard"} if any(_under(path, f"~/{each}", facts) for each in GUARD) else set()
-        named = {"secret": _SOPS, "git": _GIT, "startup": _STARTUP, "device": _DEVICE}
+        named = {"secret": _SOPS, "git": _GIT, "startup": _STARTUP}
         found |= {name for name, arms in named.items() if _matches(path, arms, facts)}
     return found
 

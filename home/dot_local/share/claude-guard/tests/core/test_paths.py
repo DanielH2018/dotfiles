@@ -66,7 +66,6 @@ def test_a_secret_is_known_by_its_name():
         ("/x/.git/HEAD", None),
         ("~/.bashrc", "startup"),
         ("/x/.bashrc", None),
-        ("/dev/sda1", "device"),
         ("/dev/null", None),
         ("/x/secrets/secrets.yml", "secret"),
         ("/x/a.sops.yaml", "secret"),
