@@ -214,6 +214,19 @@ def test_a_call_that_deny_py_cannot_check_in_time_asks(env, core, monkeypatch, t
     assert answer(env, command="\n".join(["sed -n 1p a"] * 300)) == "ask"
 
 
+def test_a_stop_found_before_time_runs_out_stands(env, core, monkeypatch, tmp_path):
+    allow(tmp_path, "Bash(sed:*)")
+    real = decider.deny_py
+
+    def slow_when_joined(command, *rest):
+        if "\\\n" not in command:
+            hook._out_of_time()
+        return real(command, *rest)
+
+    monkeypatch.setattr(decider, "deny_py", slow_when_joined)
+    assert answer(env, command="sed -n '1e id' \\\n a") == "deny"
+
+
 def test_an_alarm_that_comes_while_the_timer_is_turned_off_asks(env, core, monkeypatch, tmp_path):
     allow(tmp_path, "Bash(sed:*)")
     real = hook.signal.setitimer
@@ -240,6 +253,7 @@ def test_an_alarm_that_comes_while_the_timer_is_turned_off_asks(env, core, monke
         "ssh h 'cp /tmp/decider ~/.local/share/claude-guard/claude_guard/'",
         "PYTHONPATH=. python3 -m claude_guard.cli decider core",
         "ssh h bash <<'E'\nclaude-guard decider core\nE",
+        "cat <<'E' | ssh h bash\nclaude-guard decider core\nE",
         "ssh h 'echo core > ~/.local/share/claude-guard/claude_guard/decider'",
         "ssh h 'cd ~/.local/share/claude-guard/claude_guard && echo core > decider'",
         "scp /tmp/a h:.local/share/claude-guard/claude_guard/decider",
@@ -260,6 +274,8 @@ def test_a_session_cannot_choose_the_core_here_or_over_ssh(env, setting, decided
         "claude-guard decider\nclaude-guard core ls",
         "claude-guard decider 2>&1 | grep core",
         "git commit -m 'Refuse claude-guard decider core and claude_guard/decider over ssh'",
+        "cat > /tmp/a <<'E'\nclaude-guard decider core, and claude_guard/decider over ssh\nE",
+        "python3 - <<'E'\nfrom claude_guard import decider\nprint('ssh h id')\nE",
         "echo 'claude-guard decider prints whether the core decides'",
         "rg -n 'claude-guard decider core' README.md",
         "echo claude-guard decider core-switch",

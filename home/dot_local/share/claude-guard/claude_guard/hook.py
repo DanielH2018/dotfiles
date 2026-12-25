@@ -395,11 +395,11 @@ def second_verdict(
         return NONE
     old = decider.deny_py
     before = signal.signal(signal.SIGALRM, _out_of_time)
+    v = NONE
     # The outer try also catches an alarm that comes while the inner one turns it off.
     try:
         try:
             signal.setitimer(signal.ITIMER_REAL, SECOND_LOOK_SECONDS)
-            v = NONE
             # As typed, and with continued lines joined as bash joins them.
             for text in dict.fromkeys((command, command.replace("\\\n", ""))):
                 v = merge(v, old(text, cwd, env, background))
@@ -409,6 +409,8 @@ def second_verdict(
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, before)
     except _OutOfTime:
+        if v.kind == "deny":
+            return v
         reason = "claude-guard: this has too many commands to check in time."
         return Verdict("ask", "second-look", reason)
 

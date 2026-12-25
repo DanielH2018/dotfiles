@@ -96,6 +96,7 @@ def _merged(answers: tuple[Refuse, ...]) -> Verdict:
 
 _REMOTE = re.compile(r"\b(?:ssh|scp|rsync)\b")
 _ONLY_MENTIONS = re.compile(r"\s*(?:git(?!\s+-c)|gh|ghread|rg|grep)\s")
+_WRITES_TEXT = re.compile(r"\s*cat\s")
 _REDIRECT = re.compile(r"(?<!\d)\d*(?:&>>?|>>?[|&]?|<)\s*[^\s;|&()]+")
 _SETTING_NAME = re.compile(r"\bdecider\b(?!\.py|[\w-])")
 
@@ -112,23 +113,27 @@ def _runs_choice(text: str) -> bool:
     )
 
 
-def _names_remote_setting(text: str) -> bool:
-    return bool(_REMOTE.search(text) and "claude_guard" in text and _SETTING_NAME.search(text))
+def _lets_core_decide(command: str) -> bool:
+    """Whether a command in `command` would, or names the setting beside a call to another host."""
+    segments = parse(command).segments
+    remote = any(_REMOTE.search(s.text) for s in segments)
+    for segment in segments:
+        if _ONLY_MENTIONS.match(segment.text) or (not remote and _WRITES_TEXT.match(segment.text)):
+            continue
+        text = " ".join((segment.text, *segment.heredocs))
+        names_setting = "claude_guard" in text and _SETTING_NAME.search(text)
+        if _runs_choice(text) or (names_setting and _REMOTE.search(segment.text)):
+            return True
+    return not segments and _runs_choice(command)
 
 
 def choice_verdict(command: str) -> Verdict:
     """A deny for text that would let the core decide, or that names another host's setting.
     `choose_core` refuses inside a session too, but a session can reach a host where it sees
-    none. A commit message or a search may name both. It is a check on text, so a command that
-    hides the words gets past it."""
-    parsed = parse(command)
-    texts = [" ".join((s.text, *s.heredocs)) for s in parsed.segments] or [command]
-    if not any(
-        _runs_choice(text) or _names_remote_setting(text)
-        for text in texts
-        if not _ONLY_MENTIONS.match(text)
-    ):
-        return next((v for s in parsed.substitutions if (v := choice_verdict(s)) != NONE), NONE)
+    none. A commit message, a search or a note may name both. It is a check on text, so a
+    command that hides the words gets past it."""
+    if not any(_lets_core_decide(each) for each in (command, *parse(command).substitutions)):
+        return NONE
     reason = "Blocked: only the user chooses which guard decides. Ask them to run it."
     return Verdict("deny", "guard-choice", reason)
 
