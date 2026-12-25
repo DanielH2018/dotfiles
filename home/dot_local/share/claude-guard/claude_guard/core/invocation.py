@@ -120,7 +120,7 @@ class Runs:
       lacks: options of which none was given. An unreadable word may be one, so it counts.
       bare: whether nothing may follow `words`.
       via: wrappers, one of which the command was found inside.
-      fed_by: programs, one of which is piped into it.
+      fed_by: programs, one of which is piped into it. `*` is any.
       inside: programs, one of which takes its output as words or input.
       shown: whether its output reaches the session, not a variable.
       foreground: whether the call holds the session until it ends.
@@ -170,4 +170,4 @@ class Runs:
 
 
 def _any(wanted: str, names: set[str]) -> bool:
-    return bool({*wanted.split()} & names)
+    return bool(names) if wanted == "*" else bool({*wanted.split()} & names)
