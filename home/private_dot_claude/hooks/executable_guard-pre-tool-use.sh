@@ -39,6 +39,10 @@
 # exit 0. hook.py owns the other half: an exception INSIDE Python prints the same ask from
 # there.
 #
+# One failure blocks instead of asking: a judge that runs out of time while the rewritten core
+# decides (claude_guard/decider.py). The lookup of the interpreter still asks when it is slow,
+# because that says nothing about the call.
+#
 # Live, always (spec "Rollout" rows 4 and 6): the Python side's verdict decides -- ask, deny,
 # a read-only allow, or silence, per the failure contract above. It never rewrites the
 # command: the `--force`→`--force-with-lease` upgrade became a deny in dotfiles #701.
@@ -72,8 +76,14 @@
 # run bounded, so it does not run. A missing guard-python.sh is `fail` the same way.
 set -u
 ASK='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"claude-guard: the dangerous-command rules could not be evaluated (interpreter or package unavailable). Review this command yourself."}}'
+BLOCK='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"claude-guard: checking this call took too long, so it did not run. Try it once more. If it is blocked again, split the command or write a script file and run that."}}'
 fail() {
-  printf '%s\n' "$ASK"
+  local decider=''
+  if [ "${GUARD_PY_STATUS:-}" = ok ] && [ "${RB_STATUS:-}" = timeout ]; then
+    read -r decider 2>/dev/null \
+      < "${CLAUDE_GUARD_HOME:-$HOME/.local/share/claude-guard}/claude_guard/decider"
+  fi
+  if [ "$decider" = core ]; then printf '%s\n' "$BLOCK"; else printf '%s\n' "$ASK"; fi
   exit 0
 }
 # stdin comes through hook-input.sh like every other bash hook's (#565), but only

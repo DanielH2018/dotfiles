@@ -41,9 +41,9 @@
     "SUDO_ASKPASS": "{{ .chezmoi.homeDir }}/.local/bin/tmux-askpass",
 {{ end }}
 {{ if has .chezmoi.hostname (list "daniel-box" "daniel-server") }}
-    {{/* Logs what claude-guard's rewritten core would answer beside what the guard answers, for
-         a week of comparison before the core decides (claude_guard/side_by_side.py). Remove the
-         line to stop the logging. */}}
+    {{/* Logs what claude-guard's rewritten core answers beside what the hook answers
+         (claude_guard/side_by_side.py). It does not choose which guard decides:
+         claude_guard/decider.py does. Remove the line to stop the logging. */}}
     "CLAUDE_GUARD_CORE_LOG": "1",
 {{ end }}
 {{ if has .chezmoi.hostname (list "daniel-box" "daniel-server") }}

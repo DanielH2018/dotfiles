@@ -21,17 +21,36 @@ env switch. Spec: `docs/specs/2026-09-06-claude-guard-design.md` (dotfiles repo)
 
 ## The rewritten core
 
-`claude_guard/core/` is the replacement for the deny rules, built one stage at a time beside the
-code it replaces. It decides nothing yet. `claude-guard core '<command>'` prints what it makes of
-a command.
+`claude_guard/core/` is the replacement for the deny rules in `deny.py`.
+`claude-guard core '<command>'` prints what it makes of a command.
+
+One file chooses which of the two judges a call: `claude_guard/decider` in the deployed package,
+which chezmoi does not manage. The core decides where that file holds the word `core`, and
+`deny.py` decides everywhere else. `claude-guard decider` prints which one does.
+
+- **To let the core decide,** run `claude-guard decider core`. It first runs the real hook on a
+  copy of the package, with a refused, an unreadable, an unknown and a harmless command. When an
+  answer is wrong, it changes nothing.
+- **To go back to `deny.py`,** run `rm ~/.local/share/claude-guard/claude_guard/decider` in your
+  own terminal. The next call in every session of that user follows it. The hook refuses the
+  same command from a session.
+
+While the core decides:
+
+- **Every check outside `deny.py` stays,** such as the git conventions and the footguns.
+- **No check approves a call that `deny.py` stops,** although the core is silent on it
+  (`decider.withheld`).
+- **A judge that runs out of time blocks the call.** One that crashes, or finds no `shfmt`,
+  asks.
 
 Where `CLAUDE_GUARD_CORE_LOG` is `1`, the PreToolUse hook also logs the core's answer beside its
-own, in `~/.claude/logs/guard-core.jsonl`: `new` holds the rules that refuse the call, and
-`asks` those that would ask the user about it. `side_by_side.py` runs the core in a process of
-its own after the hook has answered. The log holds the call's id and never its command. To list
-the calls where only one of the two refuses:
+own, in `~/.claude/logs/guard-core.jsonl`: `hook` holds the hook's answer, `core_decides` says
+which guard was behind it, `new` holds the core's rules that refuse the call, and `asks` those
+that ask the user about it. `side_by_side.py` runs the core in a process of its own after the
+hook has answered. The log holds the call's id and never its command. To list the calls where
+only one of the two refuses:
 
-    jq -c 'select((.old == "deny") != (.new != []))' ~/.claude/logs/guard-core.jsonl
+    jq -c 'select((.hook == "deny") != (.new != []))' ~/.claude/logs/guard-core.jsonl
 
 - **It refuses, asks the user or stays silent, and never approves.** Auto mode's classifier
   decides the rest. A rule asks when its `mode` is `ask`.

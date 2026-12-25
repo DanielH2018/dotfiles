@@ -56,9 +56,11 @@ class PushesRef(Effect):
 
 @dataclass(frozen=True)
 class SetsVariable(Effect):
-    """Sets or deletes the GitHub Actions variable `name`, given in upper case."""
+    """Sets or deletes the GitHub Actions variable `name`, given in upper case. `clears` says
+    whether that deletes it, sets it to `none` or gives a value the command does not show."""
 
     name: str
+    clears: bool
 
 
 @dataclass(frozen=True)
@@ -93,8 +95,6 @@ SECRET_NAME = re.compile(
 )
 NOT_SECRET = re.compile(r"\.metadata\.(?:name|namespace|creationTimestamp|labels[\w.]*)|\.type")
 SOPS_FILE = re.compile(r"(?:^|/)(?:secrets?|[^/]+\.sops)\.(?:ya?ml|json|env|ini)$")
-
-
 # The one pattern matched against the raw text, so that it also sees inside a Python or Node
 # one-liner. Kubeconfig is left out, because `kubectl --kubeconfig` names it all the time.
 KEY_FILE = re.compile(
@@ -241,10 +241,13 @@ def _set_variable(it: Invocation) -> Iterator[SetsVariable]:
         names = () if reads else (*names, *reading.values("raw-field", "field"))
     elif it.subcommand not in ("gh variable set", "gh variable delete", "gh variable remove"):
         return
+    given = reading.values("body", "raw-field", "field")
+    values = [word for word in given if not start(word).startswith("name=")]
+    clears = {Known("none"), Known("value=none")} & {*values} or (reading.complete and not values)
     for name in names:
         text = "".join(part if isinstance(part, str) else "?" for part in parts(name))
         if found := re.fullmatch(r"(?:.*/variables/|name=)?(\w+)", text):
-            yield SetsVariable(found[1].upper())
+            yield SetsVariable(found[1].upper(), bool(clears))
 
 
 def _git(index: int, it: Invocation, scene: Scene) -> Iterator[Effect]:
@@ -297,9 +300,7 @@ def _printed(index: int, it: Invocation, scene: Scene) -> Iterator[PrintsSecret]
             if it.program == "printenv" and any(map(_names_secret, reading.operands)):
                 yield PrintsSecret("variable")
         case "echo" | "printf":
-            holes = (
-                part.name for word in it.arguments for part in parts(word) if type(part) is Hole
-            )
+            holes = [part.name for w in it.arguments for part in parts(w) if type(part) is Hole]
             if any(name and SECRET_NAME.search(name) for name in holes):
                 yield PrintsSecret("variable")
         case "docker inspect" | "docker container inspect":
@@ -332,9 +333,8 @@ def _drops_values(reader: Invocation) -> bool:
             return reader.reading.has("count", "quiet") or not reader.reading.complete
         case "cut":
             fields = reader.reading.values("fields")
-            return not reader.reading.complete or any(
-                field == Known("1") or isinstance(field, Partial) for field in fields
-            )
+            first = any(field == Known("1") or isinstance(field, Partial) for field in fields)
+            return first or not reader.reading.complete
     return False
 
 

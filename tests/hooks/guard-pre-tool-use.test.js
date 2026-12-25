@@ -117,6 +117,7 @@ fs.writeFileSync(path.join(STUB_SHARE, 'claude_guard', 'cli.py'), '');
 fs.writeFileSync(STUB_PY, `#!/bin/bash
 cat >/dev/null
 [ -n "\${STUB_PY_SLOW:-}" ] && sleep 30
+[ -n "\${STUB_PY_FAILS:-}" ] && exit 1
 printf '%s\\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
 `, { mode: 0o755 });
 fs.writeFileSync(path.join(STUB_BIN, 'uv'), `#!/bin/bash
@@ -159,6 +160,23 @@ test('a hung judge is cut off and asks', () => {
   assert.strictEqual(r.status, 0);
   assert.strictEqual(decisionOf(r.stdout), 'ask');
 });
+
+// Once claude_guard/decider.py lets the rewritten core decide, a judge that runs out of time
+// blocks the call. Every other failure still asks, because it says nothing about the call.
+const CORE_SHARE = path.join(STUB, 'core-share');
+fs.cpSync(STUB_SHARE, CORE_SHARE, { recursive: true });
+fs.writeFileSync(path.join(CORE_SHARE, 'claude_guard', 'decider'), 'core\n');
+for (const [name, env, expected] of [
+  ['a hung judge', { STUB_PY_SLOW: '1' }, 'deny'],
+  ['a judge that exits with an error', { STUB_PY_FAILS: '1' }, 'ask'],
+  ['a hung uv python find', { STUB_UV_SLOW: '1' }, 'ask'],
+]) {
+  test(`while the core decides, ${name} gets ${expected}`, () => {
+    const r = runStubbed({ CLAUDE_GUARD_HOME: CORE_SHARE, CLAUDE_GUARD_TIMEOUT_S: '1', ...env });
+    assert.strictEqual(r.status, 0);
+    assert.strictEqual(decisionOf(r.stdout), expected);
+  });
+}
 
 test('a missing run-bounded.sh asks rather than running the judge unbounded', () => {
   const r = runStubbed({ RUN_BOUNDED_LIB: path.join(STUB, 'no-such-lib.sh') });

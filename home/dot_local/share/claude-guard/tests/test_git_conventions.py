@@ -370,5 +370,5 @@ def test_a_failing_deny_rule_is_still_the_fail_closed_ask(config, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("synthetic")
 
-    monkeypatch.setattr(hook, "deny", boom)
+    monkeypatch.setattr(hook.decider, "verdict", boom)
     assert run_hook("git commit -m 'x'") == json.loads(ASK_JSON)["hookSpecificOutput"]

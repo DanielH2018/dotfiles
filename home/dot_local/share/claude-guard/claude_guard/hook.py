@@ -27,8 +27,8 @@ from functools import partial
 from claude_guard import (
     apply_guard,
     bypass,
+    decider,
     prompt_tool,
-    protected_paths,
     tq_wrap,
     waits,
     wrapped,
@@ -40,7 +40,7 @@ from claude_guard.checks import (
     worktree_escape,
 )
 from claude_guard.checks.awk import awk_risk
-from claude_guard.deny import Verdict, deny
+from claude_guard.deny import Verdict
 from claude_guard.event import PreToolUseEvent
 from claude_guard.event import parse as parse_event
 from claude_guard.footguns import footgun
@@ -115,9 +115,13 @@ def refused_rule(
     than they ask in pre_tool_use. The homelab-deploy check refuses in every permission
     mode, and the chezmoi apply guard refuses every apply that writes, without the chezmoi
     calls that decide whether the apply reverts anything. A native allow rule approves a
-    call before any prompt, so the wider refusal takes away no allow that rule grants."""
+    call before any prompt, so the wider refusal takes away no allow that rule grants.
+
+    While the rewritten core decides, a command deny.py stops is refused here too
+    (`decider.withheld`)."""
     try:
         rules = rule_verdict(command, cwd, env, agent_type, None, background)
+        rules = merge(rules, decider.withheld(command, cwd, env))
     except Exception:
         return "ask-rule:exception"
     v = combine_conventions(rules, conventions(command, cwd))
@@ -315,10 +319,12 @@ def homelab_deploy_verdict(permission_mode: str | None, command: str) -> Verdict
     return Verdict(v[0], homelab_deploy.RULE, v[1]) if v else None
 
 
-def wrapped_verdict(command: str, cwd: str | None, env: Mapping[str, str]) -> Verdict | None:
+def wrapped_verdict(
+    command: str, cwd: str | None, env: Mapping[str, str], background: bool
+) -> Verdict | None:
     """claude_guard.wrapped's deny or ask for a wrapped command, or None. It is a deny rule, so
     it runs inside pre_tool_use's fail-closed try."""
-    v = wrapped.settings_verdict(command, cwd, env)
+    v = wrapped.settings_verdict(command, cwd, env, background)
     return Verdict(*v) if v else None
 
 
@@ -343,17 +349,23 @@ def combine_conventions(rules: Verdict, conv: Verdict | None) -> Verdict:
 
 
 def file_tool_json(event: PreToolUseEvent, env: Mapping[str, str]) -> str | None:
-    """The deny JSON for a file-tool call whose path `claude_guard.protected_paths` lists,
-    or None. The path is `file_path`, or `notebook_path` for NotebookEdit."""
+    """The deny JSON for a file-tool call whose path the deciding guard protects, or None.
+    The path is `file_path`, or `notebook_path` for NotebookEdit."""
     tool_input = event.tool_input
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not isinstance(path, str):
         return None
-    if protected_paths.protects_file(path, event.cwd or "", env.get("HOME", "")):
-        return pre_tool_use_json(
-            Verdict("deny", protected_paths.FILE_RULE, protected_paths.FILE_REASON)
-        )
-    return None
+    return pre_tool_use_json(decider.file_verdict(path, event.cwd, env))
+
+
+def approval(command: str, cwd: str | None, env: Mapping[str, str]) -> Verdict | None:
+    """The read-only classifier's allow, or None. Never raises: this side only ever removes a
+    prompt, so a failure in it is no decision."""
+    allowed = readonly(command, cwd, env)
+    try:
+        return allowed if allowed and decider.withheld(command, cwd, env).kind == "none" else None
+    except Exception:
+        return None
 
 
 def rule_verdict(
@@ -365,14 +377,15 @@ def rule_verdict(
     background: bool,
 ) -> Verdict:
     """The merged verdict of the deny rules pre_tool_use runs inside its fail-closed try:
-    deny(), the footgun, awk, worktree-escape, read-only-agent, homelab-deploy, hand-wait
-    and wrapper checks. Raises what any of them raises."""
-    rules = merge(merge(deny(command, cwd, env), footgun(command)), awk_verdict(command))
+    the deciding guard's (claude_guard.decider), then the footgun, awk, worktree-escape,
+    read-only-agent, homelab-deploy, hand-wait and wrapper checks. Raises what any raises."""
+    rules = decider.verdict(command, cwd, env, background)
+    rules = merge(merge(rules, footgun(command)), awk_verdict(command))
     rules = merge(rules, escape_verdict(command, cwd))
     rules = merge(rules, read_only_agent_verdict(agent_type, command, env))
     rules = merge(rules, homelab_deploy_verdict(permission_mode, command))
     rules = merge(rules, waits.hand_wait(command, background))
-    return merge(rules, wrapped_verdict(command, cwd, env))
+    return merge(rules, wrapped_verdict(command, cwd, env, background))
 
 
 def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
@@ -421,7 +434,7 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
     if verdict.kind != "deny":
         verdict = merge(verdict, apply_guard_verdict(command, env))
     if verdict.kind == "none":
-        verdict = readonly(command, cwd, env) or verdict
+        verdict = approval(command, cwd, env) or verdict
     # One updatedInput at most, and none for a call auto mode reviewed. A cc-wait call is never a
     # test run tq claims, and the wait rewrite changes how the call runs, so it goes first.
     updated = None if event.input_is_reviewed else wait_rewrite(event) or tq_rewrite(event, env)

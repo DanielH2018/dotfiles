@@ -20,7 +20,7 @@ import re
 import shlex
 from collections.abc import Callable, Mapping
 
-from claude_guard.deny import deny
+from claude_guard import decider
 from claude_guard.rules import load_rules
 from claude_guard.segment import parse
 from claude_guard.words import bash_words
@@ -158,16 +158,16 @@ def verdict(
 
 
 def settings_verdict(
-    command: str, cwd: str | None, env: Mapping[str, str]
+    command: str, cwd: str | None, env: Mapping[str, str], background: bool
 ) -> tuple[str, str, str] | None:
-    """`verdict` against the deployed rules: claude-guard's deny module, run in the session
-    `cwd`, and the settings lists."""
+    """`verdict` against the deployed rules: the deciding guard (claude_guard.decider), run in
+    the session `cwd`, and the settings lists."""
     if not any(tool in command for tool in TOOLS):
         return None
     rules = load_rules(env=env)
 
     def deny_rules(inner: str) -> tuple[str, str, str] | None:
-        v = deny(inner, cwd, env)
+        v = decider.verdict(inner, cwd, env, background)
         return (v.kind, v.rule, v.reason) if v.kind in ("deny", "ask") else None
 
     return verdict(command, rules.denies, rules.asks, deny_rules)

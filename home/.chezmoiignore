@@ -21,9 +21,10 @@ Brewfile
 # deployed copy would be a test directory nothing reads.
 .local/share/cc-wait/tests
 
-# The core's tests need Hypothesis and the repo's own templates, and the test of its log needs the
-# shfmt they fetch, so they run from the repo too.
+# The core's tests need Hypothesis and the repo's own templates. The tests of its log and of the
+# setting that lets it decide need the shfmt they fetch. So they run from the repo too.
 .local/share/claude-guard/tests/core
+.local/share/claude-guard/tests/test_decider.py
 .local/share/claude-guard/tests/test_side_by_side.py
 
 # The artifact server's pytest suite and its project file run from the repo

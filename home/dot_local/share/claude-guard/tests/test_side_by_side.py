@@ -13,7 +13,7 @@ from claude_guard import side_by_side
 from claude_guard.core import syntax
 
 PACKAGE = Path(__file__).resolve().parents[1]
-FIELDS = {"time", "id", "tool", "old", "new", "asks", "ms", "version"}
+FIELDS = {"time", "id", "tool", "hook", "core_decides", "new", "asks", "ms", "version"}
 SECRET = "hunter2-do-not-log"
 
 
@@ -71,21 +71,21 @@ def shfmt(monkeypatch):
     monkeypatch.setattr(syntax, "SHFMT", Path(named) if named else deployed)
 
 
-def test_both_answers_are_logged_and_the_old_one_stands(home):
+def test_both_answers_are_logged_and_the_hooks_own_stands(home):
     stdin_text = call("pkill -f x")
     before, _ = run_hook(home, stdin_text, switch="")
     assert not (home / side_by_side.LOG).exists()
     after, _ = run_hook(home, stdin_text)
     line = logged(home)
     assert after == before != ""
-    assert (line["old"], line["new"]) == ("deny", ["kill-by-pattern"])
+    assert (line["hook"], line["new"]) == ("deny", ["kill-by-pattern"])
     assert (line["id"], line["tool"], {*line}) == ("toolu_01Ab", "Bash", FIELDS)
 
 
 def test_a_file_tool_is_logged_too(home):
     target = str(home / ".claude/settings.json")
     run_hook(home, call("", tool_name="Edit", tool_input={"file_path": target}))
-    assert logged(home)["old"] == "deny"
+    assert logged(home)["hook"] == "deny"
 
 
 CRASH = "raise ValueError(text)"

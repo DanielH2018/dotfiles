@@ -1,7 +1,8 @@
 """claude-guard command line.
 
-    claude-guard core "<command>"          # how the rewritten core reads the command; no
-                                            # hook uses it
+    claude-guard core "<command>"          # how the rewritten core reads the command
+    claude-guard decider [core]            # which guard decides here; `core` tests the core
+                                            # through the real hook, then lets it decide
     claude-guard permission-request        # hook entry: hook JSON on stdin, allow line or
                                             # nothing on stdout
     claude-guard segment --json            # decomposition of the command on stdin,
@@ -30,8 +31,7 @@ import os
 import sys
 from pathlib import Path
 
-from claude_guard import prompt_tool
-from claude_guard.deny import deny
+from claude_guard import decider, prompt_tool
 from claude_guard.hook import (
     ASK_JSON,
     combine_conventions,
@@ -41,7 +41,6 @@ from claude_guard.hook import (
     post_tool_use,
     pre_tool_use,
 )
-from claude_guard.protected_paths import FILE_REASON, FILE_RULE, protects_file
 from claude_guard.segment import Parsed, parse
 from claude_guard.side_by_side import log_core_answer
 
@@ -89,6 +88,18 @@ def cmd_core(args: argparse.Namespace) -> int:
     lines, silent = core.explain(args.command)
     print("\n".join(lines))
     return 0 if silent else 1
+
+
+def cmd_decider(args: argparse.Namespace) -> int:
+    if args.choice and (wrong := decider.choose_core(os.environ)):
+        print("claude-guard: the core failed its smoke test, so nothing changed:", file=sys.stderr)
+        print("\n".join(f"  {each}" for each in wrong), file=sys.stderr)
+        return 1
+    if decider.core_decides():
+        print(f"The rewritten core decides. To go back to deny.py: rm {decider.SETTING}")
+    else:
+        print("deny.py decides. To let the rewritten core decide: claude-guard decider core")
+    return 0
 
 
 def _records(path: str) -> list[dict]:
@@ -147,7 +158,7 @@ def _replay_judge(records: list[dict]) -> int:
 
 
 def _replay_deny(records: list[dict]) -> int:
-    """Run the deny rules over the corpus and print each non-none verdict. The slice-4
+    """Run the deciding guard over the corpus and print each non-none verdict. The slice-4
     cutover gate ran this with `--compare-hook` against block-dangerous-bash.sh (`AGREE
     1058/1058` on the prompted corpus, `AGREE 281/281` on the vectors); slice 6 deleted that
     hook, so the agreement half is gone and the vector file (`tests/test_deny.py`) is the
@@ -159,12 +170,14 @@ def _replay_deny(records: list[dict]) -> int:
         cwd = rec.get("cwd", os.getcwd())
         if "file_path" in rec:
             path = rec["file_path"]
-            if protects_file(path, cwd, os.environ.get("HOME", "")):
-                print(f"DENY {FILE_RULE}: {rec.get('tool', 'Edit')} {_head(path)}")
-                print(f"    {FILE_REASON}")
+            v = decider.file_verdict(path, cwd, os.environ)
+            if v.kind != "none":
+                print(f"{v.kind.upper()} {v.rule}: {rec.get('tool', 'Edit')} {_head(path)}")
+                print(f"    {v.reason}")
             continue
         command = rec["command"]
-        v = combine_conventions(deny(command, cwd, {**os.environ}), conventions(command, cwd))
+        v = decider.verdict(command, cwd, os.environ, rec.get("background", False))
+        v = combine_conventions(v, conventions(command, cwd))
         if v.kind != "none":
             print(f"{v.kind.upper()} {v.rule}: {_head(command)}")
             if v.reason:
@@ -235,6 +248,10 @@ def build_parser() -> argparse.ArgumentParser:
     co = sub.add_parser("core", help="show how the rewritten core reads a command")
     co.add_argument("command")
     co.set_defaults(fn=cmd_core)
+
+    de = sub.add_parser("decider", help="show which guard decides here, or let the core decide")
+    de.add_argument("choice", nargs="?", choices=[decider.CORE])
+    de.set_defaults(fn=cmd_decider)
 
     e = sub.add_parser("explain", help="show how a command segments")
     e.add_argument("command")

@@ -1,11 +1,11 @@
-"""Logs what the rewritten core would answer beside what the hook did answer.
+"""Logs what the rewritten core answers beside what the hook answered.
 
 It runs only where CLAUDE_GUARD_CORE_LOG is "1", and only after the hook has printed its answer.
 The core then runs in a process of its own, so nothing it does can change or delay that answer.
 
-A line holds the call's id, both answers, the time and the core's version. It never holds the
-command, a path or an error's message, because any of those can carry a secret. The transcript
-has the command under the same id.
+A line holds the call's id, both answers, whether the core decides on this host, the time and
+the core's version. It never holds the command, a path or an error's message, because any of
+those can carry a secret. The transcript has the command under the same id.
 """
 
 import json
@@ -20,6 +20,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from claude_guard import decider
 from claude_guard.event import PreToolUseEvent, parse
 
 if TYPE_CHECKING:
@@ -64,7 +65,8 @@ def record(stdin_text: str, answer: str | None, env: Mapping[str, str]) -> dict[
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "id": call if re.fullmatch(r"\w{1,64}", call, re.ASCII) else None,
         "tool": event.tool_name,
-        "old": _decision(answer),
+        "hook": _decision(answer),
+        "core_decides": decider.core_decides(),
     }
     started = time.perf_counter()
     try:
@@ -80,18 +82,11 @@ def record(stdin_text: str, answer: str | None, env: Mapping[str, str]) -> dict[
 
 def _core_answers(event: PreToolUseEvent, env: Mapping[str, str]) -> tuple[Refuse, ...]:
     """The core's refusals of the call, and its questions about it."""
-    # Loaded here because the hook itself has no use for the core until it decides.
-    from claude_guard.core.facts import Facts
-    from claude_guard.core.policy import judge, judge_file
-    from claude_guard.core.rules import RULES
-
-    home = env["HOME"]
     if event.bash and event.tool_name == "Bash":
-        facts = Facts(home, event.cwd or home, event.bash.run_in_background)
-        return judge(event.bash.command, facts, RULES)
+        call = event.bash
+        return decider.core_answers(call.command, event.cwd, env, call.run_in_background)
     path = event.tool_input.get("file_path") or event.tool_input.get("notebook_path")
-    facts = Facts(home, event.cwd or home)
-    return judge_file(str(path), facts, RULES) if path else ()
+    return decider.core_file_answers(str(path), event.cwd, env) if path else ()
 
 
 def _decision(answer: str | None) -> str:

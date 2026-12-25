@@ -786,7 +786,11 @@ SYSTEM = (
     ),
     Rule(
         id="deploy-variable",
-        when=(SetsVariable("DEPLOY_HOLD"), SetsVariable("PROD_DIGEST")),
+        when=(
+            SetsVariable("DEPLOY_HOLD", clears=True),
+            SetsVariable("PROD_DIGEST", clears=True),
+            SetsVariable("PROD_DIGEST", clears=False),
+        ),
         reason="this changes a variable that decides what the homelab deploys. Clearing "
         "DEPLOY_HOLD lets deploys go on, and PROD_DIGEST records which release is live.",
         instead="Approve it only if you asked for this change.",
@@ -795,12 +799,14 @@ SYSTEM = (
             "gh -R a/b variable set --body none deploy_hold",
             "gh variable delete DEPLOY_HOLD",
             "gh variable remove DEPLOY_HOLD -R a/b",
+            "echo none | gh variable set DEPLOY_HOLD",
             "gh variable set PROD_DIGEST -b sha256:abc",
             "gh variable delete PROD_DIGEST",
             "gh variable remove PROD_DIGEST",
             "gh api -X PATCH repos/a/b/actions/variables/DEPLOY_HOLD -f value=none",
             'gh api --method=DELETE "repos/$R/actions/variables/PROD_DIGEST"',
             "gh api repos/a/b/actions/variables -f name=DEPLOY_HOLD -f value=none",
+            "gh api -X DELETE repos/a/b/actions/variables/DEPLOY_HOLD",
             "ssh host 'gh variable set DEPLOY_HOLD --body none'",
         ),
         allows=(
@@ -809,6 +815,10 @@ SYSTEM = (
             "gh variable list",
             "gh variable set LOG_LEVEL --body DEPLOY_HOLD",
             "gh variable set $NAME --body none",
+            "gh variable set DEPLOY_HOLD --body 'abc123 broke traefik' -R a/b",
+            'gh variable set DEPLOY_HOLD --body "$WHY"',
+            "gh api -X PATCH repos/a/b/actions/variables/DEPLOY_HOLD -f value=broken",
+            "gh api repos/a/b/actions/variables -f name=DEPLOY_HOLD -f value=broken",
             "gh api repos/a/b/actions/variables/DEPLOY_HOLD --jq .value",
             "gh api -X GET repos/a/b/actions/variables/DEPLOY_HOLD -f x=1",
             "gh api -X PATCH repos/a/b/actions/variables/LOG_LEVEL -f value=PROD_DIGEST",
