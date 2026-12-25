@@ -242,9 +242,7 @@ def _set_variable(it: Invocation) -> Iterator[SetsVariable]:
     fields = reading.values("raw-field", "field")
     given = [*reading.values("body"), *(w for w in fields if "value=".startswith(start(w)[:6]))]
     known = [word.text.removeprefix("value=").strip() for word in given if isinstance(word, Known)]
-    gone = (
-        "DELETE" in method or it.subcommand.endswith(("delete", "remove")) or reading.has("input")
-    )
+    gone = "DELETE" in method or it.subcommand[-6:] in ("delete", "remove") or reading.has("input")
     hidden = (reading.complete and not given) or any(start(w).startswith("value=@") for w in given)
     for name in names:
         text = "".join(part if isinstance(part, str) else "?" for part in parts(name))
