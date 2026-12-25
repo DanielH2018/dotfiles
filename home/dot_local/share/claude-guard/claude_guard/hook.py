@@ -45,7 +45,7 @@ from claude_guard.deny import NONE, Verdict
 from claude_guard.event import PreToolUseEvent
 from claude_guard.event import parse as parse_event
 from claude_guard.footguns import footgun
-from claude_guard.judge import Decision, command_in, judge
+from claude_guard.judge import Decision, commands_in, judge
 from claude_guard.nudges import claim, nudge
 from claude_guard.readonly import readonly
 from claude_guard.rules import load_rules, may_run_unasked, user_settings
@@ -419,7 +419,7 @@ def _runs_unreviewed(event: PreToolUseEvent, command: str, env: Mapping[str, str
     if sandbox and sandbox.get("autoAllowBashIfSandboxed") and not event.bash.disable_sandbox:
         return True
     # Each reads the allow rules in a way that the other misses in part.
-    if may_run_unasked([command_in(s.text) for s in parse(command).segments], env):
+    if may_run_unasked([commands_in(s.text) for s in parse(command).segments], env):
         return True
     return _settings_decision(command, event.cwd, env, event.agent_id).allow
 

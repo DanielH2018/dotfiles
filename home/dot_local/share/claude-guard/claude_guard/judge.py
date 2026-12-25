@@ -742,19 +742,27 @@ _LEAD_IN = re.compile(
     r"(?:(?:time|command|builtin|exec|if|then|elif|else|while|until|do|!|\{)(?:\s+-p)?(?=\s|$)"
     r"|\()\s*"
 )
-_ONLY_SYNTAX = re.compile(r"(?:for|select|case)\s.*|(?:fi|done|esac|[})])(?!\S).*|", re.DOTALL)
+_COMMENTS = re.compile(r"\A(?:\s*#[^\n]*(?:\n|\Z))+")
+# A program typed as a plain word, or held in a variable. No allow rule names the second.
+_NAMED_PROGRAM = re.compile(
+    r"(?!(?:for|select|case|fi|done|esac|function)\b)[\w./~][^\s'\"\\$`()<>{}=]*(?!\S)|\"?[$`]"
+)
 
 
-def command_in(segment: str) -> str:
-    """The command `segment` runs, without the keywords, assignments and wrappers such as
-    `timeout 5` before it. Empty when there is none, or when a wrapper hides it."""
-    text = segment.strip()
-    while True:
+def commands_in(segment: str) -> set[str]:
+    """Each text of `segment` that an allow rule may name: as typed, then with the keywords,
+    assignments and wrappers such as `timeout 5` taken off its front one by one. Empty when it
+    runs no command, or in a shape this cannot read."""
+    text = _COMMENTS.sub("", segment.replace("\\\n", " ")).strip()
+    found, before = {text}, None
+    while text != before:
+        before = text
         bare = _bare_command(text[lead.end() :] if (lead := _LEAD_IN.match(text)) else text)
-        inner = unwrap_wrapper(bare) or ""
-        if inner == text:
-            return "" if _ONLY_SYNTAX.fullmatch(text) else text
-        text = inner
+        text = (unwrap_wrapper(bare) or "").strip()
+        found |= {bare, text}
+    if not _NAMED_PROGRAM.match(text):
+        return set()
+    return found | {each.rstrip(" )}") for each in found}
 
 
 def unwrap_wrapper(segment: str) -> str | None:

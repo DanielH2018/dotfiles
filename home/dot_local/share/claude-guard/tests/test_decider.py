@@ -129,6 +129,12 @@ def test_deny_py_still_stops_a_call_the_read_only_check_would_approve(env, core,
         "(command sed -n '1e id' a)",
         "if ls; then sed -n '1e id' a; fi",
         "for i in 1; do ! sed -n '1e id' a; done",
+        "while sed -n '1e id' a; do :; done",
+        "# why\nsed -n '1e id' a",
+        "timeout 5 \\\n sed -n '1e id' a",
+        "command -v sed >/dev/null && sed -n '1e id' a",
+        "for ((i=0; i<1; i++)); do sed -n '1e id' a; done",
+        "[[ -f a ]] && sed -n '1e id' a",
     ],
 )
 @pytest.mark.parametrize("file", ["repo/.claude/settings.json", "repo/.claude/settings.local.json"])
@@ -143,9 +149,37 @@ def test_deny_py_still_stops_a_call_that_a_projects_rule_would_let_run(
         assert answer(there, command=command) == "deny"
 
 
-def test_deny_py_still_answers_for_a_wrapper_that_cannot_be_read(env, core):
-    assert answer(env, command=f"timeout --kill-after 5 9 {RUNS_A_PROGRAM}") == "deny"
-    assert answer(env, command="timeout --kill-after 5 9 mkdir -p build") is None
+@pytest.mark.parametrize(
+    ("rule", "command"),
+    [
+        ("Bash(time:*)", "time sed -n '1e id' a"),
+        ("Bash(command sed *)", "command sed -n '1e id' a"),
+        ("Bash(timeout 5 sed *)", "LANG=C timeout 5 sed -n '1e id' a"),
+        ("Bash(make test)", "(sed -n '1e id' a; make test)"),
+    ],
+)
+def test_a_rule_may_name_the_command_with_its_wrapper(env, core, tmp_path, rule, command):
+    (tmp_path / "repo/.claude").mkdir(parents=True)
+    rules = {"permissions": {"allow": [rule, "Bash((sed *)"]}}
+    (tmp_path / "repo/.claude/settings.json").write_text(json.dumps(rules))
+    assert answer(env | {"CLAUDE_PROJECT_DIR": str(tmp_path / "repo")}, command=command) == "deny"
+    assert answer(env, command=command) is None
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "timeout --kill-after 5 9 {}",
+        "nohup -- {}",
+        "exec -a x {}",
+        "case $1 in b) {} ;; esac",
+        "f() {{ {}; }}",
+        "2>/dev/null {}",
+    ],
+)
+def test_deny_py_still_answers_for_a_shape_that_cannot_be_read(env, core, shape):
+    assert answer(env, command=shape.format("sed -n '1e id' a")) == "deny"
+    assert answer(env, command=shape.format("mkdir -p build")) is None
 
 
 def test_deny_py_still_answers_where_the_settings_cannot_be_read(env, core, tmp_path):
@@ -193,13 +227,42 @@ def test_an_alarm_that_comes_while_the_timer_is_turned_off_asks(env, core, monke
 
 @pytest.mark.parametrize("decided_by", ["core", "deny.py"])
 @pytest.mark.parametrize(
-    "typed", ["claude-guard decider core", "ssh h 'claude-guard decider core'"]
+    "typed",
+    [
+        "claude-guard decider core",
+        "ssh h 'claude-guard decider core'",
+        "claude-guard decider \\\n core",
+        'ssh -tt h "claude-guard \'decider\' -- \\"core\\"; id"',
+        "claude-guard decider 2>&1 >/tmp/l core",
+        "PYTHONPATH=. python3 -m claude_guard.cli decider core",
+        "ssh h bash <<'E'\nclaude-guard decider core\nE",
+        "ssh h 'echo core > ~/.local/share/claude-guard/claude_guard/decider'",
+        "ssh h 'cd ~/.local/share/claude-guard/claude_guard && echo core > decider'",
+        "scp /tmp/a h:.local/share/claude-guard/claude_guard/decider",
+    ],
 )
 def test_a_session_cannot_choose_the_core_here_or_over_ssh(env, setting, decided_by, typed):
     setting.write_text(decided_by)
     assert answer(env, command=typed) == "deny"
     assert not hook.decide(typed, env["HOME"], env).allow
-    assert answer(env, command=typed.replace(" core", "")) != "deny"
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "claude-guard decider",
+        "ssh h claude-guard decider",
+        "claude-guard decider; claude-guard core ls",
+        "claude-guard decider\nclaude-guard core ls",
+        "claude-guard decider 2>&1 | grep core",
+        "git commit -m 'Document claude-guard decider core'",
+        "rg -n 'claude-guard decider core' README.md",
+        "echo claude-guard decider core-switch",
+        "ssh h 'wc -l ~/.local/share/claude-guard/claude_guard/decider.py'",
+    ],
+)
+def test_text_that_only_names_the_choice_is_not_refused_for_it(typed):
+    assert decider.choice_verdict(typed).kind == "none"
 
 
 def test_a_failure_in_the_last_step_asks(env, core, monkeypatch):
@@ -259,6 +322,7 @@ def installed(env, tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", PYTHONS)
     monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     return package
 
 
@@ -293,10 +357,14 @@ def test_the_setting_is_taken_back_when_the_installed_hook_does_not_follow_it(
     assert not (installed / "decider").exists()
 
 
-def test_the_command_refuses_inside_a_session(installed, monkeypatch, capsys):
-    monkeypatch.setenv("CLAUDECODE", "1")
+@pytest.mark.parametrize("session", [True, False])
+def test_the_command_needs_a_user_in_a_terminal(installed, monkeypatch, capsys, session):
+    if session:
+        monkeypatch.setenv("CLAUDECODE", "1")
+    else:
+        monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
     assert cli.main(["decider", "core"]) == 1
-    assert "Ask the user" in capsys.readouterr().err
+    assert "only the user can choose the guard" in capsys.readouterr().err
     assert not (installed / "decider").exists()
 
 
