@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 from claude_guard import decider, prompt_tool
+from claude_guard.event import parse as parse_event
 from claude_guard.hook import (
     ASK_JSON,
     combine_conventions,
@@ -40,6 +41,7 @@ from claude_guard.hook import (
     permission_request,
     post_tool_use,
     pre_tool_use,
+    unreviewed_verdict,
 )
 from claude_guard.segment import Parsed, parse
 from claude_guard.side_by_side import log_core_answer
@@ -166,7 +168,8 @@ def _replay_deny(records: list[dict]) -> int:
     rules' oracle. The git conventions are merged in the way the PreToolUse hook merges them,
     so a merge or an amend shows the ask that hook would print. Each verdict line is followed
     by its reason, indented, because the reason is what names the form to run instead. A
-    record with no `cwd` runs in this process's cwd, as `explain` does."""
+    record with no `cwd` runs in this process's cwd, as `explain` does. While the core decides,
+    deny.py's answer on a call that auto mode would not review is shown too."""
     for rec in records:
         cwd = rec.get("cwd", os.getcwd())
         if "file_path" in rec:
@@ -177,8 +180,15 @@ def _replay_deny(records: list[dict]) -> int:
                 print(f"    {v.reason}")
             continue
         command = rec["command"]
-        v = decider.chosen()(command, cwd, os.environ, rec.get("background", False))
+        background, guard = rec.get("background", False), decider.chosen()
+        v = guard(command, cwd, os.environ, background)
         v = combine_conventions(v, conventions(command, cwd))
+        if v.kind == "none":
+            tool_input = {"command": command, "run_in_background": background}
+            call = {"tool_name": "Bash", "tool_input": tool_input, "cwd": cwd}
+            event = parse_event(json.dumps({**call, "permission_mode": "auto"}))
+            second = unreviewed_verdict(event, command, os.environ, guard)
+            v = v if second.kind == "allow" else second
         if v.kind != "none":
             print(f"{v.kind.upper()} {v.rule}: {_head(command)}")
             if v.reason:
