@@ -473,7 +473,8 @@
          session that falls back from auto to default (`permission_mode_changed`,
          trigger `auto_gate_denied`). Those are mostly headless, so an allow rule is their
          only way to accept a command without a prompt nobody answers. The tier holds no
-         rule for a command claude_guard.readonly proves a read. */}}
+         rule for a command claude_guard.readonly proves a read, and on daniel-box and
+         daniel-server none that can run any program or write any file. */}}
     "classifyAllShell": true,
 
     {{/* "$defaults" MUST stay first in every one of these arrays. Omitting it REPLACES the

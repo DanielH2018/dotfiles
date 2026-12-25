@@ -36,7 +36,7 @@
            allow rule would. Elsewhere Claude Code decides it. A rule here
            would be a second list of the same verbs, and for a guarded verb a wider one:
            `Bash(find:*)` also granted `find -fls <file>`, which writes. `awk` and `sed`
-           keep their rules because the guards refuse forms that only read, such as an awk
+           have rules, on the hosts where deny.py decides, because the guards refuse forms that only read, such as an awk
            comparison with `>`, and `sed -i` is an edit sessions make.
            claude-guard's tests/test_readonly.py fails on a rule here that the module
            proves. The readers it guards per verb have no rule either: `fd` (refusing
@@ -61,16 +61,11 @@
            `unwrap_wrapper`, which unwraps a leading wrapper (timeout/env/nice/stdbuf/
            nohup/setsid/xargs) and matches the command it wraps, so `timeout 200 node
            --test` is allowed because `node --test` is. */}}
-      {{/* DECIDED: `history`, `man`, `less` and `more` keep their rules, with no
+      {{/* DECIDED: `history` keeps its rule, and so do `man`, `less` and `more` below, with no
            claude_guard.readonly guard. `history` reads the shell's own state, and the three
            pagers run a shell from inside (`!cmd`, `|`, `v`), so no check of their arguments
            proves a read. */}}
       "Bash(history)",
-      "Bash(man:*)",
-      "Bash(less:*)",
-      "Bash(more:*)",
-      "Bash(awk:*)",
-      "Bash(sed:*)",
       {{/* jsonq exists so JSON parsing is available without a permission prompt, and the blanket allow is the whole point of it. The grant was withdrawn 2026-07-29 (A7-01) because the tool validated an AST allowlist and then called eval on the original source — the checked language and the executed language were never the same thing, so exposed stdlib modules reached sys and builtins through ordinary non-underscore attribute chains. It is restored here because the thing it guarded no longer exists.
            What makes this defensible is an absence, not a check: no file in the tool contains eval, exec or compile. ast.parse builds a tree, which executes nothing; the tree is then walked by the interpreter in share/jsonq/interp.py, whose dispatch tables ARE the grammar, so a node type with no handler cannot run because nothing exists that would run it. ast.Attribute has no handler, so x.y is refused in every position — which closes the class rather than narrowing it, because with no attribute access the reachable object graph is exactly JSON values, a fixed function table, and query-defined lambdas, leaving no route from a value to any other object. --script runs on the same interpreter, not on eval.
            Do NOT take a green test suite as the warrant. The PREVIOUS suite was a deliberate 20-case escape suite, it was green, and the tool was fully escapable the entire time it was — a passing deny-list suite is evidence about the cases someone thought of and nothing else. The warrant is the structure block in tests/jsonq.test.js, which asserts the property itself: no eval/exec/compile anywhere in the source, no ast.Attribute entry in any dispatch table, and the escape-prone builtins (type, getattr, vars, globals, dir, open, format, super) absent from --functions. If a change ever reintroduces eval or gives ast.Attribute a handler, this rule comes back out in the same commit.
@@ -162,10 +157,6 @@
            What stays allowed, said plainly: a container still has the network; compose ports publish on every interface as the file says (`dockrun run -p` binds 127.0.0.1 only); and a service's env_file, typically the repo's .env, reaches the container, where `compose exec svc env` can print it.
            tests/dockrun.test.js pins the argv, each refused flag in both spellings, each refused compose key, the socket, symlink escapes, the read-only rule and project ownership, against a fake docker. If a passthrough lands, this rule comes out in the same commit. */}}
       "Bash(dockrun:*)",
-      {{/* DECIDED: stays, with no claude_guard.readonly guard. `yq -i` edits in place, and
-           the Go and Python yq share the name but not their flags, so no short list of
-           writing flags covers both. */}}
-      "Bash(yq:*)",
       {{/* xargs is NOT allow-listed, for the same reason env isn't: it takes a command as
            an argument, so no prefix of it is safe. It used to be allowed with `xargs *sh*`
            and `xargs *bash*` denies standing guard, and those were wrong in both directions
@@ -180,12 +171,8 @@
            The everyday pipeline is not lost: `… | xargs wc -l` resolves through
            claude_guard.judge's `unwrap_wrapper`, which judges `wc -l` in xargs's place.
            Bare `xargs …` with nothing after it to unwrap still prompts. */}}
-      "Bash(tee:*)",
       "Bash(mkdir:*)",
       "Bash(touch:*)",
-      "Bash(cp:*)",
-      "Bash(mv:*)",
-      "Bash(ln:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git push:*)",
@@ -255,7 +242,6 @@
       "Bash(gh gist list:*)",
       "Bash(gh label list:*)",
       "Bash(gh cache list:*)",
-      "Bash(gh run download:*)",
       "Bash(gh project view:*)",
       "Bash(gh project list:*)",
       "Bash(gh ruleset view:*)",
@@ -286,8 +272,6 @@
       "Bash(kubectl version:*)",
       "Bash(kubectl config view:*)",
       "Bash(kubectl config current-context)",
-      "Bash(npm run:*)",
-      "Bash(npm test:*)",
       {{/* DECIDED: the npm, pnpm and yarn list verbs stay, with no claude_guard.readonly
            guard: each CLI's read and write verbs share a prefix that grows by release. */}}
       "Bash(npm list:*)",
@@ -299,62 +283,25 @@
            `uvx`, `pipx run` and `go run` of a module path each fetch a package and run it,
            and npm answers its own install question with yes when stdin is not a terminal.
            The `npx` ask rules below stop the forms that name a package outright. */}}
-      "Bash(pnpm run:*)",
-      "Bash(pnpm test:*)",
       "Bash(pnpm list:*)",
-      "Bash(yarn run:*)",
-      "Bash(yarn test:*)",
       "Bash(yarn list:*)",
-      "Bash(python -m pytest:*)",
-      "Bash(python3 -m pytest:*)",
-      {{/* Code the session wrote is one class however the interpreter is spelled (dotfiles
-           #967, slice 2a). Refusing `python3 -c` stopped no code, since `uv run python -c`,
-           `uv run python <file>` and a written file all ran it. claude_guard's deny layer is
-           the control: it scans the command text, heredoc bodies included, whatever the
-           interpreter (secret-read-interpreter, pipe-to-shell, in-place edits), and it runs
-           before any allow rule. `python3 -` is the heredoc form's prefix, which
-           claude_guard.judge's python_heredoc_prefix judges in place of the segment. */}}
-      "Bash(python3 -c:*)",
-      "Bash(python -c:*)",
-      "Bash(python3 -)",
-      "Bash(python -)",
-      "Bash(pytest:*)",
       "Bash(pip list)",
       "Bash(pip show:*)",
       "Bash(pip freeze)",
-      "Bash(uv run:*)",
       "Bash(uv pip list)",
       "Bash(poetry show:*)",
-      "Bash(poetry run pytest:*)",
-      "Bash(ruff:*)",
-      "Bash(mypy:*)",
       "Bash(black --check:*)",
       "Bash(shellcheck:*)",
       "Bash(hadolint:*)",
       "Bash(yamllint:*)",
-      "Bash(eslint:*)",
       "Bash(tsc --noEmit:*)",
-      "Bash(cargo build:*)",
-      "Bash(cargo check:*)",
-      "Bash(cargo test:*)",
-      "Bash(cargo fmt:*)",
-      "Bash(cargo clippy:*)",
       "Bash(cargo tree:*)",
       {{/* DECIDED: stays. rustup's `rustc` installs the toolchain a rust-toolchain.toml
            names before it runs, so claude_guard.readonly does not prove the probe. */}}
       "Bash(rustc --version)",
-      "Bash(go build:*)",
-      "Bash(go test:*)",
-      "Bash(go vet:*)",
-      "Bash(go fmt:*)",
-      "Bash(go mod:*)",
       {{/* DECIDED: stays. Under GOTOOLCHAIN=auto, `go version` downloads and runs the
            toolchain go.mod names, so claude_guard.readonly does not prove the probe. */}}
       "Bash(go version)",
-      "Bash(./gradlew:*)",
-      "Bash(gradle:*)",
-      "Bash(./mvnw:*)",
-      "Bash(mvn:*)",
       "Bash(sdk list:*)",
       "Bash(sdk current:*)",
       {{/* DECIDED: stays. `sdk` is a shell function SDKMAN defines, not a program
@@ -367,7 +314,6 @@
            the repo's own Makefile — so `echo hi && make evil-target` was auto-approved with
            no prompt, in whatever repo happened to be open. Unlike find/awk/xargs there is
            no execution "form" to deny-glob, so it belongs with `env` and `timeout`. */}}
-      "Bash(just:*)",
       "Bash(docker inspect:*)",
       "Bash(docker compose config:*)",
       "Bash(docker compose ls:*)",
@@ -386,6 +332,67 @@
       "Bash(claude agents --json --all)",
       "Bash(gh auth status:*)",
       "Bash(bash -n:*)",
+      {{/* DECIDED: on daniel-box and daniel-server these have no allow rule, because each can
+           run any program or write any file, and claude-guard does not read what they do
+           (operator, 2026-12-25). Auto mode suspends these rules anyway, so the difference
+           shows only in the other modes: there Claude Code prompts, except for the forms it
+           knows only read. */}}
+      {{ if not (has .chezmoi.hostname (list "daniel-box" "daniel-server")) }}
+      "Bash(man:*)",
+      "Bash(less:*)",
+      "Bash(more:*)",
+      "Bash(awk:*)",
+      "Bash(sed:*)",
+      {{/* DECIDED: stays, with no claude_guard.readonly guard. `yq -i` edits in place, and
+           the Go and Python yq share the name but not their flags, so no short list of
+           writing flags covers both. */}}
+      "Bash(yq:*)",
+      "Bash(tee:*)",
+      "Bash(cp:*)",
+      "Bash(mv:*)",
+      "Bash(ln:*)",
+      "Bash(npm run:*)",
+      "Bash(npm test:*)",
+      "Bash(pnpm run:*)",
+      "Bash(pnpm test:*)",
+      "Bash(yarn run:*)",
+      "Bash(yarn test:*)",
+      "Bash(python -m pytest:*)",
+      "Bash(python3 -m pytest:*)",
+      {{/* Code the session wrote is one class however the interpreter is spelled (dotfiles
+           #967, slice 2a). Refusing `python3 -c` stopped no code, since `uv run python -c`,
+           `uv run python <file>` and a written file all ran it. claude_guard's deny layer is
+           the control: it scans the command text, heredoc bodies included, whatever the
+           interpreter (secret-read-interpreter, pipe-to-shell, in-place edits), and it runs
+           before any allow rule. `python3 -` is the heredoc form's prefix, which
+           claude_guard.judge's python_heredoc_prefix judges in place of the segment. */}}
+      "Bash(python3 -c:*)",
+      "Bash(python -c:*)",
+      "Bash(python3 -)",
+      "Bash(python -)",
+      "Bash(pytest:*)",
+      "Bash(uv run:*)",
+      "Bash(poetry run pytest:*)",
+      "Bash(ruff:*)",
+      "Bash(mypy:*)",
+      "Bash(eslint:*)",
+      "Bash(cargo build:*)",
+      "Bash(cargo check:*)",
+      "Bash(cargo test:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(go build:*)",
+      "Bash(go test:*)",
+      "Bash(go vet:*)",
+      "Bash(go fmt:*)",
+      "Bash(go mod:*)",
+      "Bash(./gradlew:*)",
+      "Bash(gradle:*)",
+      "Bash(./mvnw:*)",
+      "Bash(mvn:*)",
+      "Bash(just:*)",
+      "Bash(gh run download:*)",
+      {{ end }}
       {{/* PR plumbing runs unattended. CLAUDE.md instructs Claude to open a PR at the end of a
            worktree job and land it, so leaving `gh pr create` in the ask list contradicted the instruction it had
            already been given; the prompt audit measured 45 invocations, every one of the shape
