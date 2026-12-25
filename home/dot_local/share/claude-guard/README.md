@@ -86,11 +86,10 @@ While the core decides:
 - **Every check outside `deny.py` stays,** such as the git conventions and the footguns.
 - **The hooks approve nothing.** The PermissionRequest hook and the read-only classifier say yes
   only where `deny.py` decides. Here auto mode's classifier or the user decides instead.
-- **`deny.py` still answers for a call nobody else would review** (`hook.second_verdict`): a
-  read, one that an allow rule, the sandbox or the permission mode may let run, and every call
-  where the settings cannot be read, as in the triage and Renovate sessions. The core passes
-  `sed -n '1e id'`, and `Bash(sed:*)` would run it. When `deny.py` cannot finish in 3 seconds,
-  the call asks.
+- **`deny.py` answers nothing.** The core does not read what `sed` or `uv run` does, so a host needs
+  no allow rule for such a command, in the user's settings or in a project's.
+  `settings.permissions.json` leaves them out on daniel-box and daniel-server. Before the core
+  decides on another host, add that host there.
 - **A judge that runs out of time blocks the call.** One that crashes, or finds no `shfmt`,
   asks.
 
@@ -253,8 +252,8 @@ a `chezmoi apply` that writes, which the apply guard may ask about. The PreToolU
 denies a denied command before any prompt, so for a deny this gate decides only when that
 hook could not run. A PreToolUse ask raises the prompt this gate answers, so an allow
 there would answer the ask before the user saw it. The settings carry no deny rule for an awk
-`system()`, because a check denies it, and none for `find -exec` or the terraform verbs that
-change state, because `deny.py` denies each in a call that nobody else would review.
+`system()`, because a check denies it. They carry none for `find -exec` or the terraform verbs
+that change state, because `deny.py` denies each where it decides, and no allow rule covers them.
 They keep the force-push and `--no-verify` rules, because Claude Code's own matcher reads
 them when the hook is killed at its timeout and `git push:*` is an allow rule.
 `tests/test_must_pass.py` holds one command for each settings deny rule a check stands

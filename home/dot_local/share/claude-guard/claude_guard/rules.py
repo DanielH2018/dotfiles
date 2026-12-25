@@ -306,29 +306,6 @@ def user_settings(env: Mapping[str, str]) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
-def may_run_unasked(segments: Iterable[set[str]], env: Mapping[str, str]) -> bool:
-    """Whether Claude Code may run a command made of `segments` without asking anyone, because
-    an allow rule covers each or it only reads. A project's rules count, and so do those of the
-    checkout a worktree belongs to. A segment is each text a rule may name it by, and one
-    with none counts as covered.
-
-    It says yes at least as often as Claude Code does, so it can show where a check is needed
-    and never that a command is safe."""
-    # Imported here: readonly imports deny, which imports this module.
-    from claude_guard.readonly import command_reads_only
-
-    project = env.get("CLAUDE_PROJECT_DIR", "")
-    folders = {project, project.partition("/.claude/worktrees/")[0]} - {""}
-    files = [Path(folder) / name for folder in folders for name in PROJECT_SETTINGS]
-    rules = extract_bash_rules(user_settings(env), "allow")
-    for file in files:
-        rules += extract_bash_rules(_read_settings(file), "allow")
-    return all(
-        not texts or any(covered(text, rules) or command_reads_only(text) for text in texts)
-        for texts in segments
-    )
-
-
 def load_rules(
     home: str | None = None,
     project_dir: str | None = None,

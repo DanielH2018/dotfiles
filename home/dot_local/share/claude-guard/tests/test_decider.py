@@ -48,9 +48,9 @@ def core(setting):
     setting.write_text("core\n")
 
 
-def answer(env, tool="Bash", mode="auto", **tool_input):
+def answer(env, tool="Bash", **tool_input):
     event = {"tool_name": tool, "tool_input": tool_input, "cwd": env["HOME"]}
-    event["permission_mode"] = mode
+    event["permission_mode"] = "auto"
     printed = hook.pre_tool_use(json.dumps(event), env)
     return json.loads(printed)["hookSpecificOutput"]["permissionDecision"] if printed else None
 
@@ -103,22 +103,6 @@ def test_the_core_judges_the_file_tools(env, core):
 
 
 @pytest.mark.parametrize("decided_by", ["core", "deny.py"])
-@pytest.mark.parametrize("command", [RUNS_A_PROGRAM, f"runlog x -- {RUNS_A_PROGRAM}"])
-def test_deny_py_still_stops_a_call_that_a_settings_rule_would_let_run(
-    env, setting, tmp_path, decided_by, command
-):
-    setting.write_text(decided_by)
-    allow(tmp_path, "Bash(sed:*)", "Bash(runlog:*)")
-    assert answer(env, command=command) == "deny"
-    assert not hook.decide(command, env["HOME"], env).allow
-
-
-def test_deny_py_still_stops_a_call_that_reads_as_harmless(env, core, monkeypatch):
-    monkeypatch.setattr(hook, "readonly", lambda *_: hook.Verdict("allow", "readonly", "read"))
-    assert answer(env, command=ONLY_DENY_PY) == "deny"
-
-
-@pytest.mark.parametrize("decided_by", ["core", "deny.py"])
 def test_the_core_approves_nothing(env, setting, tmp_path, decided_by):
     setting.write_text(decided_by)
     allow(tmp_path, "Bash(mkdir:*)")
@@ -132,126 +116,6 @@ def test_a_needless_sandbox_bypass_is_denied_while_the_core_decides(env, core, t
     settings = {"sandbox": {"enabled": True}}
     (tmp_path / ".claude/settings.json").write_text(json.dumps(settings))
     assert answer(env, command="git log -1", dangerouslyDisableSandbox=True) == "deny"
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "sed -n '1e id' a > b",
-        "timeout 5 sed -n '1e id' a",
-        "LANG=C time -p sed -n '1e id' a",
-        "(command sed -n '1e id' a)",
-        "if ls; then sed -n '1e id' a; fi",
-        "for i in 1; do ! sed -n '1e id' a; done",
-        "while sed -n '1e id' a; do :; done",
-        "# why\nsed -n '1e id' a",
-        "timeout 5 \\\n sed -n '1e id' a",
-        "ls && \\\n  sed -n '1e id' a",
-        "ls &&\\\nsed -n '1e id' a",
-        "command -v sed >/dev/null && sed -n '1e id' a",
-        "for ((i=0; i<1; i++)); do sed -n '1e id' a; done",
-        "[[ -f a ]] && sed -n '1e id' a",
-    ],
-)
-@pytest.mark.parametrize("file", ["repo/.claude/settings.json", "repo/.claude/settings.local.json"])
-def test_deny_py_still_stops_a_call_that_a_projects_rule_would_let_run(
-    env, core, tmp_path, file, command
-):
-    assert answer(env, command=command) is None
-    (tmp_path / "repo/.claude/worktrees/one").mkdir(parents=True)
-    (tmp_path / file).write_text(json.dumps({"permissions": {"allow": ["Bash(sed *)"]}}))
-    for project in ("repo", "repo/.claude/worktrees/one"):
-        there = env | {"CLAUDE_PROJECT_DIR": str(tmp_path / project)}
-        assert answer(there, command=command) == "deny"
-
-
-@pytest.mark.parametrize(
-    ("rule", "command"),
-    [
-        ("Bash(time:*)", "time sed -n '1e id' a"),
-        ("Bash(command sed *)", "command sed -n '1e id' a"),
-        ("Bash(timeout 5 sed *)", "LANG=C timeout 5 sed -n '1e id' a"),
-        ("Bash(make test)", "(sed -n '1e id' a; make test)"),
-    ],
-)
-def test_a_rule_may_name_the_command_with_its_wrapper(env, core, tmp_path, rule, command):
-    (tmp_path / "repo/.claude").mkdir(parents=True)
-    rules = {"permissions": {"allow": [rule, "Bash((sed *)"]}}
-    (tmp_path / "repo/.claude/settings.json").write_text(json.dumps(rules))
-    assert answer(env | {"CLAUDE_PROJECT_DIR": str(tmp_path / "repo")}, command=command) == "deny"
-    assert answer(env, command=command) is None
-
-
-@pytest.mark.parametrize(
-    "shape",
-    [
-        "timeout --kill-after 5 9 {}",
-        "nohup -- {}",
-        "exec -a x {}",
-        "case $1 in b) {} ;; esac",
-        "f() {{ {}; }}",
-        "2>/dev/null {}",
-    ],
-)
-def test_deny_py_still_answers_for_a_shape_that_cannot_be_read(env, core, shape):
-    assert answer(env, command=shape.format("sed -n '1e id' a")) == "deny"
-    assert answer(env, command=shape.format("mkdir -p build")) is None
-
-
-def test_deny_py_still_answers_where_the_settings_cannot_be_read(env, core, tmp_path):
-    (tmp_path / ".claude/settings.json").rename(tmp_path / "elsewhere.json")
-    assert answer(env, command=ONLY_DENY_PY) == "deny"
-    assert answer(env, command="mkdir -p build") is None
-    (tmp_path / "other/.claude").mkdir(parents=True)
-    (tmp_path / "elsewhere.json").rename(tmp_path / "other/.claude/settings.json")
-    there = env | {"CLAUDE_GUARD_SETTINGS_HOME": str(tmp_path / "other")}
-    assert answer(there, command=ONLY_DENY_PY) is None
-
-
-@pytest.mark.parametrize("mode", ["bypassPermissions", "dontAsk", "a mode added later"])
-def test_deny_py_still_stops_a_call_in_a_mode_that_reviews_nothing(env, core, mode):
-    assert answer(env, command=ONLY_DENY_PY, mode=mode) == "deny"
-    assert answer(env, command="mkdir -p build", mode=mode) is None
-
-
-def test_deny_py_still_stops_a_call_that_the_sandbox_lets_run(env, core, tmp_path):
-    sandbox = {"enabled": True, "autoAllowBashIfSandboxed": True}
-    (tmp_path / ".claude/settings.json").write_text(json.dumps({"sandbox": sandbox}))
-    assert answer(env, command=ONLY_DENY_PY) == "deny"
-    assert answer(env, command=ONLY_DENY_PY, dangerouslyDisableSandbox=True) is None
-
-
-def test_a_call_that_deny_py_cannot_check_in_time_asks(env, core, monkeypatch, tmp_path):
-    allow(tmp_path, "Bash(sed:*)")
-    assert answer(env, command="echo '" + "some words here\n" * 600 + "'") != "ask"
-    monkeypatch.setattr(hook, "SECOND_LOOK_SECONDS", 0.05)
-    assert answer(env, command="\n".join(["sed -n 1p a"] * 300)) == "ask"
-
-
-def test_a_stop_found_before_time_runs_out_stands(env, core, monkeypatch, tmp_path):
-    allow(tmp_path, "Bash(sed:*)")
-    real = decider.deny_py
-
-    def slow_when_joined(command, *rest):
-        if "\\\n" not in command:
-            hook._out_of_time()
-        return real(command, *rest)
-
-    monkeypatch.setattr(decider, "deny_py", slow_when_joined)
-    assert answer(env, command="sed -n '1e id' \\\n a") == "deny"
-
-
-def test_an_alarm_that_comes_while_the_timer_is_turned_off_asks(env, core, monkeypatch, tmp_path):
-    allow(tmp_path, "Bash(sed:*)")
-    real = hook.signal.setitimer
-
-    def late(which, seconds):
-        real(which, 0)
-        if not seconds:
-            hook._out_of_time()
-
-    monkeypatch.setattr(hook.signal, "setitimer", late)
-    assert answer(env, command="sed -n '1p;2p' a > /tmp/b") == "ask"
 
 
 @pytest.mark.parametrize("decided_by", ["core", "deny.py"])
@@ -300,7 +164,7 @@ def test_text_that_only_names_the_choice_is_not_refused_for_it(typed):
     assert decider.choice_verdict(typed).kind == "none"
 
 
-def test_a_failure_in_the_last_step_asks(env, core, monkeypatch):
+def test_a_failure_in_the_last_step_asks(env, monkeypatch):
     monkeypatch.setattr(hook, "readonly", lambda *_: 1 / 0)
     assert answer(env, command="ls") == "ask"
 
@@ -324,10 +188,6 @@ def test_the_log_and_replay_follow_the_setting(
     (tmp_path / "calls").write_text(json.dumps({"command": ONLY_DENY_PY}))
     cli.main(["replay", "--deny", str(tmp_path / "calls")])
     assert ("DENY" in capsys.readouterr().out) == (decided_by == "deny.py")
-    allow(tmp_path, "Bash(sed:*)")
-    (tmp_path / "calls").write_text(json.dumps({"command": RUNS_A_PROGRAM}))
-    cli.main(["replay", "--deny", str(tmp_path / "calls")])
-    assert "DENY" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("broken", [None, "exit 2", "kill -9 $$"])

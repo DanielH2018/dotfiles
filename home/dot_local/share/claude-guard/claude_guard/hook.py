@@ -21,7 +21,6 @@ agreement record both shadows produced is in the spec's Rollout table, rows 2 an
 
 import json
 import os
-import signal
 from collections.abc import Mapping
 from functools import partial
 
@@ -44,10 +43,10 @@ from claude_guard.deny import NONE, Verdict
 from claude_guard.event import PreToolUseEvent
 from claude_guard.event import parse as parse_event
 from claude_guard.footguns import footgun
-from claude_guard.judge import Decision, commands_in, judge
+from claude_guard.judge import Decision, judge
 from claude_guard.nudges import claim, nudge
 from claude_guard.readonly import readonly
-from claude_guard.rules import load_rules, may_run_unasked, user_settings
+from claude_guard.rules import load_rules
 from claude_guard.segment import parse
 from claude_guard.tables import scratch_roots
 
@@ -82,12 +81,6 @@ def decide(
     refused = refused_rule(command, cwd, env, agent_type, background)
     if refused is not None:
         return Decision(False, refused, ())
-    return _settings_decision(command, cwd, env, agent_id)
-
-
-def _settings_decision(
-    command: str, cwd: str | None, env: Mapping[str, str], agent_id: str | None
-) -> Decision:
     rules = load_rules(env=env)
     roots = scratch_roots(env.get("HOME", ""), env.get("TMPDIR"))
     return judge(
@@ -361,81 +354,12 @@ def file_tool_json(event: PreToolUseEvent, env: Mapping[str, str]) -> str | None
     return pre_tool_use_json(decider.file_verdict(path, event.cwd, env))
 
 
-# deny.py's time grows with the square of the number of commands. guard-pre-tool-use.sh blocks a
-# call after 7 seconds, and the core runs first.
-SECOND_LOOK_SECONDS = 3.0
-# The modes in which a person or a classifier reviews a call that no rule allows.
-REVIEWING_MODES = frozenset({"default", "manual", "plan", "auto"})
-
-
-class _OutOfTime(BaseException):
-    """Not an Exception, so that no check inside deny.py can take it for a failure of its own."""
-
-
-def _out_of_time(*_: object) -> None:
-    raise _OutOfTime
-
-
-def second_verdict(
-    command: str, cwd: str | None, env: Mapping[str, str], background: bool, guard: decider.Guard
+def read_verdict(
+    command: str, cwd: str | None, env: Mapping[str, str], guard: decider.Guard
 ) -> Verdict:
-    """What deny.py says about a call the core passed and nobody else would review. NONE when
-    deny.py is the guard that decided, and an ask when deny.py runs out of time.
-
-    The settings' allow rules were written behind deny.py, so they pass commands that only
-    deny.py stops, such as a `sed` script that runs a program."""
-    if guard is decider.deny_py:
-        return NONE
-    old = decider.deny_py
-    before = signal.signal(signal.SIGALRM, _out_of_time)
-    v = NONE
-    # The outer try also catches an alarm that comes while the inner one turns it off.
-    try:
-        try:
-            signal.setitimer(signal.ITIMER_REAL, SECOND_LOOK_SECONDS)
-            # As typed, and with continued lines joined as bash joins them.
-            for text in dict.fromkeys((command, command.replace("\\\n", ""))):
-                v = merge(v, old(text, cwd, env, background))
-                v = merge(v, wrapped_verdict(text, cwd, env, background, old))
-            return v
-        finally:
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, before)
-    except _OutOfTime:
-        if v.kind == "deny":
-            return v
-        reason = "claude-guard: this has too many commands to check in time."
-        return Verdict("ask", "second-look", reason)
-
-
-def _runs_unreviewed(event: PreToolUseEvent, command: str, env: Mapping[str, str]) -> bool:
-    """Whether Claude Code may run a call that no guard stops without a person or a classifier
-    seeing it: the mode asks nobody, the sandbox stands in for a review, or an allow rule
-    covers it. Where the settings cannot be read, so may be any of these."""
-    if event.permission_mode not in REVIEWING_MODES or user_settings(env) is None:
-        return True
-    sandbox = bypass.sandbox_settings(env)
-    if sandbox and sandbox.get("autoAllowBashIfSandboxed") and not event.bash.disable_sandbox:
-        return True
-    # Each reads the allow rules in a way that the other misses in part.
-    if may_run_unasked([commands_in(s.text) for s in parse(command).segments], env):
-        return True
-    return _settings_decision(command, event.cwd, env, event.agent_id).allow
-
-
-def unreviewed_verdict(
-    event: PreToolUseEvent, command: str, env: Mapping[str, str], guard: decider.Guard
-) -> Verdict:
-    """The verdict on a call nothing has stopped. Where deny.py decides, the read-only
-    classifier's allow. Where the core decides, a stop from `second_verdict` on a read or on a
-    call that may run unreviewed. NONE otherwise. Raises what those checks raise."""
-    cwd, background = event.cwd, event.bash is not None and event.bash.run_in_background
-    read = readonly(command, cwd, env)
-    if guard is decider.deny_py:
-        return read or NONE
-    if not read and not _runs_unreviewed(event, command, env):
-        return NONE
-    return second_verdict(command, cwd, env, background, guard)
+    """The read-only classifier's allow on a call nothing has stopped, where deny.py decides. NONE
+    otherwise. Raises what the classifier raises."""
+    return (guard is decider.deny_py and readonly(command, cwd, env)) or NONE
 
 
 def rule_verdict(
@@ -504,7 +428,7 @@ def pre_tool_use(stdin_text: str, env: Mapping[str, str]) -> str | None:
         verdict = merge(verdict, apply_guard_verdict(command, env))
     if verdict.kind == "none":
         try:
-            verdict = unreviewed_verdict(event, command, env, guard)
+            verdict = read_verdict(command, cwd, env, guard)
         except Exception:
             return ASK_JSON
     # One updatedInput at most, and none for a call auto mode reviewed. A cc-wait call is never a

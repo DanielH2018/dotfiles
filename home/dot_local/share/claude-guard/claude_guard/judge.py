@@ -738,33 +738,6 @@ def _passed_as_typed(token: str) -> bool:
     return len(words) == 1 and words[0].literal and words[0].text == token
 
 
-_LEAD_IN = re.compile(
-    r"(?:(?:time|command|builtin|exec|if|then|elif|else|while|until|do|!|\{)(?:\s+-p)?(?=\s|$)"
-    r"|\()\s*"
-)
-_COMMENTS = re.compile(r"\A(?:\s*#[^\n]*(?:\n|\Z))+")
-# A program typed as a plain word, or held in a variable. No allow rule names the second.
-_NAMED_PROGRAM = re.compile(
-    r"(?!(?:for|select|case|fi|done|esac|function)\b)[\w./~][^\s'\"\\$`()<>{}=]*(?!\S)|\"?[$`]"
-)
-
-
-def commands_in(segment: str) -> set[str]:
-    """Each text of `segment` that an allow rule may name: as typed, then with the keywords,
-    assignments and wrappers such as `timeout 5` taken off its front one by one. Empty when it
-    runs no command, or in a shape this cannot read."""
-    text = _COMMENTS.sub("", segment.replace("\\\n", " ")).strip()
-    found, before = {text}, None
-    while text != before:
-        before = text
-        bare = _bare_command(text[lead.end() :] if (lead := _LEAD_IN.match(text)) else text)
-        text = (unwrap_wrapper(bare) or "").strip()
-        found |= {bare, text}
-    if not _NAMED_PROGRAM.match(text):
-        return set()
-    return found | {each.rstrip(" )}") for each in found}
-
-
 def unwrap_wrapper(segment: str) -> str | None:
     """:181-270. Resolve a segment to the command that will actually execute.
 

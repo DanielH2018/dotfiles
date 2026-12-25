@@ -698,7 +698,7 @@
            - wrapper_route (deny.py): `find -exec`, `-execdir`, `-ok` and `-okdir`.
            - checks/awk.py: an awk program that calls `system()`.
            - terraform (deny.py): the terraform, tofu and terragrunt verbs that change
-             state. Where the core decides, deny.py answers only for a call nobody reviews.
+             state. Where the core decides, no allow rule covers them, so the mode decides.
 
            claude-guard's tests/test_must_pass.py holds one command per replaced rule and
            fails when its check stops denying it. hook.decide runs the same checks, so the
