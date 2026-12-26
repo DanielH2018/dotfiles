@@ -1077,6 +1077,8 @@
       "mcp__claude_ai_Microsoft_365__outlook_update_event",
       {{/* The connector tools that delete or trash mail, drafts, labels and files. A search that
            matches too much would otherwise empty a mailbox or a folder with no question asked. */}}
+      "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+      "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
       "mcp__claude_ai_Gmail__delete_draft",
       "mcp__claude_ai_Gmail__delete_label",
       "mcp__claude_ai_Gmail__trash_message",

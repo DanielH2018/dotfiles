@@ -18,7 +18,8 @@ const SENDS = {
     'outlook_respond_to_event', 'outlook_send_draft', 'outlook_send_mail', 'outlook_update_event'],
 };
 const DELETES = {
-  Gmail: ['delete_draft', 'delete_label', 'trash_message', 'trash_thread'],
+  Gmail: ['apply_sensitive_message_label', 'apply_sensitive_thread_label', 'delete_draft',
+    'delete_label', 'trash_message', 'trash_thread'],
   Google_Drive: ['trash_file'],
   Microsoft_365: ['outlook_batch_delete_messages', 'outlook_delete_draft', 'outlook_delete_label',
     'outlook_trash_thread', 'sharepoint_delete_item'],
