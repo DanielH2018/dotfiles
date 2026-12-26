@@ -125,7 +125,7 @@ Prefer the one command that answers the question over three that circle it. Each
 prints its flags with `--help`.
 
 - To ask claude-guard how it judges a command, write the commands as JSONL `{"command": "…"}` records with the Write tool and run `claude-guard replay <file> --deny`.
-- To wait on anything (a landing, CI, a file, a process, a unit, a rollout, a time), run `cc-wait <source>`; `--list` names the sources and `--budget S` bounds the wait. Exit 75 means the budget elapsed with the wait still open: re-run the command it prints. To wait for a backgrounded command, run `cc-wait task <output file>`. A backgrounded wait has returned only once its output file ends with `[exited with code N]` or `[killed]`, because the harness can report `completed` while it still runs.
+- To wait on anything (a landing, CI, a file, a process, a unit, a rollout, a time), run `cc-wait <source>`; `--list` names the sources and `--budget S` bounds the wait. Exit 75 means the budget elapsed with the wait still open: re-run the command it prints. To wait for a backgrounded command, run `cc-wait task <output file>`. A backgrounded wait has returned only once its output file ends with `[exited with code N]` or `[killed]`, because the harness can report `completed` while it still runs. After you hand the operator a command, start a background cc-wait on its effect in the same turn, when you can read that effect without root. Otherwise read the Terminal panel when they next write.
 
 ## Shell and harness facts
 
