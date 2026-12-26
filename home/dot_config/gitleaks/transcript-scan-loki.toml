@@ -103,6 +103,18 @@ regexes = [
   "^hunter2-do-not-log$",
 ]
 
+# A documentation example key: an Anthropic key prefix followed only by `x`, as a sample `curl`
+# command shows it. Each prefix is named and the pattern is anchored at both ends, so one other
+# character still fires.
+#
+# Mirrored from transcript-scan.toml.
+[[allowlists]]
+description = "an Anthropic key prefix followed only by x -- a documentation example, never a key"
+targetRules = ["curl-auth-header"]
+regexes = [
+  "^sk-ant-(?:api01|api03|admin01|oat01)-x+$",
+]
+
 # Jellyfin text naming two words after `VAAPI,`, triaged 2026-12-25. generic-api-key reads the
 # `API,` in VAAPI as a keyword and its separator. The pattern holds the whole match: that
 # prefix, a 10-letter lowercase word, a slash, a capitalised 6-letter word and a space. A random

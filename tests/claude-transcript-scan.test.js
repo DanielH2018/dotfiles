@@ -726,6 +726,43 @@ test('a real-looking value in the same position still fires, as does a near miss
   assert.deepStrictEqual(rulesFired(SHIPPED_LOKI, vaapi), vaapi.map(() => 'generic-api-key'));
 });
 
+// A documentation example key is a named prefix followed only by `x`. The values are joined at
+// run time so no example key sits in this file. Short runs matter: the rule's entropy floor
+// already passes a long one, so only a short run reaches the allowlist.
+const keyPrefix = (kind) => ['sk', 'ant', kind, ''].join('-');
+const KEY_KINDS = ['api01', 'api03', 'admin01', 'oat01'];
+const keyHeaders = (value) => [curlHeader(value), `curl https://example.invalid -H "x-api-key: ${value}"`];
+
+test('a named key prefix followed only by x reads clean under both shipped rulesets', { skip }, () => {
+  const lines = KEY_KINDS.flatMap((kind) => Array.from({ length: 12 }, (_, i) => keyPrefix(kind) + 'x'.repeat(i + 1)))
+    .flatMap(keyHeaders);
+  const bare = path.join(sandbox().dir, 'bare.toml');
+  fs.writeFileSync(bare, '[extend]\nuseDefault = true\n');
+  assert.ok(rulesFired(bare, lines).includes('curl-auth-header'), 'the bare rule flags none, so nothing is tested');
+  for (const cfg of [SHIPPED, SHIPPED_LOKI]) {
+    assert.deepStrictEqual(rulesFired(cfg, lines), [], path.basename(cfg));
+  }
+});
+
+test('one character off a documentation example key still fires', { skip }, () => {
+  const run8 = 'x'.repeat(8);
+  const values = KEY_KINDS.flatMap((kind) => {
+    const prefix = keyPrefix(kind);
+    return [
+      `${prefix}q${run8}`,
+      `${prefix}xxxxqxxxx`,
+      `${prefix}${run8}q`,
+      `${prefix}${run8}X`,
+      `q${prefix}${run8}`,
+      prefix + derive(`after ${kind}`, 12),
+    ];
+  }).concat(keyPrefix('api02') + run8);
+  const headers = values.map(curlHeader);
+  for (const cfg of [SHIPPED, SHIPPED_LOKI]) {
+    assert.deepStrictEqual(rulesFired(cfg, headers), headers.map(() => 'curl-auth-header'), path.basename(cfg));
+  }
+});
+
 test('a slice at the entry cap is a failure, never a clean scan', { skip }, () => {
   // Loki refuses limit > 5000, so a slice returning exactly the cap has been truncated.
   // Under-reporting is the one failure this tool cannot recover from, so a capped slice
