@@ -1075,6 +1075,18 @@
       "mcp__claude_ai_Microsoft_365__outlook_send_draft",
       "mcp__claude_ai_Microsoft_365__outlook_send_mail",
       "mcp__claude_ai_Microsoft_365__outlook_update_event",
+      {{/* The connector tools that delete or trash mail, drafts, labels and files. A search that
+           matches too much would otherwise empty a mailbox or a folder with no question asked. */}}
+      "mcp__claude_ai_Gmail__delete_draft",
+      "mcp__claude_ai_Gmail__delete_label",
+      "mcp__claude_ai_Gmail__trash_message",
+      "mcp__claude_ai_Gmail__trash_thread",
+      "mcp__claude_ai_Google_Drive__trash_file",
+      "mcp__claude_ai_Microsoft_365__outlook_batch_delete_messages",
+      "mcp__claude_ai_Microsoft_365__outlook_delete_draft",
+      "mcp__claude_ai_Microsoft_365__outlook_delete_label",
+      "mcp__claude_ai_Microsoft_365__outlook_trash_thread",
+      "mcp__claude_ai_Microsoft_365__sharepoint_delete_item",
       {{/* The files claude-guard protects: the hooks and the guard package that enforce this
            config, the tools in ~/.local/bin the settings trust by name, and the files that
            give a session its instructions and an agent its restrictions.

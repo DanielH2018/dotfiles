@@ -1,5 +1,5 @@
-// A claude.ai connector can email someone or share a file in the operator's name. An ask rule
-// prompts even in auto mode, so each tool that does either has one on every host.
+// A claude.ai connector can email someone, share a file or delete one in the operator's name. An
+// ask rule prompts even in auto mode, so each tool that does any of these has one on every host.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
@@ -17,9 +17,15 @@ const SENDS = {
   Microsoft_365: ['outlook_create_event', 'outlook_delete_event', 'outlook_forward_mail',
     'outlook_respond_to_event', 'outlook_send_draft', 'outlook_send_mail', 'outlook_update_event'],
 };
+const DELETES = {
+  Gmail: ['delete_draft', 'delete_label', 'trash_message', 'trash_thread'],
+  Google_Drive: ['trash_file'],
+  Microsoft_365: ['outlook_batch_delete_messages', 'outlook_delete_draft', 'outlook_delete_label',
+    'outlook_trash_thread', 'sharepoint_delete_item'],
+};
 
-test('every host asks before a connector sends mail or shares a file', { skip }, () => {
-  const rules = Object.entries(SENDS)
+test('every host asks before a connector sends mail, shares a file or deletes', { skip }, () => {
+  const rules = [...Object.entries(SENDS), ...Object.entries(DELETES)]
     .flatMap(([server, tools]) => tools.map((tool) => `mcp__claude_ai_${server}__${tool}`));
   for (const hostname of HOSTS) {
     const { ask } = JSON.parse(execFileSync('chezmoi', [
