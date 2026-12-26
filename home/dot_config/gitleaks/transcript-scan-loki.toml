@@ -90,3 +90,28 @@ regexes = [
   "ghp_9tQz3XbW7kR2mYvL8pJdN4sH6cF1aE0uG5iT",
   "ghp_4kM8vB2nQ7wR5xT9zY1cD3fH6jL0pS8uA2eG",
 ]
+
+# A made-up header value: the SECRET constant in claude-guard's tests/test_side_by_side.py,
+# which a transcript carries inside a rendered curl command. Tied to the whole value, so a
+# longer value that contains it still fires.
+#
+# Mirrored from transcript-scan.toml.
+[[allowlists]]
+description = "the made-up Authorization value in claude-guard's test_side_by_side.py -- never real"
+targetRules = ["curl-auth-header"]
+regexes = [
+  "^hunter2-do-not-log$",
+]
+
+# Jellyfin text naming two words after `VAAPI,`, triaged 2026-12-25. generic-api-key reads the
+# `API,` in VAAPI as a keyword and its separator. The pattern holds the whole match: that
+# prefix, a 10-letter lowercase word, a slash, a capitalised 6-letter word and a space. A random
+# 17-character base64 value fits it with odds near 2^-27. The entry has no mirror in
+# transcript-scan.toml, which disables generic-api-key.
+[[allowlists]]
+description = "Jellyfin text after `VAAPI,` -- two words joined by a slash, for generic-api-key only"
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = [
+  "^VAAPI, [a-z]{10}/[A-Z][a-z]{5} $",
+]

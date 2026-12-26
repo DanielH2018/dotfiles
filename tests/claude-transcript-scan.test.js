@@ -678,6 +678,54 @@ test('the snake_case allowlist does not reach a mixed-case token in the same fra
   assert.match(fs.readFileSync(sb.log, 'utf8'), /"rule":"generic-api-key"/);
 });
 
+// Two public values triaged on 2026-12-25: claude-guard's made-up header constant, and Jellyfin
+// text whose `VAAPI,` generic-api-key reads as `API,`. The words here are made up; only their
+// shape is the triaged one. The header value is joined at runtime so this repo's pre-commit
+// gitleaks does not flag it.
+const curlHeader = (value) => `curl -H 'Authorization: ${value}' https://example.invalid`;
+const vaapiText = (value) => `VAAPI, ${value} decode`;
+const FAKE_HEADER = curlHeader(['hunter2', 'do', 'not', 'log'].join('-'));
+const JELLYFIN_TEXT = vaapiText('downscales/Vulkan');
+
+// The rule id of each finding `cfg` raises on `lines`, in one transcript.
+function rulesFired(cfg, lines) {
+  const sb = sandbox();
+  const p = writeTranscript(sb, 'lines.jsonl', lines.join('\n'));
+  const r = run(['--session', p], sb, { CLAUDE_TRANSCRIPT_GITLEAKS_CONFIG: cfg });
+  assert.ok([0, 1].includes(r.status), `the scan did not run: ${r.stdout}${r.stderr}`);
+  if (r.status === 0) return [];
+  return fs.readFileSync(sb.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).rule);
+}
+
+test('the made-up header value and the Jellyfin text read clean under both shipped rulesets', { skip }, () => {
+  for (const cfg of [SHIPPED, SHIPPED_LOKI]) {
+    assert.deepStrictEqual(rulesFired(cfg, [FAKE_HEADER, JELLYFIN_TEXT]), [], path.basename(cfg));
+  }
+});
+
+test('the bare default set flags both, so those two allowlists are doing the work', { skip }, () => {
+  const bare = path.join(sandbox().dir, 'bare.toml');
+  fs.writeFileSync(bare, '[extend]\nuseDefault = true\n');
+  assert.deepStrictEqual(rulesFired(bare, [FAKE_HEADER, JELLYFIN_TEXT]).sort(), ['curl-auth-header', 'generic-api-key']);
+});
+
+test('a real-looking value in the same position still fires, as does a near miss of the ignored one', { skip }, () => {
+  const headers = [
+    derive('curl header', 18),
+    ['hunter2', 'do', 'not', 'logs'].join('-'),
+    ['my', 'hunter2', 'do', 'not', 'log'].join('-'),
+  ].map(curlHeader);
+  for (const cfg of [SHIPPED, SHIPPED_LOKI]) {
+    assert.deepStrictEqual(rulesFired(cfg, headers), headers.map(() => 'curl-auth-header'), path.basename(cfg));
+  }
+  const vaapi = [
+    `${derive('vaapi left', 10)}/${derive('vaapi right', 6)}`,
+    derive('vaapi unbroken', 17),
+    'passthrough/Vulkan',
+  ].map(vaapiText);
+  assert.deepStrictEqual(rulesFired(SHIPPED_LOKI, vaapi), vaapi.map(() => 'generic-api-key'));
+});
+
 test('a slice at the entry cap is a failure, never a clean scan', { skip }, () => {
   // Loki refuses limit > 5000, so a slice returning exactly the cap has been truncated.
   // Under-reporting is the one failure this tool cannot recover from, so a capped slice

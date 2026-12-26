@@ -93,3 +93,15 @@ targetRules = ["discord-client-secret"]
 regexes = [
   "^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$",
 ]
+
+# A made-up header value: the SECRET constant in claude-guard's tests/test_side_by_side.py,
+# which a transcript carries inside a rendered curl command. Tied to the whole value, so a
+# longer value that contains it still fires.
+#
+# Mirrored in transcript-scan-loki.toml.
+[[allowlists]]
+description = "the made-up Authorization value in claude-guard's test_side_by_side.py — never real"
+targetRules = ["curl-auth-header"]
+regexes = [
+  "^hunter2-do-not-log$",
+]
