@@ -286,12 +286,12 @@ def test_replay_deny_prints_rule_lines_and_the_command_head(tmp_path):
 
 
 def test_replay_deny_prints_the_git_conventions_ask_and_its_reason(tmp_path):
-    corpus = write_corpus(tmp_path, ['git merge origin/master -m "catch up"'])
+    corpus = write_corpus(tmp_path, ['git merge origin/main -m "catch up"'])
     rc, out = run_cli(["replay", corpus, "--deny"])
     assert rc == 0
     verdict, reason = out.splitlines()
-    assert verdict == 'ASK git-conventions: git merge origin/master -m "catch up"'
-    assert "`git rebase origin/master`" in reason
+    assert verdict == 'ASK git-conventions: git merge origin/main -m "catch up"'
+    assert "`git rebase origin/main`" in reason
 
 
 def test_replay_deny_runs_a_record_with_no_cwd_in_this_process_cwd(tmp_path, monkeypatch):

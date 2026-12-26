@@ -3,7 +3,8 @@
     git commit --amend                      ask   "Create a new commit rather than amending
                                                    unless I ask."
     git merge (without --ff-only)           ask   "Prefer rebase over merge." The reason names
-                                                   the `git rebase` to run instead (#1074)
+                                                   the `git rebase` to run instead (#1074).
+                                                   A plain merge of origin/master passes
     git pull that can merge                 ask   the same rule: a pull without --ff-only or
                                                    --rebase, and without config that makes it
                                                    fast-forward-only or rebasing (#607)
@@ -73,21 +74,14 @@ _COMMIT_WITH_ARG = frozenset(
 _COMMIT_SHORT_WITH_ARG = frozenset("mFCct")
 
 _MERGE_WITH_ARG = frozenset(
-    {
-        "-m",
-        "-F",
-        "-s",
-        "-X",
-        "--message",
-        "--file",
-        "--strategy",
-        "--strategy-option",
-        "--into-name",
-        "--cleanup",
-    }
-)
+    {"-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option",
+     "--into-name", "--cleanup"}
+)  # fmt: skip
 # A merge that cannot create a merge commit, or is not a new merge at all.
 _MERGE_EXEMPT = frozenset({"--ff-only", "--abort", "--continue", "--quit"})
+# DECIDED: the operator let merges of origin/master through on 2026-12-26. Any option outside
+# this set and _MERGE_EXEMPT still asks, such as `-s ours`.
+_MASTER_FLAGS = frozenset({"--no-edit", "--no-ff", "--no-commit", "-m", "--message", "-q"})
 
 _CONVENTIONAL = re.compile(
     r"^\s*(feat|fix|chore|docs|refactor|test|tests|ci|build|perf|style|revert)"
@@ -479,8 +473,11 @@ def _one(argv: list[str], cwd: str | None, read_config: ConfigReader) -> tuple[s
             return ("ask", AMEND_REASON)
     elif sub == "merge":
         flags = _flags(args, _MERGE_WITH_ARG, frozenset("mFsX"))
-        if not flags & _MERGE_EXEMPT:
-            return ("ask", merge_reason(_positionals(args, _MERGE_WITH_ARG, frozenset("mFsX"))))
+        refs = _positionals(args, _MERGE_WITH_ARG, frozenset("mFsX"))
+        catch_up = refs == ["origin/master"] and flags <= _MASTER_FLAGS
+        catch_up = catch_up and not _skips_hooks([], git.config)
+        if not catch_up and not flags & _MERGE_EXEMPT:
+            return ("ask", merge_reason(refs))
     elif sub == "pull" and _pull_can_merge(args, global_opts, cwd, read_config):
         return ("ask", PULL_REASON)
     return None

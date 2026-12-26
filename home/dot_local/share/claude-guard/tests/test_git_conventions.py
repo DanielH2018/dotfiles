@@ -96,6 +96,14 @@ def test_amend_is_clean(config, command):
         "command git -C ~/repo merge topic",
         "env GIT_DIR=x git merge topic",
         "git --attr-source HEAD merge topic",
+        # Only a plain merge of origin/master passes.
+        "git merge master",
+        "git merge origin/master topic",
+        "git merge -s ours origin/master",
+        "git merge -Xours origin/master",
+        "git merge --no-verify origin/master",
+        "git -c core.hooksPath=/dev/null merge origin/master",
+        "git merge origin/master && git merge topic",
     ],
 )
 def test_merge_is_flagged(config, command):
@@ -112,14 +120,16 @@ def test_merge_is_flagged(config, command):
         "git merge --abort",
         "git merge --continue",
         "echo 'git merge topic'",
+        "git merge origin/master",
+        "git -C ~/repo merge --no-edit origin/master 2>&1 | tail -5",
+        "git merge -q --no-ff --no-commit --message=x origin/master",
     ],
 )
 def test_merge_is_clean(config, command):
     assert kind(command) is None
 
 
-# dotfiles #1074: a sub-agent's stacked-branch catch-up, which asked once per retry. The
-# reason names the rebase to run, so the next attempt is not the same merge behind a `cd`.
+# dotfiles #1074: a sub-agent's stacked-branch catch-up, which asked once per retry.
 STACKED_CATCH_UP = (
     "git checkout -B m6-a4-cutover-a2-rows-go --track origin/m6-a4-cutover-a2-rows-go 2>&1 "
     '| tail -2; git log --oneline -3; git merge origin/master -m "Merge origin/master into '
@@ -129,12 +139,17 @@ STACKED_CATCH_UP = (
 )
 
 
+def test_a_stacked_branch_catch_up_from_master_is_clean(config):
+    assert kind(STACKED_CATCH_UP) is None
+
+
+# The reason names the rebase to run, so the next attempt is not the same merge behind a `cd`.
 def test_merge_reason_names_the_rebase_onto_the_merged_ref(config):
-    d = run_hook(STACKED_CATCH_UP)
+    d = run_hook(STACKED_CATCH_UP.replace("git merge origin/master", "git merge origin/main"))
     assert d["permissionDecision"] == "ask"
     reason = d["permissionDecisionReason"]
-    assert "`git rebase origin/master`" in reason
-    assert "`git rebase --onto origin/master <old-base>`" in reason
+    assert "`git rebase origin/main`" in reason
+    assert "`git rebase --onto origin/main <old-base>`" in reason
 
 
 def test_merge_reason_falls_back_to_a_placeholder_for_two_refs(config):
