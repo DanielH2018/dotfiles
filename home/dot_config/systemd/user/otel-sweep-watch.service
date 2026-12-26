@@ -5,9 +5,17 @@ Documentation=file:%h/.local/bin/otel-sweep-watch
 # graphical session — but notify-send does, and a finding raised before the desktop exists
 # would be dropped silently.
 After=graphical-session.target
+# Two starts, so one failure runs the unit once more. To start it by hand after that, run
+# `systemctl --user reset-failed otel-sweep-watch.service` first.
+StartLimitIntervalSec=2h
+StartLimitBurst=2
 
 [Service]
 Type=oneshot
+# unit-verdict writes the second run's result. RestartMode=direct holds any OnFailure= until then.
+Restart=on-failure
+RestartMode=direct
+RestartSec=60
 # systemd's user manager does not source a login shell, so ~/.local/bin — where otel-sweep
 # and its runner live — is absent from the default PATH. ssh, python3 and notify-send come
 # from /usr/bin.

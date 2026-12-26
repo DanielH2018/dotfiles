@@ -27,6 +27,7 @@ const SYSTEMCTL_STUB = [
   'case "$*" in',
   '  *ExecMainStartTimestampMonotonic*) echo 1000000 ;;',
   '  *ExecMainExitTimestampMonotonic*) echo 43000000 ;;',
+  '  *NRestarts*) printf "%s\\n" "$STUB_UNIT" ;;',
   'esac',
   '',
 ].join('\n');
@@ -73,6 +74,34 @@ test('a failed run writes verdict 0 and logs a status=down line naming the check
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(h.written('otel-sweep-watch@ubuntu'), /^otel-sweep-watch@ubuntu 0 \d+ 108000 /);
   assert.match(r.stderr, /^status=down otel-sweep-watch@ubuntu result=exit-code exit=exited\/1$/m);
+});
+
+const unitState = (restarts) => `Restart=on-failure\nRestartPreventExitStatus=1 7\nNRestarts=${restarts}`;
+
+test('a unit that restarts on failure keeps its old verdict after one failure and writes 0 after two', (t) => {
+  const h = host(t);
+  const fail = (restarts) => h.run(['otel-sweep-watch', '108000'], {
+    env: { SERVICE_RESULT: 'exit-code', EXIT_CODE: 'exited', EXIT_STATUS: '3', STUB_UNIT: unitState(restarts) },
+  });
+  h.run(['otel-sweep-watch', '108000'], { env: { SERVICE_RESULT: 'success', STUB_UNIT: unitState(0) } });
+
+  const first = fail(0);
+  assert.strictEqual(first.status, 0, first.stderr);
+  assert.match(first.stderr, /^status=retrying otel-sweep-watch@ubuntu result=exit-code exit=exited\/3$/m);
+  assert.match(h.written('otel-sweep-watch@ubuntu'), /^otel-sweep-watch@ubuntu 1 /);
+
+  fail(1);
+  assert.match(h.written('otel-sweep-watch@ubuntu'), /^otel-sweep-watch@ubuntu 0 /);
+});
+
+test('an exit status that starts no second run writes verdict 0 at once', (t) => {
+  for (const [status, held] of [['1', false], ['7', false], ['3', true], ['17', true]]) {
+    const h = host(t);
+    h.run(['claude-transcript-scan', '108000'], {
+      env: { SERVICE_RESULT: 'exit-code', EXIT_CODE: 'exited', EXIT_STATUS: status, STUB_UNIT: unitState(0) },
+    });
+    assert.strictEqual(h.written('claude-transcript-scan@ubuntu') === null, held, `exit ${status}`);
+  }
 });
 
 // claude-transcript-scan exits 1 for a found credential and 3 for a scan that could not run, and
@@ -162,6 +191,20 @@ test('every Claude user timer reports its verdict after each run', () => {
   ]) {
     const file = fs.readFileSync(srcPath('dot_config', 'systemd', 'user', `${unit}.service`), 'utf8');
     assert.match(file, new RegExp(`^ExecStopPost=-%h/\\.local/bin/unit-verdict %N ${deadline}$`, 'm'), unit);
+  }
+});
+
+test('every user service that writes a verdict runs once more after a failure, and no more than once', () => {
+  const unitDir = srcPath('dot_config', 'systemd', 'user');
+  const units = fs.readdirSync(unitDir)
+    .filter((f) => f.endsWith('.service'))
+    .map((f) => [f, fs.readFileSync(path.join(unitDir, f), 'utf8')])
+    .filter(([, text]) => /^ExecStopPost=.*unit-verdict/m.test(text));
+  assert.ok(units.some(([f]) => f === 'retention-sweep.service'));
+  for (const [unit, text] of units) {
+    for (const line of ['Restart=on-failure', 'RestartMode=direct', 'StartLimitBurst=2']) {
+      assert.ok(text.split('\n').includes(line), `${unit}: ${line}`);
+    }
   }
 });
 

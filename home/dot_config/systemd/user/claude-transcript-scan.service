@@ -1,8 +1,18 @@
 [Unit]
 Description=Scan recent Claude transcripts for credentials that reached them
+# Two starts, so one failure runs the unit once more. To start it by hand after that, run
+# `systemctl --user reset-failed claude-transcript-scan.service` first.
+StartLimitIntervalSec=2h
+StartLimitBurst=2
 
 [Service]
 Type=oneshot
+# unit-verdict writes the second run's result. RestartMode=direct holds any OnFailure= until then.
+Restart=on-failure
+RestartMode=direct
+RestartSec=60
+# A found credential needs rotating whatever a second scan says.
+RestartPreventExitStatus=1
 # A day's window with an hour of overlap. The SessionEnd hook already scans each transcript
 # as its session ends; this exists for the sessions where that never ran — a kill -9, a
 # crash, or a scan that outlived its parent — so the window has to cover more than the

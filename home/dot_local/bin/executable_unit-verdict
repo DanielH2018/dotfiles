@@ -11,7 +11,11 @@
 # server repo's alert rules page from. A syslog line or a desktop notification reaches nobody
 # on a headless host.
 #
-# success writes homelab_check_success 1, anything else writes 0. Each run rewrites the
+# A unit with Restart=on-failure reads twice before it pages: its first failure writes nothing,
+# because systemd runs it again, and the second run writes the verdict. An exit status the unit
+# lists in RestartPreventExitStatus= starts no second run, so it writes 0 at once.
+#
+# success writes homelab_check_success 1, anything else writes 0. Each verdict rewrites the
 # timestamp, so the server's HostCheckOverdue rule pages when the timer stops firing. That is
 # also why a script that disables the timer runs --clear, which deletes the calling user's
 # verdict for the unit. The server repo pre-creates some verdict files for the agent user in a
@@ -58,6 +62,21 @@ if [ ! -r "$lib" ]; then
 fi
 # shellcheck source=/dev/null
 . "$lib" || exit 1
+
+# Whether systemd runs the unit again after this failure. True only for the first failure of a
+# start, which systemctl shows as NRestarts=0, so an unreadable unit writes its verdict at once.
+runs_again() {
+  local shown
+  shown=$(systemctl --user show "$unit.service" -p Restart -p NRestarts -p RestartPreventExitStatus 2>/dev/null) || return 1
+  grep -qx 'Restart=on-failure' <<<"$shown" && grep -qx 'NRestarts=0' <<<"$shown" || return 1
+  [ "${EXIT_CODE:-}" = exited ] || return 0
+  ! grep -qE "^RestartPreventExitStatus=(.* )?${EXIT_STATUS:-0}( |\$)" <<<"$shown"
+}
+
+if [ "$SERVICE_RESULT" != success ] && runs_again; then
+  echo "status=retrying $check result=$SERVICE_RESULT exit=${EXIT_CODE:-?}/${EXIT_STATUS:-?}" >&2
+  exit 0
+fi
 
 if [ "$SERVICE_RESULT" = success ]; then
   success=1
