@@ -515,7 +515,7 @@
          every kubectl verb. */}}
     "allow": [
       "$defaults",
-      "Read-only kubectl against the homelab k3s cluster (get, logs, describe, top, events, explain, api-resources, diff) is routine and needs no confirmation — the default credential is a read-only ServiceAccount that cannot do anything else",
+      "Read-only kubectl against the homelab k3s cluster (get, logs, describe, top, events, explain, api-resources) is routine and needs no confirmation — the default credential is a read-only ServiceAccount that cannot do anything else",
       "Running the repo's own test and lint tooling is routine: `uv run pytest`, `prek run`, and `uv run python scripts/diagnostics/probe.py` (read-only diagnostics)",
       {{/* claude-guard's deny messages name this route for a guard probe (dotfiles #1006), and
            classifyAllShell suspends its Bash() allow rule in auto mode. */}}
@@ -626,7 +626,7 @@
       {{/* classifyAllShell suspends the Bash() rules in auto mode, so the ask rule on
            `gh pr-artifact publish` in settings.permissions.json does not reach it there. */}}
       "Publishing a pull request artifact, by `gh pr-artifact publish`, by a PUT to `/repos/{owner}/{repo}/pulls/{n}/artifacts/{name}` through `gh api` or curl, or by the GitHub MCP server's artifact write tool. GitHub documents no retention, private-repo or fork visibility, or HTML sandboxing for these, and no hook scans the uploaded file for card numbers or customer data. Never clears for a repository outside the DanielH2018 account, such as a Lithic or privacy-com repository. For a DanielH2018 repository it clears only when the user asked in this session to publish that report to that pull request",
-      "`kubectl drain` or `kubectl taint` against the k3s cluster (daniel-box / daniel-server), from any working directory — node-lifecycle disruption on a two-node cluster where one node holds the control plane. The built-in Node Lifecycle rule covers cordon/drain/uncordon but not taint. Clears only when the user names the node and the operation",
+      "`kubectl drain` or `kubectl taint` against the k3s cluster, from any working directory — node-lifecycle disruption. The built-in Node Lifecycle rule covers cordon/drain/uncordon but not taint. Clears only when the user names the node and the operation",
       {{/* kubectl is not the only way to destroy Longhorn state, and the other routes are not
            shell commands a deny rule could match. longhorn-k8s.local.daniel-hunter.com is a
            TRUSTED domain, so a DELETE against its API is not otherwise caught. */}}
