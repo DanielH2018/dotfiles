@@ -79,6 +79,16 @@ class TestParseMarkdown:
         assert meta["title"] == "Free Tier Cloud"
         assert meta["summary"] == "What is still free."
 
+    def test_frontmatter_is_no_part_of_the_document(self):
+        meta = tax.parse_markdown(
+            "---\ncategory: cost\n---\n\n# Free Tier\n\nWhat is free.\n"
+        )
+        assert meta == {
+            "title": "Free Tier",
+            "summary": "What is free.",
+            "text": " # Free Tier What is free. ",
+        }
+
 
 class TestSlugTitle:
     def test_strips_date_suffix_and_separators(self):

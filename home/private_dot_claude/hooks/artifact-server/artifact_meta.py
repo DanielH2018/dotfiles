@@ -392,6 +392,7 @@ def apply_metadata(entry: dict, body: str, is_markdown: bool, known: list[str]) 
 def parse_markdown(body: str) -> dict:
     """Title from the first ATX heading; summary from the first non-heading line."""
     meta: dict = {}
+    body = _FRONTMATTER_RE.sub("", body)
     lines = [ln.strip() for ln in body.splitlines()]
     for ln in lines:
         if ln.startswith("#"):
