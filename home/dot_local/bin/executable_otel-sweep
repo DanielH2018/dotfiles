@@ -78,9 +78,8 @@ HOSTS = {
 # removing it changes what the daily watcher reports, which deserves its own
 # change rather than riding along with this one.
 #
-# Events from either node land in the same Loki; split them by os_version, since
-# nothing in the pipeline records a hostname. Read the live kernels from
-# `kubectl get nodes -o wide` rather than trusting a value written down here.
+# Events from either node land in the same Loki; split them by `node`, which each
+# node's collector stamps on its log events.
 COLLECTOR_ONLY = {"server"}
 
 SSH_OPTS = [
@@ -563,7 +562,7 @@ def render_rows(results):
         if name in COLLECTOR_ONLY and not ready:
             print(
                 f"{name:<8} collector-only — no query backend; "
-                "counts live in box (split by os_version)"
+                "counts live in box (split by node)"
             )
             continue
         silent = data.get("silent_sessions", [])
@@ -618,8 +617,8 @@ def render_rows(results):
 #     what a busy day looks like, so counting it as a fault made the verdict red
 #     on ordinary use, and a check that is red every day is one nobody reads
 # Counts are attributed to the STORE that holds them rather than to the machine
-# that queried it, because nothing in the pipeline records a hostname and two
-# cluster nodes read one Loki — reporting per host turned 9 errors into 18.
+# that queried it, because two cluster nodes read one Loki — reporting per host
+# turned 9 errors into 18.
 # Prometheus or Tempo being unreachable is NOT a finding: daniel-server legitimately
 # runs no Tempo, so flagging it would fire every single day forever. Loki gets the same
 # treatment on a machine otel-sweep marks `queryable: false` — daniel-server has been a
@@ -661,7 +660,7 @@ def summarise(data):
     findings, lines = [], []
 
     # Every tally the sweep collects is a property of the STORE, not of the machine
-    # that asked for it — nothing in the pipeline records a hostname. Two machines on
+    # that asked for it. Two machines on
     # one Loki therefore return one set of numbers twice, and labelling each copy
     # with a host invents a second incident: on 2026-09-02 this reported "local: 9
     # api_error events" and "server: 9 api_error events" for the same 9 events.

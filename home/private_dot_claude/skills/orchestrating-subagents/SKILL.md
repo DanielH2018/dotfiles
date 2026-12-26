@@ -25,7 +25,9 @@ scale the count to the work: 2–3 for a standard question, 3–5 for distinct s
 
 **Cost lever.** Inside a Workflow, reach for `effort` before dropping model tier. Start every stage at
 the model's default effort. Use `effort: 'low'` on the inherited model for a gather stage, rather
-than a downgrade. Set `xhigh` only on a stage where a measured gain over `high` exists. The Agent tool
+than a downgrade. No stage runs above `high` unless the operator asks for it. A stage that sets no
+`effort` inherits the session's, so in an `xhigh` or `max` session set `effort: 'high'` on every
+`agent()` call. The Agent tool
 takes `effort`, but its description allows it only when the user or a skill explicitly names one,
 so for a plain Agent call tier is the lever: `model: 'sonnet'` for bulk context-reading with no
 judgment in it, the top tier reserved for your own synthesis. Bump a single subagent up only when

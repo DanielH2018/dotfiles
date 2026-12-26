@@ -101,18 +101,17 @@ Both nodes run the `otel-collector` DaemonSet pod, binding `hostPort 4317` on `1
 and both forward into the same Loki — so a node's events are in the totals whether or not
 that node holds a query backend. History survives the move too: the collectors reach Loki by
 ClusterIP rather than a host port, and the PVCs are Longhorn RWO, so a reschedule costs the
-query path and nothing else. Nothing in the pipeline records a hostname, so split them
-by kernel:
+query path and nothing else. Each node's collector stamps its node name on every log event
+as `node`, so split them by that:
 
 ```
-sum by (os_version) (count_over_time({service_name=~"claude-code.*"}[24h]))
+sum by (node) (count_over_time({service_name=~"claude-code.*"}[24h]))
 ```
 
-Map each `os_version` to a machine with `kubectl get nodes -o wide`, which prints the live
-kernel per node. Never hardcode the kernel strings — they change at every upgrade, and a
-query pinned to an old one returns nothing, which reads as "that machine stopped exporting".
-To prove a node still exports, check its kernel's share is non-zero, or test its collector
-directly with `/dev/tcp/127.0.0.1/4317`.
+Never split the nodes by `os_version`: both can run the same kernel, and then two machines
+read as one. To prove a node still exports, check its share is non-zero, or test its
+collector directly with `/dev/tcp/127.0.0.1/4317`. Two places have no such label. Metrics
+do not carry the collector's `node`, and this PC's own stack does not set it.
 
 Running the sweep **on** one of these machines is normal: `otel-sweep` skips the ssh hop to
 itself and reports it as `local`, so there is no row for the machine you are sitting on.
@@ -244,7 +243,7 @@ Judge each machine against what it should look like, then report only what depar
 ## Analyse the data
 
 The health gate is clear when every machine is reachable, `otelq ready` succeeds, `--deep`
-lists no silent session, and every node's `os_version` holds a non-zero share. Then run every
+lists no silent session, and every cluster node holds a non-zero share of the events. Then run every
 step below. The window is `7d`. Re-run a step at `24h` only when its 7d figure looks off, to
 tell a standing pattern from a recent change.
 
