@@ -150,6 +150,8 @@ INDEXABLE = {
     ".jpeg",
     ".gif",
 }
+# Two suffixes of one format are one choice in the GUI's file type filter.
+KIND_ALIASES = {".htm": "html", ".jpeg": "jpg"}
 # Only these are parsed for metadata; the rest are listed with filesystem facts alone.
 PARSEABLE = {".html", ".htm", ".md"}
 
@@ -346,7 +348,7 @@ def build_index(
 
     Parses each HTML/Markdown file for title, summary, and metadata (matched against
     `known_services`, loaded from disk when not given), and flags a Markdown file with an
-    HTML companion of the same stem so the GUI can fold the duplicate away.
+    HTML companion of the same stem as a copy of that page.
 
     Args:
         root: Directory containing one subdirectory per host.
@@ -359,7 +361,7 @@ def build_index(
         trash_host: The host whose artifacts the GUI may trash; empty turns trash off.
 
     Returns:
-        The index dict, with keys `generated`, `count`, `hosts`, `repos`, `categories`,
+        The index dict, with keys `generated`, `count`, `kinds`, `hosts`, `repos`, `categories`,
         `statuses`, `origins`, `star_writable`, `trash_host`, `retention_days` and `artifacts`. An
         artifact under a host's `.trash/` carries `trashed: true` and the relpath it is
         restored to.
@@ -378,7 +380,7 @@ def build_index(
             "name": path.name,
             "path": rel,
             "url": f"/a/{host}/{stored}",
-            "kind": suffix.lstrip("."),
+            "kind": KIND_ALIASES.get(suffix, suffix.lstrip(".")),
             "size": st.st_size,
             "mtime": datetime.fromtimestamp(st.st_mtime, UTC).isoformat(),
             "starred": not trashed and f"{host}/{rel}" in starred,
@@ -398,7 +400,7 @@ def build_index(
             apply_metadata(entry, body, suffix == ".md", known)
         entry.setdefault("origin", derive_origin(path.name))
         # An .md alongside an .html of the same stem is the same document — the skill writes
-        # both. Flagged so the GUI can fold the Markdown copy away by default.
+        # both. Flagged so the GUI does not count the copy as a match its type filter hides.
         entry["companion_html"] = (
             suffix == ".md" and (path.parent / (path.stem + ".html")).exists()
         )
@@ -407,6 +409,7 @@ def build_index(
     return {
         "generated": datetime.now(UTC).isoformat(),
         "count": len(entries),
+        "kinds": sorted({e["kind"] for e in entries}),
         "hosts": sorted({e["host"] for e in entries}),
         "repos": sorted({e["repo"] for e in entries if e.get("repo")}),
         # Facet values come from what the corpus actually holds, not a fixed vocabulary, so a

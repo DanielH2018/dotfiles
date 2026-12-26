@@ -115,6 +115,13 @@ class TestBuildIndex:
         assert index["statuses"] == ["done"]
         assert index["origins"] == ["session"]
 
+    def test_the_file_types_are_the_ones_held_with_htm_as_html(self, root):
+        for name in ("a.htm", "b.html", "c.txt"):
+            write(root, "daniel-box", name, "x")
+        index = srv.build_index(root, known_services=KNOWN)
+        assert index["kinds"] == ["html", "txt"]
+        assert {e["name"]: e["kind"] for e in index["artifacts"]}["a.htm"] == "html"
+
     def test_a_file_with_no_parsed_metadata_still_has_an_origin(self, root):
         # fact: k8s/roles/artifacts/CLAUDE.md#A scheduled generator declares `artifact:origin`
         write(root, "daniel-box", "changelog-watch_2026-09-24.png", "")

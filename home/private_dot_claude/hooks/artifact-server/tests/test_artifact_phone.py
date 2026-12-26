@@ -34,6 +34,7 @@ ENTRY = {
     "name": "made-up-report-with-a-long-file-name-of-its-own_2026-01-01.html",
     "host": "daniel-box",
     "path": "made-up.html",
+    "kind": "html",
     "url": "/a/daniel-box/made-up.html",
     "mtime": "2026-01-01T00:00:00+00:00",
     "size": 2048,
@@ -42,6 +43,7 @@ ENTRY = {
 }
 INDEX = {
     "artifacts": [ENTRY],
+    "kinds": ["html"],
     "hosts": ["daniel-box"],
     "generated": "",
     "star_writable": True,
@@ -72,6 +74,42 @@ return {button: shown("#filters"), before, after: shown("#facets #host"),
   star: box(".star").height, trash: box(".trash").height,
   apart: box(".trash").top - box(".star").bottom};
 """
+
+
+def typed(name: str, kind: str, **extra) -> dict:
+    """A made-up index entry of one file type."""
+    return {**ENTRY, "title": name, "name": name, "path": name, "kind": kind, **extra}
+
+
+TYPES_INDEX = {
+    **INDEX,
+    "kinds": ["html", "md", "txt"],
+    "artifacts": [
+        typed("plan.html", "html", text="apple banana"),
+        typed("plan.md", "md", text="apple banana cherry", companion_html=True),
+        typed("notes.md", "md", text="banana", starred=True),
+        typed("log.txt", "txt", text="damson"),
+        typed("old.md", "md", text="elder", trashed=True),
+    ],
+}
+TYPES_MEASURE = """
+const el = id => document.getElementById(id);
+const see = () => ({files: [...document.querySelectorAll(".card h2")].map(h => h.textContent).sort(),
+  hint: el("hint").getClientRects().length ? el("hinttext").textContent : ""});
+const search = words => { el("q").value = words; render(); return see(); };
+const only = id => { el(id).checked = true; render(); const seen = see(); el(id).checked = false; return seen; };
+const got = {first: see(), choices: [...el("kind").options].map(o => o.textContent),
+  label: el("filters").textContent,
+  copy: search("apple"), both: search("banana"), copyOnly: search("cherry"), textOnly: search("damson")};
+search("");
+got.starred = only("starred");
+got.trash = only("trashed");
+search("damson");
+el("alltypes").click();
+got.clicked = see();
+got.every = search("");
+return got;
+"""
 REPORT_MEASURE = """
 const contents = roots[0].querySelector("#toggle");
 const moveTo = y => { scrollTo(0, y); dispatchEvent(new Event("scroll")); };
@@ -84,12 +122,14 @@ return {down, up: contents.className, table, pin: roots[1].host.style.display};
 """
 
 
-def lay_out(page: str, measure: str, where: Path) -> dict[str, dict]:
+def lay_out(
+    page: str, measure: str, where: Path, index: dict = INDEX
+) -> dict[str, dict]:
     """What `measure` returns in `page` at each size, and how far each size scrolls sideways."""
     prelude = f"""<script>const roots = [], attach = Element.prototype.attachShadow;
       Element.prototype.attachShadow = function (how) {{
         const root = attach.call(this, how); roots.push(root); return root; }};
-      window.fetch = async () => ({{json: async () => ({json.dumps(INDEX)})}});</script>"""
+      window.fetch = async () => ({{json: async () => ({json.dumps(index)})}});</script>"""
     frames = []
     for size in [*PHONES, DESKTOP]:
         width, height = size.split("x")
@@ -136,6 +176,27 @@ def test_a_phone_folds_the_filters_and_parts_the_star_from_the_trash(tmp_path):
     desktop = measured[DESKTOP]
     assert desktop["header"] == "sticky"
     assert (desktop["button"], desktop["before"]) == (False, True)
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")
+def test_the_list_opens_on_html_and_says_what_the_type_filter_hides(tmp_path):
+    one = "1 more file of another type matches."
+    measured = lay_out(GUI_HTML, TYPES_MEASURE, tmp_path, TYPES_INDEX)
+    for size in [*PHONES, DESKTOP]:
+        page = measured[size]
+        assert page["choices"] == ["All file types", "HTML", "Markdown", "Text"]
+        assert page["label"] == "Filters"
+        assert page["first"] == {"files": ["plan.html"], "hint": ""}
+        # A Markdown copy of a page already in the list is not worth a hint.
+        assert page["copy"] == {"files": ["plan.html"], "hint": ""}
+        assert page["both"] == {"files": ["plan.html"], "hint": one}
+        for hidden in ("copyOnly", "textOnly", "starred", "trash"):
+            assert page[hidden] == {"files": [], "hint": one}, hidden
+        assert page["clicked"] == {"files": ["log.txt"], "hint": ""}
+        assert page["every"] == {
+            "files": ["log.txt", "notes.md", "plan.html", "plan.md"],
+            "hint": "",
+        }
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")

@@ -61,11 +61,12 @@ line-height:0;color:var(--overlay0);cursor:pointer}
 border:1px solid var(--surface1);border-radius:6px;padding:4px 9px;font-size:12px;cursor:pointer}
 .restore:hover{border-color:var(--green);color:var(--green)}
 .row.trashed .card{border-left-color:var(--red);opacity:.75}.row.trashed .card{padding-right:96px}
-footer button{background:none;border:0;color:var(--blue);cursor:pointer;font:inherit;
+footer button,#hint button{background:none;border:0;color:var(--blue);cursor:pointer;font:inherit;
 text-decoration:underline;padding:0 0 0 6px}
 #facets{display:contents}#filters{display:none}
 mark{background:var(--yellow);color:var(--crust);border-radius:2px}
 .empty{color:var(--overlay0);padding:40px 0;text-align:center}
+#hint{margin:0 0 14px;color:var(--subtext0);font-size:13px}
 footer{color:var(--overlay0);font-size:12px;padding:0 24px 30px;max-width:1100px;margin:0 auto}
 /* A phone, upright or sideways: the filters fold behind one button, and each control has room for a finger. */
 @media (max-width:700px),(max-width:960px) and (max-height:500px){
@@ -85,6 +86,7 @@ border:1px solid var(--surface1);border-radius:6px;padding:8px 12px}
 footer.said{position:sticky;bottom:0;padding:12px 14px;font-size:14px;color:var(--text);
 background:var(--mantle);border-top:1px solid var(--surface1)}
 footer button{padding:8px 0 8px 10px}
+#hint{font-size:14px}#hint button{min-height:44px}
 }
 </style></head>
 <body>
@@ -94,6 +96,8 @@ footer button{padding:8px 0 8px 10px}
     <input type="search" id="q" placeholder="Search titles, summaries and body text..." autofocus>
     <button type="button" id="filters" aria-expanded="false" aria-controls="facets">Filters</button>
     <div id="facets">
+    <select id="kind" aria-label="File type"><option value="">All file types</option>
+      <option value="html" selected>HTML</option></select>
     <select id="host"><option value="">All hosts</option></select>
     <select id="repo"><option value="">All repositories</option></select>
     <select id="category"><option value="">All categories</option></select>
@@ -106,13 +110,13 @@ footer button{padding:8px 0 8px 10px}
       <option value="host">Host</option>
     </select>
     <label class="chk"><input type="checkbox" id="starred"> starred only</label>
-    <label class="chk"><input type="checkbox" id="dupes"> show .md duplicates</label>
     <label class="chk" id="trashbox" hidden><input type="checkbox" id="trashed"> trash
       <span id="trashcount"></span></label>
     </div>
   </div>
 </header>
-<main><div id="list"></div></main>
+<main><p id="hint" hidden><span id="hinttext"></span><button type="button" id="alltypes">Show all</button></p>
+<div id="list"></div></main>
 <footer id="foot"></footer>
 <script>
 let DATA = {artifacts: [], hosts: [], generated: ""};
@@ -149,28 +153,44 @@ function highlight(text, terms) {
   }
   return out;
 }
+const KIND_NAMES = {html: "HTML", md: "Markdown", txt: "Text"};
+const kindName = (kind) => KIND_NAMES[kind] || kind.toUpperCase();
+const defaultKind = () => (DATA.kinds || []).includes("html") ? "html" : "";
+// The files the type filter hides from `matched`, less each Markdown copy of an HTML page in `shown`.
+function hiddenByKind(matched, shown) {
+  const key = (a, path) => [a.host, a.trashed, path].join("\n");
+  const visible = new Set(shown.map(a => key(a, a.path)));
+  return matched.filter(a => !visible.has(key(a, a.path)) &&
+    !(a.companion_html && visible.has(key(a, a.path.replace(/\.md$/i, ".html")))));
+}
 function render() {
   const terms = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const kind = $("kind").value;
   const host = $("host").value;
   const repo = $("repo").value;
   const category = $("category").value;
   const status = $("status").value;
   const origin = $("origin").value;
   const sort = $("sort").value;
-  const dupes = $("dupes").checked;
   const starredOnly = $("starred").checked;
   const trashView = $("trashed").checked;
-  const set = [host, repo, category, status, origin, dupes, starredOnly, trashView].filter(Boolean).length;
+  const narrowed = [host, repo, category, status, origin, starredOnly, trashView].filter(Boolean).length;
+  const set = narrowed + (kind !== defaultKind());
   $("filters").textContent = set ? "Filters (" + set + ")" : "Filters";
   $("filters").classList.toggle("on", set > 0);
   const live = DATA.artifacts.filter(a => !a.trashed);
   $("trashcount").textContent = "(" + (DATA.artifacts.length - live.length) + ")";
-  let items = DATA.artifacts.filter(a => !!a.trashed === trashView &&
+  const matched = DATA.artifacts.filter(a => !!a.trashed === trashView &&
     (!host || a.host === host) && (!repo || a.repo === repo) &&
     (!category || a.category === category) &&
     (!status || a.status === status) && (!origin || a.origin === origin) &&
     (!starredOnly || a.starred) &&
-    (dupes || !a.companion_html) && matches(a, terms));
+    matches(a, terms));
+  const items = matched.filter(a => !kind || a.kind === kind);
+  const hidden = hiddenByKind(matched, items).length;
+  $("hint").hidden = !hidden || !(terms.length || narrowed || !items.length);
+  $("hinttext").textContent = hidden === 1 ? "1 more file of another type matches."
+    : hidden + " more files of other types match.";
   items.sort((x, y) => sort === "title" ? x.title.localeCompare(y.title)
            : sort === "repo" ? ((x.repo || "\uffff") + x.title).localeCompare((y.repo || "\uffff") + y.title)
            : sort === "host" ? (x.host + x.title).localeCompare(y.host + y.title)
@@ -227,7 +247,7 @@ function render() {
         ${slices}
       </div>
       ${svcs || tags ? `<div class="meta tagrow">${svcs} ${tags}</div>` : ""}</a>${a.trashed ? "" : star}${bin}</div>`;
-  }).join("") : `<div class="empty">No artifact matches that search.</div>`;
+  }).join("") : `<div class="empty">${kind ? "No " + esc(kindName(kind)) + " file" : "No artifact"} matches.</div>`;
 }
 // A message about an action, which a phone pins to the bottom of the screen.
 function say(text) {
@@ -285,12 +305,13 @@ async function load() {
   const res = await fetch("/api/index.json", {cache: "no-store"});
   DATA = await res.json();
   // Keeps the chosen filter across a reload, unless the reload dropped its last artifact.
-  const fill = (id, label, values) => {
+  const fill = (id, label, values, name = v => v) => {
     const keep = $(id).value;
     $(id).innerHTML = `<option value="">${label}</option>` +
-      (values || []).map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+      (values || []).map(v => `<option value="${esc(v)}">${esc(name(v))}</option>`).join("");
     if ((values || []).includes(keep)) $(id).value = keep;
   };
+  fill("kind", "All file types", DATA.kinds, kindName);
   fill("host", "All hosts", DATA.hosts);
   fill("repo", "All repositories", DATA.repos);
   fill("category", "All categories", DATA.categories);
@@ -306,8 +327,12 @@ async function load() {
     " days after they were trashed.";
   render();
 }
-["q", "host", "repo", "category", "status", "origin", "sort", "starred", "dupes", "trashed"].forEach(
+["q", "kind", "host", "repo", "category", "status", "origin", "sort", "starred", "trashed"].forEach(
   id => $(id).addEventListener("input", render));
+$("alltypes").addEventListener("click", () => {
+  $("kind").value = "";
+  render();
+});
 $("filters").addEventListener("click", () => {
   const open = document.querySelector(".controls").classList.toggle("open");
   $("filters").setAttribute("aria-expanded", String(open));
