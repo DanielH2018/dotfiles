@@ -71,6 +71,7 @@ if (shown("#filters")) document.getElementById("filters").click();
 return {button: shown("#filters"), before, after: shown("#facets #host"),
   label: document.getElementById("filters").textContent,
   header: getComputedStyle(document.querySelector("header")).position,
+  trashbox: shown("#trashbox"),
   star: box(".star").height, trash: box(".trash").height,
   apart: box(".trash").top - box(".star").bottom};
 """
@@ -176,6 +177,14 @@ def test_a_phone_folds_the_filters_and_parts_the_star_from_the_trash(tmp_path):
     desktop = measured[DESKTOP]
     assert desktop["header"] == "sticky"
     assert (desktop["button"], desktop["before"]) == (False, True)
+    assert desktop["trashbox"]
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")
+def test_a_desktop_shows_no_trash_checkbox_where_trash_is_off(tmp_path):
+    measure = 'return {boxes: document.getElementById("trashbox").getClientRects().length};'
+    off = {**INDEX, "trash_host": ""}
+    assert lay_out(GUI_HTML, measure, tmp_path, off)[DESKTOP]["boxes"] == 0
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")

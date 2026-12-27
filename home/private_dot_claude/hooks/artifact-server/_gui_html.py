@@ -63,7 +63,7 @@ border:1px solid var(--surface1);border-radius:6px;padding:4px 9px;font-size:12p
 .row.trashed .card{border-left-color:var(--red);opacity:.75}.row.trashed .card{padding-right:96px}
 footer button,#hint button{background:none;border:0;color:var(--blue);cursor:pointer;font:inherit;
 text-decoration:underline;padding:0 0 0 6px}
-#facets{display:contents}#filters{display:none}
+#facets{display:contents}#facets [hidden]{display:none}#filters{display:none}
 mark{background:var(--yellow);color:var(--crust);border-radius:2px}
 .empty{color:var(--overlay0);padding:40px 0;text-align:center}
 #hint{margin:0 0 14px;color:var(--subtext0);font-size:13px}
@@ -78,7 +78,7 @@ border:1px solid var(--surface1);border-radius:6px;padding:8px 12px}
 #filters.on{border-color:var(--blue);color:var(--text)}
 #facets{display:none}.controls.open{flex-wrap:wrap}
 .controls.open #facets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex-basis:100%}
-#facets select{min-width:0;width:100%}#facets [hidden]{display:none}
+#facets select{min-width:0;width:100%}
 .card{overflow-wrap:anywhere}.card h2{font-size:16px}.card p{font-size:14px}.meta{gap:6px 10px}.chip{font-size:12px}
 .row .card{padding-right:56px}.row:has(.trash) .card{min-height:104px}.row.trashed .card{padding-right:104px}
 .star,.trash{right:4px;width:44px;height:44px;padding:0}.star{top:4px;font-size:22px}
