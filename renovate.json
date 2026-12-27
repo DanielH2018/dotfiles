@@ -121,6 +121,17 @@
       ]
     },
     {
+      "description": "A digest bump of a Dockerfile base image. Renovate waits the 7 days before it opens the PR, on the date Docker Hub gives the tag. Its branch check has no date for a digest update, so without `timestamp-optional` the `renovate/stability-days` status stays pending forever and the PR can never pass. The passed status does not measure the wait. Docker Hub gives no date for a tag that names no version, such as `stable-slim`, so a digest of one would open with no wait: keep base images on version tags.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "pinDigest"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "description": "tmux publishes release candidates as `3.8-rc2`, which the install-tmux manager's deb versioning ranks as a stable version. Only the release shape, digits plus an optional letter, is offered.",
       "matchPackageNames": [
         "tmux/tmux"

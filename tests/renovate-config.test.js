@@ -186,6 +186,7 @@ const MATCHERS = {
   matchPackageNames: (dep, v) => v.includes(dep.packageName),
   matchDepNames: (dep, v) => v.includes(dep.depName),
   matchFileNames: (dep, v) => v.includes(dep.packageFile),
+  matchUpdateTypes: (dep, v) => v.includes(dep.updateType),
   matchCurrentValue: (dep, v) => filePattern(v).test(dep.currentValue),
 };
 function ruleValue(dep, key, rules = config.packageRules) {
@@ -248,4 +249,27 @@ test('the named groups override the batch only while the batch rule comes first'
   const batchLast = [...config.packageRules.filter((r) => r.groupName !== BATCH),
     ...config.packageRules.filter((r) => r.groupName === BATCH)];
   assert.deepStrictEqual(swallowed(batchLast), NAMED.map(([dep]) => dep.packageName));
+});
+
+// --- Base-image digests ----------------------------------------------------------------------
+//
+// Renovate's branch check has no date for a digest update, so its stability-days status passes
+// only under `timestamp-optional`. The wait itself is the lookup's, on the tag's Docker Hub date.
+
+test('only a Dockerfile digest bump passes the stability status without a date', () => {
+  const behaviour = (manager, updateType) =>
+    ruleValue({ manager, packageName: 'python', updateType }, 'minimumReleaseAgeBehaviour');
+  assert.strictEqual(behaviour('dockerfile', 'digest'), 'timestamp-optional');
+  // A moved action tag and an undated release must stay pending.
+  assert.strictEqual(behaviour('github-actions', 'digest'), null);
+  assert.strictEqual(behaviour('dockerfile', 'minor'), null);
+  assert.strictEqual(config.minimumReleaseAge, '7 days');
+});
+
+test('every base image is on a tag Docker Hub dates', () => {
+  const froms = tracked.filter((f) => /(^|\/)Dockerfile/.test(f))
+    .flatMap((f) => [...read(f).matchAll(/^FROM (\S+)/gm)].map((m) => `${f}: ${m[1]}`));
+  assert.ok(froms.length > 0, 'the census finds no Dockerfile');
+  assert.deepStrictEqual(froms.filter((f) => !/:\d+\.\d+[^@/]*@sha256:/.test(f)), [],
+    'a digest on a tag that names no version opens with no wait');
 });
