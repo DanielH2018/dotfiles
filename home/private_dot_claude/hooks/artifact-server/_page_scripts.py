@@ -163,7 +163,7 @@ li.shut .kids-new{display:block}
 .count{color:#89b4fa}
 nav{position:fixed;top:52px;left:12px;bottom:12px;width:232px;overflow-y:auto;padding:8px 0;
   border:1px solid #45475a;border-radius:8px;background:#181825f2;box-shadow:0 2px 8px #0006}
-nav[hidden]{display:none}
+nav[hidden],.all[hidden]{display:none}
 ol{list-style:none;margin:0;padding:0}
 a{display:flex;align-items:baseline;gap:6px;padding:4px 14px;color:#a6adc8;text-decoration:none}
 a:hover{color:#cdd6f4;background:#313244}

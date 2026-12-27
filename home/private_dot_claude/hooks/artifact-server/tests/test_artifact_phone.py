@@ -221,6 +221,20 @@ def test_a_report_fits_a_phone_and_its_contents_button_leaves_the_text(tmp_path)
     assert measured[DESKTOP]["table"] == "table"
 
 
+@pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")
+def test_a_report_with_no_subsections_has_no_button_in_its_contents(tmp_path):
+    measure = """
+    const panel = roots[0].querySelector("nav");
+    if (panel.hidden) roots[0].querySelector("#toggle").click();
+    return {panel: panel.getClientRects().length,
+      button: roots[0].querySelector(".all").getClientRects().length};
+    """
+    page = REPORT.replace("</body>", f"<script>{OUTLINE_JS}</script></body>")
+    measured = lay_out(page, measure, tmp_path)
+    for size in [*PHONES, DESKTOP]:
+        assert (measured[size]["panel"], measured[size]["button"]) == (1, 0), size
+
+
 class TestPhoneHead:
     """What a served report gains in its head: a viewport where it has none, and a style."""
 
