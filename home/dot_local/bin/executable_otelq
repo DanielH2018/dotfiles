@@ -41,6 +41,7 @@ Output is JSON on stdout so it composes with jsonq. `--rows` renders the common
 from __future__ import annotations
 
 import argparse
+import datetime
 import http.client
 import json
 import os
@@ -453,9 +454,17 @@ _BIG_CALLS = (f'{_CLAUDE} | event_name="tool_result" '
 # parallel tool calls do.
 _RANKED_FIELDS = (" | keep tool_name, tool_parameters, error_type, "
                   "session_id, event_sequence")
+_TIMELINE_FIELDS = (" | keep event_name, event_timestamp, app_entrypoint, source, "
+                    "session_id, event_sequence")
+# Automatic answers to a dialog take under 0.3 s and human ones over 1.17 s.
+HUMAN_ANSWER_S = 1.0
+# Above the lag of a grant reused after the session's previous decision (1.43 s).
+REMEMBERED_GRANT_S = 3.0
+# Read before the window, so its first decision can pair with a dialog just before it.
+TIMELINE_LEAD_S = 600
 
 
-def _savings_fetch(selector, since, now, timeout):
+def _savings_fetch(selector, since, now, timeout, fields=_RANKED_FIELDS):
     """Every event `selector` matches over the window, as (events, truncated).
 
     Each event is the label map Loki returns. A slice that fills a page is split
@@ -467,7 +476,7 @@ def _savings_fetch(selector, since, now, timeout):
     while slices:
         start, end = slices.pop()
         payload = _get(LOKI, "/loki/api/v1/query_range", {
-            "query": selector + _RANKED_FIELDS,
+            "query": selector + fields,
             "start": str(start),
             "end": str(end),
             "limit": str(SAVINGS_PAGE),
@@ -487,6 +496,72 @@ def _savings_fetch(selector, since, now, timeout):
             truncated = True
         events.extend(page)
     return events, truncated
+
+
+def _event_key(event):
+    return event.get("session_id"), event.get("event_sequence")
+
+
+def _decision_outcomes(timeline):
+    """What answered each `user_*` decision in `timeline`, keyed by `_event_key`.
+
+    - `prompted`: a person answered a dialog.
+    - `machine`: an automated approver answered the dialog.
+    - `remembered`: a grant made earlier in the session was reused.
+    - `unresolved`: an SDK session recorded no dialog, so a settings rule and an
+      unrecorded dialog read the same.
+
+    The rules match DanielH2018/server's
+    k8s/roles/airflow/files/dags/homelab_warehouse/claude_decisions.py:classify.
+    """
+    sessions = {}
+    for event in timeline:
+        at = datetime.datetime.fromisoformat(
+            event["event_timestamp"].replace("Z", "+00:00")).timestamp()
+        sessions.setdefault(event.get("session_id"), []).append((at, event))
+    outcomes = {}
+    for events in sessions.values():
+        events.sort(key=lambda e: (e[0], int(e[1].get("event_sequence") or 0)))
+        dialog = previous = None
+        for at, event in events:
+            if event.get("event_name") == "hook_execution_start":
+                dialog = at
+                continue
+            source = event.get("source") or ""
+            if source.startswith("user_"):
+                if dialog is not None:
+                    outcome = "prompted" if at - dialog >= HUMAN_ANSWER_S else "machine"
+                elif (source == "user_temporary" and previous is not None
+                      and at - previous <= REMEMBERED_GRANT_S):
+                    outcome = "remembered"
+                else:
+                    outcome = ("prompted" if event.get("app_entrypoint") == "cli"
+                               else "unresolved")
+                outcomes[_event_key(event)] = outcome
+            dialog, previous = None, at
+    return outcomes
+
+
+def _fetch_user_decisions(since, now, timeout):
+    """Every `user_*` decision in the window, as (events by outcome, truncated).
+
+    The outcome depends on the session's previous decision whatever its source, so
+    this also reads every decision of the sessions involved, without its command.
+    """
+    events, truncated = _savings_fetch(_PROMPTS, since, now, timeout)
+    by_outcome = {}
+    if not events:
+        return by_outcome, truncated
+    sessions = "|".join(sorted({e["session_id"] for e in events}))
+    timeline, cut = _savings_fetch(
+        f'{_CLAUDE} | session_id=~"{sessions}" | event_name="tool_decision" or '
+        '(event_name="hook_execution_start" and hook_event="PermissionRequest")',
+        f"{parse_duration(since) + TIMELINE_LEAD_S}s", now, timeout, _TIMELINE_FIELDS)
+    outcomes = _decision_outcomes(timeline)
+    for event in events:
+        outcome = outcomes.get(_event_key(event), "unresolved")
+        by_outcome.setdefault(outcome, []).append(event)
+    return by_outcome, truncated or cut
 
 
 def _count_by(label, selector, since, now, timeout):
@@ -608,13 +683,15 @@ def _example_cell(row):
     return cell
 
 
-def report_prompts(prompts, hooks, window, scope):
+def report_prompts(decisions, hooks, window, scope):
     """M1 — the interruption ledger.
 
-    Every row is a permission prompt that actually fired and stopped the human.
+    Every ranked row is a dialog that a person answered. `decisions` holds the
+    `user_*` decisions by outcome, and `other_decisions` counts the other outcomes.
     `hooks` counts hook decisions by verdict and stays separate: no human was
     interrupted by those, so folding them in would overstate the cost.
     """
+    prompts = decisions.get("prompted", [])
     by_program, by_tool = _rank_by_program(prompts)
     return {
         "report": "prompts",
@@ -625,6 +702,10 @@ def report_prompts(prompts, hooks, window, scope):
         "by_program": by_program,
         "by_tool": by_tool,
         "by_command": _rank_by_command(prompts),
+        "other_decisions": [
+            {"outcome": outcome, **row}
+            for outcome in ("machine", "remembered", "unresolved")
+            for row in _rank_by_program(decisions.get(outcome, []))[1]],
         "hook_decisions": _ranked(hooks, "decision"),
     }
 
@@ -873,6 +954,8 @@ def report_all(now, window, scope, prompts_fired, hooks, failures, byte_totals,
     Rankings are deliberately dropped. This shape is written once a day forever,
     so it carries the numbers a trend needs and not the per-command detail that
     is better re-queried against Loki while the window still holds it.
+    `prompts_fired` counts every `user_*` decision here, because telling a prompt
+    from a rule needs the events, so it runs higher than report_prompts' figure.
     """
     return {
         "report": "all",
@@ -1057,7 +1140,7 @@ def cmd_savings(ns, now):
         payload = report_failures(fetched, ns.since, loki_scope())
     else:
         # Hook decisions outnumber prompts many times over, so Loki counts them.
-        fetched, truncated = _savings_fetch(_PROMPTS, *window)
+        fetched, truncated = _fetch_user_decisions(*window)
         payload = report_prompts(fetched, _count_by("decision", _HOOKS, *window),
                                  ns.since, loki_scope())
     payload["truncated"] = truncated
@@ -1121,7 +1204,7 @@ def _savings_rows(payload):
         lines = [f"{payload['days_found']}\tdays in the rollup"
                  f" over {payload['window']}"]
         for day in payload["series"]:
-            lines.append(f"{day['prompts_fired']}\tprompts\t"
+            lines.append(f"{day['prompts_fired']}\tuser_* decisions\t"
                          f"{day['failures']} failed\t{day['bytes_total']} bytes\t"
                          f"ratio {day['reduction_ratio']}\t@{day['generated_at']}")
         if not payload["series"]:
@@ -1183,6 +1266,10 @@ def _savings_rows(payload):
     for row in payload["by_program"]:
         lines.append(f"{row['count']}\t{row['program']}\t"
                          f"{_example_cell(row)}\t{row['example']}")
+    for row in payload["other_decisions"]:
+        meaning = ("rule or unrecorded dialog" if row["outcome"] == "unresolved"
+                   else "no human involved")
+        lines.append(f"{row['count']}\t{row['outcome']}:{row['tool']}\t({meaning})")
     for row in payload["hook_decisions"]:
         lines.append(f"{row['count']}\thook:{row['decision']}\t(no human involved)")
     # Every command, so a command seen prompting N times can be found with its N.

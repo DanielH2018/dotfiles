@@ -121,9 +121,8 @@ test('fnm fallback', { skip }, (t) => {
   }
 });
 
-// 5. log-permission.js is fully removed. It logged permission decisions until the
-//    permission-audit plugin took over, and the plugin until Claude Code's own OTEL
-//    tool_decision events did. The hooks block remains; no merged setting references
+// 5. log-permission.js is fully removed. Claude Code's own OTEL tool_decision events
+//    record permission decisions, and `otelq savings prompts` reads them. The hooks block remains; no merged setting references
 //    the retired script.
 test('log-permission.js is fully removed', { skip }, () => {
   const base = JSON.parse(run(''));

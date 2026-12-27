@@ -80,7 +80,7 @@ elif verb == "savings":
     # from the window start, includes the start bound, excludes the end bound, and returns
     # at most "limit" of them. Like Loki, it drops the fields a keep stage does not name and
     # then returns once any entries sharing a timestamp and every remaining field.
-    import argparse
+    import argparse, datetime
     a = json.loads(sys.stdin.read())
     now = 1700000000
     held = [(now - 86400 + int(at), "%s:%d" % (at, i))
@@ -96,7 +96,12 @@ elif verb == "savings":
             streams = {}
             for at, name in hit:
                 command = "git push" if a.get("same") else "cmd-" + name
-                labels = {"tool_name": "Bash", "session_id": "s", "event_sequence": name,
+                labels = {"tool_name": "Bash", "session_id": "s",
+                          "event_sequence": name.replace(":", ""), "event_name": "tool_decision",
+                          "event_timestamp": datetime.datetime.fromtimestamp(
+                              at, datetime.timezone.utc).isoformat(),
+                          "source": a.get("source", "user_temporary"),
+                          "app_entrypoint": a.get("entrypoint", "cli"),
                           "tool_parameters": json.dumps({"full_command": command})}
                 if kept:
                     labels = {k: v for k, v in labels.items() if k in kept}
@@ -160,7 +165,9 @@ elif verb == "prog":
     print(m.program_of(sys.argv[2]))
 elif verb == "prompts":
     hooks = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
-    print(json.dumps(m.report_prompts(json.loads(sys.stdin.read()), hooks, "7d", m.SCOPE_LOCAL)))
+    print(json.dumps(m.report_prompts({"prompted": json.loads(sys.stdin.read())}, hooks, "7d", m.SCOPE_LOCAL)))
+elif verb == "outcomes":
+    print(json.dumps(sorted([k[1], v] for k, v in m._decision_outcomes(json.loads(sys.stdin.read())).items())))
 elif verb == "srows":
     print(m._savings_rows(json.loads(sys.stdin.read())))
 elif verb == "trend":
@@ -867,10 +874,47 @@ test('savings all reads no events and reports totals past any page', { skip }, (
 });
 
 test('savings prompts takes its hook decisions from a count, not from events', { skip }, () => {
-  const { out } = savings({ report: 'prompts', events: { 5: 2 }, counts: COUNTS });
+  const { out } = savings({ report: 'prompts', events: { 5: 1, 500: 1 }, counts: COUNTS });
   assert.strictEqual(out.prompts_fired, 2);
   assert.deepStrictEqual(out.hook_decisions,
     [{ decision: 'accept', count: 26000 }, { decision: 'reject', count: 3 }]);
+});
+
+test('savings prompts leaves a settings rule in an SDK session out of the prompts', { skip }, () => {
+  const { out } = savings({
+    report: 'prompts', events: { 5: 1, 500: 1 }, source: 'user_permanent', entrypoint: 'claude-desktop',
+  });
+  assert.strictEqual(out.prompts_fired, 0);
+  assert.deepStrictEqual(out.other_decisions, [{ outcome: 'unresolved', tool: 'Bash', count: 2 }]);
+  assert.match(drive(['srows'], JSON.stringify(out)), /^2\tunresolved:Bash\t\(rule or unrecorded dialog\)$/m);
+});
+
+// Each event is [seconds, sequence, fields]; a dialog is a PermissionRequest hook run.
+const outcomes = (events) => Object.fromEntries(JSON.parse(drive(['outcomes'],
+  JSON.stringify(events.map(([at, seq, over]) => Object.assign({
+    event_name: 'tool_decision', session_id: 's', event_sequence: String(seq),
+    event_timestamp: new Date(1700000000000 + at * 1000).toISOString(),
+    source: 'user_temporary', app_entrypoint: 'claude-desktop',
+  }, over))))));
+const DIALOG = { event_name: 'hook_execution_start', source: undefined };
+
+test('a dialog is a prompt only when the answer took a person\'s time', { skip }, () => {
+  assert.deepStrictEqual(outcomes([
+    [0, 1, DIALOG], [0.999, 2], [100, 3, DIALOG], [101, 4],
+  ]), { 2: 'machine', 4: 'prompted' });
+});
+
+test('a dialog pairs only with the next decision of its own session', { skip }, () => {
+  assert.deepStrictEqual(outcomes([
+    [0, 1, DIALOG], [10, 2, { session_id: 'other' }], [20, 3, { source: 'config' }], [30, 4],
+  ]), { 2: 'unresolved', 4: 'unresolved' });
+});
+
+test('a decision with no dialog is a reused grant, a cli prompt, or unresolved', { skip }, () => {
+  assert.deepStrictEqual(outcomes([
+    [0, 1, { source: 'config' }], [3, 2], [6.001, 3],
+    [7, 4, { source: 'user_permanent' }], [20, 5, { app_entrypoint: 'cli' }],
+  ]), { 2: 'remembered', 3: 'unresolved', 4: 'unresolved', 5: 'prompted' });
 });
 
 // ---------------------------------------------------------------------------

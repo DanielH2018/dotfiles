@@ -173,7 +173,15 @@ machine being measured; every other `savings` subcommand goes where Loki is.
 
 **`savings prompts`, `failures` and `bytes` read every matching event,** in requests of
 at most 500. A wider window means more requests, so run them at `--since 24h`. `savings all`
-returns the headline counts without reading events.
+returns the headline counts without reading events, so its `prompts_fired`, and the one in
+`savings trend`, counts every `user_*` decision and runs far above the `savings prompts` figure.
+
+**`savings prompts` counts a dialog that a person answered.** In an SDK session (the desktop app,
+Remote Control, headless) a `user_*` source can also be a settings rule. The `other_decisions` rows
+hold those decisions: `machine` (an automated approver answered), `remembered` (a grant from
+earlier in the session) and `unresolved` (no dialog on record, so a rule and an unrecorded dialog
+read the same). Only Bash dialogs are recorded, so another tool's prompt in an SDK session is
+`unresolved`.
 
 **In auto mode, `source=config` merges two outcomes.** It covers both a matched allow rule and
 a classifier allow, and only `classifier_verdict` separates them. Group by all three fields:
@@ -182,9 +190,8 @@ a classifier allow, and only `classifier_verdict` separates them. Group by all t
 sum by (permission_mode, source, classifier_verdict) (count_over_time({service_name=~"claude-code.*"} | event_name="tool_decision" [24h]))
 ```
 
-A `config` row with `classifier_verdict=allow` is a call that no allow rule matched. Those
-calls are the input `/audit-permissions` needs to tune the allowlist. On 2026-11-07 they were
-5688 of the 7124 auto-mode `config` rows. A `classifier_verdict=block` event usually carries
+A `config` row with `classifier_verdict=allow` is a call that no allow rule matched. On
+2026-11-07 they were 5688 of the 7124 auto-mode `config` rows. A `classifier_verdict=block` event usually carries
 `classifier_category`, because `OTEL_LOG_TOOL_DETAILS` is `1`. On 2026-11-07, 4 of 5 blocks
 named one (`production_deploy`, `modify_shared_resources`).
 
