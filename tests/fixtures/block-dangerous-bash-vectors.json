@@ -275,7 +275,7 @@
         "env",
         "printenv",
         "env | grep TOKEN",
-        "ssh daniel-pi env",
+        "ssh daniel-pi0 env",
         "ssh daniel-server printenv",
         "env -0"
       ]
@@ -295,7 +295,7 @@
       "why": "docker inspect prints Config.Env unless the format narrows it",
       "commands": [
         "docker inspect wg-easy",
-        "ssh daniel-pi docker inspect wg-easy",
+        "ssh daniel-pi0 docker inspect wg-easy",
         "docker inspect -f \"{{json .Config}}\" wg-easy",
         "docker inspect --format \"{{json .}}\" wg-easy",
         "docker inspect -f \"{{.Config.Env}}\" wg-easy"
@@ -558,7 +558,7 @@
       "commands": [
         "docker inspect -f \"{{.NetworkSettings.IPAddress}}\" wg-easy",
         "docker inspect --format \"{{.State.Health.Status}}\" dozzle",
-        "ssh daniel-pi docker inspect -f \"{{.State.Status}}\" glances",
+        "ssh daniel-pi0 docker inspect -f \"{{.State.Status}}\" glances",
         "docker ps -a"
       ]
     },

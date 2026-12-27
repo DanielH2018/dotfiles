@@ -9,14 +9,14 @@ description: Use when running commands against, inspecting, or debugging the hom
 
 The homelab is a k3s cluster of three nodes plus one host outside it. Every host but
 `daniel-pi5` has an alias in `~/.ssh/config`, and the remote user is `ubuntu`, **not**
-`daniel`. Always go through the alias (`ssh daniel-pi '<command>'`) rather than spelling out an
+`daniel`. Always go through the alias (`ssh daniel-pi0 '<command>'`) rather than spelling out an
 address, so the alias sets the user.
 
 - `daniel-box` is the k3s server and control-plane node, and runs most workloads.
 - `daniel-server`, also aliased `homelab`, is a k3s agent node.
 - `daniel-pi5` is a k3s agent node on a Raspberry Pi 5. A taint keeps almost every pod off it.
   Read its state with `kubectl`.
-- `daniel-pi0`, also aliased `daniel-pi` and `pi`, is a Raspberry Pi outside the cluster. It runs systemd services.
+- `daniel-pi0`, also aliased `pi`, is a Raspberry Pi outside the cluster. It runs systemd services.
 
 No host runs Docker, so a `docker` verb sent to any of them fails.
 
@@ -32,7 +32,7 @@ a node:
 - **The `mcp__homelab-ui__*` tools** drive a browser. Use them to check that a UI renders,
   not only that its pod is Ready.
 
-Drop to `ssh` for host state that none of these covers, or for daniel-pi's services. The server
+Drop to `ssh` for host state that none of these covers, or for daniel-pi0's services. The server
 repo's `CLAUDE.md` is the authority for how a change reaches the cluster.
 
 ## Which ssh commands run without a prompt
@@ -63,9 +63,9 @@ The guard also refuses chained (`hl uptime; rm -rf /`) and redirected (`hl cat x
 invocations, and pipes or command substitution. Keep remote calls to one plain verb; do the
 piping locally.
 
-On such a machine, a second check covers `daniel-server` and `daniel-pi`. claude_guard's
+On such a machine, a second check covers `daniel-server` and `daniel-pi0`. claude_guard's
 read-only classifier (its `_ssh` handler, gated on `TRUSTED_SSH_HOSTS`) parses the whole
-line, so it also approves a local pipeline and connection flags: `ssh daniel-pi journalctl --since today 2>&1 | tail -20`
-and `ssh -o BatchMode=yes daniel-pi uptime` both go through. It does not approve forwarding or proxying flags
+line, so it also approves a local pipeline and connection flags: `ssh daniel-pi0 journalctl --since today 2>&1 | tail -20`
+and `ssh -o BatchMode=yes daniel-pi0 uptime` both go through. It does not approve forwarding or proxying flags
 (`-L`/`-R`/`-D`/`-A`/`-F`, `-o ProxyCommand=…`), a second hop, any other host, or remote
 reads of secret paths or globs. It needs `~/server` present.

@@ -12,13 +12,13 @@
 # ---- 1. hostname -------------------------------------------------------------------------
 # /etc/hostname is empty here, so hostnamectl falls back to the transient "fedora" that DHCP or
 # the kernel supplied. On a fleet where the other machines are daniel-box, daniel-server and
-# daniel-pi, and where ssh, mDNS and KDE Connect all address hosts by name, the unnamed one is
+# daniel-pi0, and where ssh, mDNS and KDE Connect all address hosts by name, the unnamed one is
 # the one you cannot address.
 #
 # **This is not a cosmetic change here, and that is why the guard is what it is.** This repo
 # templates on `.chezmoi.hostname` in several places, and they don't all test the same thing.
 # `.chezmoiignore`'s `~/.ssh/config` gate and settings.base.json's CLAUDE_ARTIFACTS_PORT test
-# membership of the three-server list (daniel-box, daniel-server, daniel-pi) — a name outside
+# membership of the three-server list (daniel-box, daniel-server, daniel-pi0) — a name outside
 # that set leaves both taking exactly the branch they take today: ssh/config keeps deploying,
 # and the artifacts port stays 8181, "the client's own" in that file's words. Do not name this
 # box one of those three. Other conditionals — kwinrulesrc, fix-games-mount, and
@@ -64,7 +64,7 @@ TAG=workstation-defaults
 : "${HOSTNAME_FILE:=/etc/hostname}"
 : "${RPMSAVE_FILE:=/etc/sysconfig/livesys.rpmsave}"
 
-# The name this box takes when it has none. Must NOT be daniel-box, daniel-server or daniel-pi —
+# The name this box takes when it has none. Must NOT be daniel-box, daniel-server or daniel-pi0 —
 # see the note above.
 HOSTNAME=daniel-desktop
 WAIT_ONLINE=NetworkManager-wait-online.service

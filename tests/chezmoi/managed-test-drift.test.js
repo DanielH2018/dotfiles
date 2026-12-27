@@ -58,7 +58,7 @@ const readAllowlist = () => fs.readFileSync(ALLOWLIST, 'utf8')
 // drift in them fails `bin/gate` on daniel-box alone (#816, #823, #825).
 // daniel-box is the host to pin because it is the one that renders host-gated externals. On
 // 2026-10-10 the matched list was identical under daniel-box, daniel-server, daniel-desktop,
-// daniel-pi, MacBook-Pro-2 and an unknown hostname, so the pin hides no other host's paths.
+// daniel-pi0, MacBook-Pro-2 and an unknown hostname, so the pin hides no other host's paths.
 // Listing an archive external downloads it into chezmoi's cache, which costs CI one fetch.
 const HOSTNAME = 'daniel-box';
 

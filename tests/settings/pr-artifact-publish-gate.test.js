@@ -10,7 +10,7 @@ const { SOURCE, srcPath } = require('../lib/paths');
 
 const skip = skipUnless('chezmoi');
 const SETTINGS = srcPath('.chezmoitemplates', 'settings.base.json');
-const HOSTS = ['daniel-box', 'daniel-server', 'daniel-pi', 'work-laptop'];
+const HOSTS = ['daniel-box', 'daniel-server', 'daniel-pi0', 'work-laptop'];
 
 function render(hostname) {
   return JSON.parse(execFileSync('chezmoi', [

@@ -59,7 +59,7 @@ APPROVED = [
     "git show --no-textconv --numstat --format='%h %s' HEAD -- secrets/secrets.yml",
     # piped and compound ssh and kubectl
     "ssh daniel-server 'journalctl -u k3s --since -1h --no-pager' | tail -20",
-    "ssh daniel-pi uptime && ssh daniel-server uptime",
+    "ssh daniel-pi0 uptime && ssh daniel-server uptime",
     "ssh daniel-server 'systemctl is-active k3s; df -h /'",
     "kubectl get pods -A | grep -v Running",
     "kubectl get nodes && kubectl get pods -n flux-system",

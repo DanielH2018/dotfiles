@@ -264,7 +264,7 @@ python = "3.15.3"
 
 # The hosts whose Claude agent user gets uv, Python and prek from install-python-tools: the
 # hosts that set `claude_code_agent_user_enabled` for the server repo's claude-code host
-# package. An operator apply is not gated by it. daniel-pi is absent because nobody commits
+# package. An operator apply is not gated by it. daniel-pi0 is absent because nobody commits
 # from it, and it has 512 MB.
 [agent_tooling]
 hosts = ["daniel-box", "daniel-server"]

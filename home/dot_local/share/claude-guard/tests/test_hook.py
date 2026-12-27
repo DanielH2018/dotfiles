@@ -197,7 +197,7 @@ CHECK_ASK_COVERED_PERMS = {
 # One command per PreToolUse-only check that asks, each one an allow rule above would approve.
 CHECK_ASKS = [
     ("gh workflow run promote.yml -f sha=abc123", "homelab-deploy"),
-    ("hosts/bootstrap-host.sh daniel-pi", "homelab-deploy"),
+    ("hosts/bootstrap-host.sh daniel-pi0", "homelab-deploy"),
     ("chezmoi apply", "chezmoi-apply-guard"),
     ("runlog x -- gh api -X POST repos/a/b/issues/1/comments -f body=x", "gh-api-method"),
 ]

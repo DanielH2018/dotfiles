@@ -44,7 +44,7 @@ CURL_HOSTS: tuple[str, ...] = (
     "127.0.0.1",
     "[::1]",
     "10.0.0.161",  # homelab / daniel-server
-    "10.0.0.139",  # daniel-pi
+    "10.0.0.139",  # daniel-pi0
     "10.0.0.215",  # daniel-box
 )
 
@@ -52,7 +52,7 @@ CURL_HOSTS: tuple[str, ...] = (
 # localhost. daniel-box is deliberately absent here — this table grants a trusted host the
 # WHOLE payload with no verb filter, and daniel-box is where the deployer, secrets and the
 # cluster itself live, so it never gets that grant.
-TRUSTED_SSH_HOSTS: frozenset[str] = frozenset({"daniel-server", "daniel-pi", "daniel-pi0"})
+TRUSTED_SSH_HOSTS: frozenset[str] = frozenset({"daniel-server", "daniel-pi0"})
 
 # allow-readonly-remote.sh:157-164. The flat, no-subcommand verbs that are read-only under
 # ANY argument on BOTH sides of the ssh boundary: `REMOTE_READONLY_VERBS` below judges the

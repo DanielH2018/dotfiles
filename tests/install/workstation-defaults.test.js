@@ -3,7 +3,7 @@
 // The hostname is the part with teeth. This repo templates on `.chezmoi.hostname` in several
 // places, and they don't all test the same thing. `.chezmoiignore`'s ~/.ssh/config gate and
 // settings.base.json's CLAUDE_ARTIFACTS_PORT test membership of (daniel-box, daniel-server,
-// daniel-pi) — naming this box one of those three would silently move its artifacts port and
+// daniel-pi0) — naming this box one of those three would silently move its artifacts port and
 // stop deploying its ssh config, so that is asserted directly rather than left to review.
 // Other conditionals (kwinrulesrc, fix-games-mount) test THIS box's own name, which the script
 // sets below — those are covered separately, by rendering .chezmoiignore for both names this
@@ -112,7 +112,7 @@ test('does all three when all three are needed', { skip }, () => {
 test('never takes a name the repo templates branch on', { skip }, () => {
   if (!linux || renderFile(SRC).trim() === '') return;
   const rendered = renderFile(SRC);
-  for (const reserved of ['daniel-box', 'daniel-server', 'daniel-pi']) {
+  for (const reserved of ['daniel-box', 'daniel-server', 'daniel-pi0']) {
     assert.doesNotMatch(rendered, new RegExp(`HOSTNAME=${reserved}\\b`),
       `${reserved} is branched on in .chezmoiignore and settings.base.json`);
   }

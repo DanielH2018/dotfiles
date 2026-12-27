@@ -11,8 +11,8 @@ from claude_guard.tables import (
     TRUSTED_SSH_HOSTS,
 )
 
-# allow-daniel-server.sh:93. The hosts that case arm names, the Pi under both its names.
-TRUSTED_SSH_HOSTS_MUST_CONTAIN = frozenset({"daniel-server", "daniel-pi", "daniel-pi0"})
+# allow-daniel-server.sh:93. The hosts that case arm names.
+TRUSTED_SSH_HOSTS_MUST_CONTAIN = frozenset({"daniel-server", "daniel-pi0"})
 
 # allow-readonly-remote.sh:157-164. A representative slice: a bare verb, a hardware-inspection
 # verb, and a log-reading verb — not the whole 68-entry list, which would just restate it.

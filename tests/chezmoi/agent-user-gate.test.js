@@ -179,7 +179,7 @@ test("the retention-sweep timer enables on daniel-box and daniel-server, and now
   }
   assert.match(onHost(file, true, 'daniel-box'), /enable --now retention-sweep\.timer/,
     "the agent's artifacts on daniel-box are never pruned");
-  for (const [host, profile] of [['daniel-pi', 'server'], ['daniel-desktop', 'workstation']]) {
+  for (const [host, profile] of [['daniel-pi0', 'server'], ['daniel-desktop', 'workstation']]) {
     assert.match(onHost(file, false, host, profile), /disable --now retention-sweep\.timer/, `${host} enables the timer`);
   }
 });
@@ -192,7 +192,7 @@ test("disabling a timer clears its verdict, and the host that runs it keeps it",
   ]) {
     const file = srcPath('.chezmoiscripts', 'os-linux', `run_onchange_after_enable-${name}-timer.sh.tmpl`);
     const clear = `unit-verdict" --clear ${unit} `;
-    assert.ok(onHost(file, false, 'daniel-pi').includes(clear), `${name} leaves a stale verdict when it disables`);
+    assert.ok(onHost(file, false, 'daniel-pi0').includes(clear), `${name} leaves a stale verdict when it disables`);
     assert.ok(!onHost(file, false, 'daniel-box').includes(clear), `${name} clears the verdict it is about to write`);
   }
 });

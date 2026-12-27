@@ -785,7 +785,7 @@ SECRET_DENY = [
     "env",
     "printenv",
     "env | grep TOKEN",
-    "ssh daniel-pi env",
+    "ssh daniel-pi0 env",
     "ssh daniel-server printenv",
     "env -0",
     "env; ls",
@@ -1367,7 +1367,7 @@ DECRYPT_DENY = [
     "systemctl show -p Environment gitops-deploy",
     "systemctl show renovate-agent.service -p ExecStartPost",
     "docker inspect wg-easy",
-    "ssh daniel-pi docker inspect wg-easy",
+    "ssh daniel-pi0 docker inspect wg-easy",
     'docker inspect -f "{{json .Config}}" wg-easy',
     'docker inspect --format "{{json .}}" wg-easy',
     'docker inspect -f "{{.Config.Env}}" wg-easy',
@@ -1402,7 +1402,7 @@ DECRYPT_ALLOW = [
     "systemctl is-active gitops-deploy",
     'docker inspect -f "{{.NetworkSettings.IPAddress}}" wg-easy',
     'docker inspect --format "{{.State.Health.Status}}" dozzle',
-    'ssh daniel-pi docker inspect -f "{{.State.Status}}" glances',
+    'ssh daniel-pi0 docker inspect -f "{{.State.Status}}" glances',
     "docker ps -a",
     "printf '%s\\n' \"git diff secrets/secrets.yml\" > cases.txt",
     'echo "sops -d secrets/secrets.yml"',
@@ -1601,7 +1601,7 @@ def test_writing_an_ordinary_file_is_allowed():
 # process sees TMPDIR but not CLAUDE_JOB_DIR, so the environment here carries only TMPDIR.
 SCRATCH_ENV = {"HOME": HOME, "TMPDIR": "/tmp/user/1000"}
 SCRATCH_FIXTURE_ALLOW = [
-    "printf 'k: ENC[x]\\n' > $CLAUDE_JOB_DIR/tmp/stub/daniel-pi.sops.yaml",
+    "printf 'k: ENC[x]\\n' > $CLAUDE_JOB_DIR/tmp/stub/daniel-pi0.sops.yaml",
     "printf 'k\\n' > \"${CLAUDE_JOB_DIR}/tmp/stub/secrets.yml\"",
     "printf 'k\\n' | tee /tmp/user/1000/x/app.sops.json",
     f"printf 'k\\n' > {HOME}/.claude/jobs/j1/tmp/f/secret.yaml",
@@ -1609,8 +1609,8 @@ SCRATCH_FIXTURE_ALLOW = [
 ]
 SCRATCH_FIXTURE_DENY = [
     # bare /tmp and a repo path are shared or real
-    "printf 'k\\n' > /tmp/h45stub/daniel-pi.sops.yaml",
-    "printf 'k\\n' > hosts/lib/tests/standin/daniel-pi.sops.yaml",
+    "printf 'k\\n' > /tmp/h45stub/daniel-pi0.sops.yaml",
+    "printf 'k\\n' > hosts/lib/tests/standin/daniel-pi0.sops.yaml",
     # a path that leaves the scratch directory, or a plant target inside it
     "printf 'k\\n' > $CLAUDE_JOB_DIR/tmp/../../../server/secrets/secrets.yml",
     f"printf k > {HOME}/.claude/jobs/x/tmp/../../../../server/secrets.yml",
@@ -3238,7 +3238,7 @@ SUDO_PASS = [
     "cat /etc/sudoers.d/homelab",
     "git commit -m 'drop the sudo deny on daniel-box'",
     "timeout 5 git commit -m 'no sudo here'",
-    "ssh daniel-pi uptime",
+    "ssh daniel-pi0 uptime",
     "systemctl status sudo.service",
     "awk '/sudo/ {print}' /var/log/auth.log",
     "echo sudo | wc -l",

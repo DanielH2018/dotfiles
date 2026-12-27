@@ -19,7 +19,7 @@ function render(hostname) {
 }
 
 test('every host allows rootq in auto mode and keeps its sudo test seam out', { skip }, () => {
-  for (const hostname of ['daniel-box', 'daniel-server', 'daniel-pi', 'work-laptop']) {
+  for (const hostname of ['daniel-box', 'daniel-server', 'daniel-pi0', 'work-laptop']) {
     const entries = render(hostname).autoMode.allow.filter((e) => e.startsWith('`rootq …`'));
     assert.strictEqual(entries.length, 1, hostname);
     assert.ok(entries[0].includes('HOMELAB_ROOTQ_SUDO'), hostname);
@@ -28,7 +28,7 @@ test('every host allows rootq in auto mode and keeps its sudo test seam out', { 
 });
 
 test('every host denies sudo and su', { skip }, () => {
-  for (const hostname of ['daniel-box', 'daniel-server', 'daniel-pi', 'work-laptop']) {
+  for (const hostname of ['daniel-box', 'daniel-server', 'daniel-pi0', 'work-laptop']) {
     const deny = render(hostname).permissions.deny;
     assert.ok(deny.includes('Bash(sudo:*)'), `${hostname} denies sudo`);
     assert.ok(deny.includes('Bash(su:*)'), `${hostname} denies su`);

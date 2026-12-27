@@ -44,7 +44,7 @@ tool call already lands in Loki as an event log carrying tool_name and its full
 tool_input (skill name / subagent_type) on any host running the claude-otel stack --
 see home/claude-otel/README.md. That is a genuinely cheap existing path, not a reason
 to skip this file: Loki's retention is 31 days against this file's unbounded history,
-daniel-pi carries no exporter at all, and daniel-server/daniel-box route through
+daniel-pi0 carries no exporter at all, and daniel-server/daniel-box route through
 their own collector, which is not guaranteed to forward Claude Code's signals
 anywhere. skill-usage.jsonl (this file) is the one source bin/skill-usage can rely
 on existing on every host; Loki is a bonus query surface on the hosts where it runs.

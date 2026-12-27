@@ -22,11 +22,11 @@ function permissions(hostname) {
 test('the classifier decides rm and node -e on daniel-box and daniel-server, and other hosts ask', { skip }, () => {
   const asks = (hostname) => RULES.filter((r) => permissions(hostname).ask.includes(r));
   for (const hostname of ['daniel-box', 'daniel-server']) assert.deepStrictEqual(asks(hostname), [], hostname);
-  for (const hostname of ['daniel-pi', 'work-laptop']) assert.deepStrictEqual(asks(hostname), RULES, hostname);
+  for (const hostname of ['daniel-pi0', 'work-laptop']) assert.deepStrictEqual(asks(hostname), RULES, hostname);
 });
 
 test('no host allows rm outright, and every host denies deleting root or home', { skip }, () => {
-  for (const hostname of ['daniel-box', 'daniel-server', 'daniel-pi', 'work-laptop']) {
+  for (const hostname of ['daniel-box', 'daniel-server', 'daniel-pi0', 'work-laptop']) {
     const { allow, deny } = permissions(hostname);
     assert.deepStrictEqual(allow.filter((r) => /^Bash\(rm(dir)?\b/.test(r)), [], hostname);
     for (const rule of ['Bash(rm -rf /)', 'Bash(rm -rf ~)']) assert.ok(deny.includes(rule), `${hostname}: ${rule}`);

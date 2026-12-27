@@ -24,7 +24,7 @@ test('each session user on a Claude host gets its own scratch directory on disk'
 });
 
 test('other machines keep the default scratch directory', { skip }, () => {
-  for (const hostname of ['daniel-pi', 'work-laptop']) {
+  for (const hostname of ['daniel-pi0', 'work-laptop']) {
     assert.strictEqual(scratchDir(hostname, '1000'), undefined, hostname);
   }
 });

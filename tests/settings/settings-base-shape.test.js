@@ -173,7 +173,7 @@ test('outputStyle names a style file that exists and keeps the coding instructio
 // Anchored on `eq`, which is what the artifact gates are — an if/else-if chain of
 // `eq .chezmoi.hostname "..."`. Matching a bare `.chezmoi.hostname "..."` instead paired
 // the host named by whatever *other* gate happened to sit above the block: the OTEL gate
-// became `ne .chezmoi.hostname "daniel-pi"` and this read daniel-pi as serving 8182, then
+// became `ne .chezmoi.hostname "daniel-pi0"` and this read daniel-pi0 as serving 8182, then
 // failed because the pi's ssh stanza does not forward a port it never served. The old
 // spelling only escaped because `has .chezmoi.hostname (list ...)` puts `(list` where the
 // quote had to be, so the mispairing was luck rather than design.

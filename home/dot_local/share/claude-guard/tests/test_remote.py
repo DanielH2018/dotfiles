@@ -542,7 +542,7 @@ def test_systemctl_show_environment_is_refused():
 # regression — 67 of 361 ssh prompts over the week of 2026-08-07 (allow-daniel-server.sh:34-39).
 TRUSTED_ALLOW = [
     "ssh daniel-server uptime",
-    "ssh daniel-pi uptime",
+    "ssh daniel-pi0 uptime",
     "ssh ubuntu@daniel-server uptime",
     'ssh daniel-server "cd /repo; git status"',
     "ssh daniel-server 'echo hi; ls'",
@@ -568,7 +568,7 @@ TRUSTED_DEFER = [
     "ssh other-host uptime",  # untrusted host entirely
     "ssh -o BatchMode=yes daniel-server uptime",  # NO option is ever consumed here
     "ssh -p 2222 daniel-server uptime",
-    "ssh daniel-server ssh daniel-pi uptime",  # second hop at TOK[2]
+    "ssh daniel-server ssh daniel-pi0 uptime",  # second hop at TOK[2]
     'ssh daniel-server "cd /tmp; ssh other-host uptime"',  # second hop buried deeper
     "ssh daniel-server docker exec c rsync -av /a /b",  # hop as an argument, buried deep
     "docker ssh daniel-server uptime",  # TOK[0] basename is not ssh
@@ -650,7 +650,7 @@ def test_any_ssh_option_refuses_even_the_sibling_functions_batchmode_carveout():
 
 
 def test_second_hop_at_the_first_remote_token_is_refused():
-    assert trusted_host_safe("ssh daniel-server ssh daniel-pi uptime") is False
+    assert trusted_host_safe("ssh daniel-server ssh daniel-pi0 uptime") is False
 
 
 def test_second_hop_buried_deeper_in_the_payload_is_refused():

@@ -70,7 +70,7 @@ pair is one more row:
     `probe.py landing-verdicts`.
   flux-state: `kubectl get kustomization`, bare or inside an `ssh` remote command ->
     `probe.py flux`.
-  pi-containers: `ssh daniel-pi docker ps|inspect` -> `probe.py pi`.
+  pi-containers: `ssh daniel-pi0 docker ps|inspect` -> `probe.py pi`.
   gh-quota: `ghread api rate_limit` -> `gh-quota status`.
   unit-state: a local `systemctl show -p` -> `unitq show`.
 
@@ -443,7 +443,7 @@ def _gets_kustomizations(stages, i) -> bool:
 
 def _reads_pi_containers(stages, i) -> bool:
     words = _words(stages, i)
-    if words[:1] != ["ssh"] or not any(w.split("@")[-1] == "daniel-pi" for w in words):
+    if words[:1] != ["ssh"] or not any(w.split("@")[-1] == "daniel-pi0" for w in words):
         return False
     return any(w == "docker" and nxt in ("ps", "inspect") for w, nxt in pairwise(words))
 
@@ -512,7 +512,7 @@ _READERS = (
         "pi-containers",
         _reads_pi_containers,
         _in_server_checkout(_PROBE),
-        "`uv run python scripts/diagnostics/probe.py pi` reports daniel-pi's containers "
+        "`uv run python scripts/diagnostics/probe.py pi` reports daniel-pi0's containers "
         "without an ssh round trip per question.",
     ),
     (

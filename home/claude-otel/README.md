@@ -69,8 +69,8 @@ Then open **http://localhost:3000** → dashboard **“Claude Code — Usage & O
 
 The exporter env lives in the chezmoi base template
 `home/.chezmoitemplates/settings.base.json`, gated as
-`{{ if and (ne .chezmoi.hostname "daniel-pi") (ne .chezmoi.os "darwin") }}` — **on
-everywhere except daniel-pi and the work Mac**. It is
+`{{ if and (ne .chezmoi.hostname "daniel-pi0") (ne .chezmoi.os "darwin") }}` — **on
+everywhere except daniel-pi0 and the work Mac**. It is
 written as an exclusion so a newly onboarded machine reports from day one instead of
 waiting for someone to remember to add it; being outside the gate is silent by design, no
 telemetry and no error.
@@ -85,7 +85,7 @@ of the machine, not of this repo:
 | `MacBook-Pro-2` (work Mac) | none: the org override sends its telemetry to Lithic's collector | **no** — org override; no local stack |
 | `daniel-desktop` | `daniel-wsl`'s, via WSL2 localhost forwarding | no |
 | `daniel-server`, `daniel-box` | the one their existing observability stack already runs | **no — see below** |
-| `daniel-pi` | — | no, and no exporter env either |
+| `daniel-pi0` | — | no, and no exporter env either |
 
 **Servers must not bring this stack up.** A server already runs its own Grafana/Loki/
 Prometheus, and its collector already holds `127.0.0.1:4317` — on `daniel-server` that is

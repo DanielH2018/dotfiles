@@ -113,14 +113,14 @@ APPROVE = [
     "traceroute 10.0.0.161",
     # over ssh
     "ssh daniel-server docker ps",
-    "ssh daniel-pi uptime",
+    "ssh daniel-pi0 uptime",
     "ssh ubuntu@daniel-server hostname",
     "ssh daniel-server 'docker ps | head -3'",
     "ssh daniel-server docker ps | head -3",
     "ssh daniel-server docker logs monitor-bridge --since 3h 2>&1 | tail -12",
     "ssh -i /home/ubuntu/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes "
     "daniel-server git -C /home/ubuntu/server log --oneline -1",
-    "ssh -o BatchMode=yes -o ConnectTimeout=8 daniel-pi hostname",
+    "ssh -o BatchMode=yes -o ConnectTimeout=8 daniel-pi0 hostname",
     "ssh -q -p 22 daniel-server systemctl status traefik",
     "ssh daniel-server 'cd /home/ubuntu/server; git status'",
 ]
@@ -245,10 +245,10 @@ REJECT = [
     "ssh daniel-server cat /home/ubuntu/.ssh/id_ed25519",
     "ssh daniel-server grep -r x /home/ubuntu/.ssh",
     "ssh daniel-server cat /proc/self/environ",
-    "ssh daniel-pi cat /home/ubuntu/.aws/credentials",
+    "ssh daniel-pi0 cat /home/ubuntu/.aws/credentials",
     "ssh daniel-server cat /home/ubuntu/server/.env",
     "ssh daniel-server cat /proc/self/enviro?",
-    "ssh daniel-server ssh daniel-pi uptime",
+    "ssh daniel-server ssh daniel-pi0 uptime",
 ]
 
 
