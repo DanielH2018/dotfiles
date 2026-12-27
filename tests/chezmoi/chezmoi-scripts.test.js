@@ -544,11 +544,8 @@ test('install-docker-engine adds its apt repo via the shared helper', { skip }, 
   test('install-npm-globals.sh.tmpl: a host-scoped global renders only on its host', { skip }, () => {
     const names = (h) => pins(h).map(name);
     assert.ok(names('daniel-box').includes('@playwright/mcp'));
-    assert.ok(!names('daniel-box').includes('happy'));
-    assert.ok(names('daniel-server').includes('happy'));
     assert.ok(!names('daniel-server').includes('@playwright/mcp'));
-    const other = names('some-laptop');
-    assert.ok(!other.includes('happy') && !other.includes('@playwright/mcp'));
+    assert.ok(!names('some-laptop').includes('@playwright/mcp'));
   });
 
   test('install-npm-globals.sh.tmpl: a global without hosts renders on every host', { skip }, () => {

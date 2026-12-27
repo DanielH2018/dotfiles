@@ -276,5 +276,3 @@ hosts = ["daniel-box", "daniel-server"]
 [npm_globals]
 # renovate: datasource=npm depName=@playwright/mcp
 playwright_mcp = { package = "@playwright/mcp", hosts = ["daniel-box"], version = "0.0.88" }
-# renovate: datasource=npm depName=happy
-happy = { package = "happy", hosts = ["daniel-server"], version = "1.2.8" }
