@@ -208,7 +208,7 @@ Scripts
 # ~/.ssh/id_ed25519. Deploying this source there would break those connections, so the
 # file stays unmanaged on all three hosts. A change to a Host block in the source
 # reaches daniel-box only when someone repeats it there by hand (#1449).
-{{ if has .chezmoi.hostname (list "daniel-server" "daniel-pi" "daniel-box") }}
+{{ if has .chezmoi.hostname (list "daniel-server" "daniel-pi" "daniel-pi0" "daniel-box") }}
 .ssh/config
 {{ end }}
 
@@ -253,7 +253,7 @@ Scripts
 # Shadowing `sudo` in PATH is still not a default — hosts that never asked for it keep the real
 # binary first. Where it does deploy, it engages only when there is no tty, so an interactive
 # terminal gets a byte-identical invocation (asserted in tests/sudo-shim.test.js).
-{{ if not (has .chezmoi.hostname (list "daniel-server" "daniel-pi" "daniel-box" "MacBook-Pro-2")) }}
+{{ if not (has .chezmoi.hostname (list "daniel-server" "daniel-pi" "daniel-pi0" "daniel-box" "MacBook-Pro-2")) }}
 .local/bin/sudo
 {{ end }}
 
@@ -287,7 +287,7 @@ Scripts
 # the cluster ClusterIPs (executable_otelq:59-61), so a query from daniel-box or daniel-server
 # actually reaches that stack's Loki and Prometheus rather than querying an empty localhost —
 # and the shape of the server stacks is changing anyway, so the fallback earns its keep.
-{{ if has .chezmoi.hostname (list "daniel-server" "daniel-box" "daniel-desktop" "daniel-pi" "MacBook-Pro-2") }}
+{{ if has .chezmoi.hostname (list "daniel-server" "daniel-box" "daniel-desktop" "daniel-pi" "daniel-pi0" "MacBook-Pro-2") }}
 claude-otel
 {{ end }}
 

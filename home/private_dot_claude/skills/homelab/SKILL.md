@@ -16,7 +16,7 @@ address, so the alias sets the user.
 - `daniel-server`, also aliased `homelab`, is a k3s agent node.
 - `daniel-pi5` is a k3s agent node on a Raspberry Pi 5. A taint keeps almost every pod off it.
   Read its state with `kubectl`.
-- `daniel-pi` is a Raspberry Pi outside the cluster. It runs systemd services.
+- `daniel-pi0`, also aliased `daniel-pi` and `pi`, is a Raspberry Pi outside the cluster. It runs systemd services.
 
 No host runs Docker, so a `docker` verb sent to any of them fails.
 

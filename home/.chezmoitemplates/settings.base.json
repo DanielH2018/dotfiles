@@ -30,7 +30,7 @@
          bash reads BASH_ENV in every non-interactive shell, the way zsh reads ~/.zshenv. */}}
     "BASH_ENV": "{{ .chezmoi.homeDir }}/.config/shell/askpass.sh",
 {{ end }}
-{{ if and (has .chezmoi.hostname (list "daniel-box" "daniel-server" "daniel-pi")) (not (includeTemplate "is-agent" .)) }}
+{{ if and (has .chezmoi.hostname (list "daniel-box" "daniel-server" "daniel-pi" "daniel-pi0")) (not (includeTemplate "is-agent" .)) }}
     {{/* sudo run from a `!` command has no terminal to prompt on, so without an askpass
          helper it just refuses. ~/.config/shell/askpass.sh sets this too, but under zsh
          that only reached shells that read ~/.zshenv, and sudo saw nothing in the Bash tool
@@ -189,7 +189,7 @@
          Verify after apply — the source should go quiet, not merely get cheaper:
            otelq logs 'sum(count_over_time({service_name=~"claude-code.*"}
              | event_name="api_request" | query_source="prompt_suggestion" [1h]))' --rows */}}
-    "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "0"{{ if and (ne .chezmoi.hostname "daniel-pi") (ne .chezmoi.os "darwin") }},
+    "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "0"{{ if and (not (has .chezmoi.hostname (list "daniel-pi" "daniel-pi0"))) (ne .chezmoi.os "darwin") }},
     {{/* Telemetry is on everywhere except daniel-pi and darwin, and the exclusion is deliberately
          written as one rather than as a list of the machines that have it: a new host
          should start reporting the day it is onboarded, not the day someone remembers
@@ -485,9 +485,9 @@
       "Source control: github.com/DanielH2018/server and its origin remote only. Repository visibility: PUBLIC — so only this repo's own work belongs in it, and content ported or first read from outside this session's repo is not its own work",
       "Cloud provider(s): Cloudflare (DNS/proxy) and Backblaze B2 (Longhorn volume backup target), plus Cloudflare R2 for the rate-limit-sensitive backup tier. No employer cloud account is involved",
       "Trusted internal domains: *.local.daniel-hunter.com (internal k8s/service hostnames) and the bare daniel-hunter.com, including auth.daniel-hunter.com and home-assistant.daniel-hunter.com",
-      "Key internal services: k3s cluster hosts daniel-box (control plane), daniel-server (agent) and daniel-pi5 (agent); daniel-pi (outside the cluster, runs host services only; no host runs Docker). Traefik, Authelia/OIDC, Pi-hole DNS, Longhorn storage, CrowdSec, Prometheus/Grafana/Loki, Home Assistant — all internal personal infra with no employer data. These are the live homelab hosts: changes reach them only through the paths Sensitive remote targets names",
+      "Key internal services: k3s cluster hosts daniel-box (control plane), daniel-server (agent) and daniel-pi5 (agent); daniel-pi0 (called daniel-pi until its rename, started 2026-12-27; outside the cluster, runs host services only; no host runs Docker). Traefik, Authelia/OIDC, Pi-hole DNS, Longhorn storage, CrowdSec, Prometheus/Grafana/Loki, Home Assistant — all internal personal infra with no employer data. These are the live homelab hosts: changes reach them only through the paths Sensitive remote targets names",
       "Org-specific CLIs: kubectl (authenticates as a read-only ServiceAccount by default), uv, prek, sops, k3s, chezmoi (dotfiles, separate repo), scripts/deploy_tools/land.sh (follows a merge to a verified deploy), scripts/diagnostics/probe.py (read-only diagnostics)",
-      "Network posture: home LAN with WireGuard remote access (wg-easy on daniel-box, public 51820/udp; a backup instance on daniel-pi, public 51822/udp). Cloudflare-fronted public ingress via Traefik on daniel-box. daniel-pi is LAN-only except that WireGuard port",
+      "Network posture: home LAN with WireGuard remote access (wg-easy on daniel-box, public 51820/udp; a backup instance on daniel-pi0, public 51822/udp). Cloudflare-fronted public ingress via Traefik on daniel-box. daniel-pi0 is LAN-only except that WireGuard port",
       "CI/CD deploy targets: GitHub Actions (.github/workflows/ci.yml) on PR and push to master, plus a GitOps deploy — after master CI passes, `promote` and Flux apply each k3s change to the cluster, the host packages carry each host-plane change, and `land.sh` follows the deploy and verifies the changed services",
       {{/* The single most consequential fact for this environment, and the built-in rules cannot
            infer it: the classifier's Git Push Destination exception explicitly blesses pushes to

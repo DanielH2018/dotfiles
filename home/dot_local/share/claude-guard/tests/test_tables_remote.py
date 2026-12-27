@@ -11,8 +11,8 @@ from claude_guard.tables import (
     TRUSTED_SSH_HOSTS,
 )
 
-# allow-daniel-server.sh:93. Both hosts that case arm names.
-TRUSTED_SSH_HOSTS_MUST_CONTAIN = frozenset({"daniel-server", "daniel-pi"})
+# allow-daniel-server.sh:93. The hosts that case arm names, the Pi under both its names.
+TRUSTED_SSH_HOSTS_MUST_CONTAIN = frozenset({"daniel-server", "daniel-pi", "daniel-pi0"})
 
 # allow-readonly-remote.sh:157-164. A representative slice: a bare verb, a hardware-inspection
 # verb, and a log-reading verb — not the whole 68-entry list, which would just restate it.
@@ -30,12 +30,12 @@ REMOTE_READONLY_VERBS_MUST_NOT_CONTAIN = frozenset(
 )
 
 
-def test_trusted_ssh_hosts_contains_both_hosts():
+def test_trusted_ssh_hosts_contains_each_host():
     assert TRUSTED_SSH_HOSTS_MUST_CONTAIN <= TRUSTED_SSH_HOSTS
 
 
-def test_trusted_ssh_hosts_has_exactly_two_members():
-    # Not a count that can silently grow: the two named hosts and nothing else.
+def test_trusted_ssh_hosts_has_no_other_member():
+    # Not a count that can silently grow: the named hosts and nothing else.
     assert TRUSTED_SSH_HOSTS == TRUSTED_SSH_HOSTS_MUST_CONTAIN
 
 

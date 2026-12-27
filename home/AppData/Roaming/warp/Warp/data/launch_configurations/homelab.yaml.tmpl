@@ -43,11 +43,11 @@ windows:
           commands:
             - exec: ssh daniel-server
         group: 1
-      - title: daniel-pi
+      - title: daniel-pi0
         layout:
           cwd: {{ .chezmoi.homeDir }}
           commands:
-            - exec: ssh daniel-pi
+            - exec: ssh daniel-pi0
         group: 2
       - title: Windows
         layout:
@@ -60,7 +60,7 @@ windows:
       - name: daniel-server
         color: green
         collapsed: true
-      - name: daniel-pi
+      - name: daniel-pi0
         color: yellow
         collapsed: true
       - name: Windows
