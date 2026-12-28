@@ -142,7 +142,7 @@
     "unasked": {
       "append_values": "an edit in place, which the file's version history keeps",
       "batch_clear_values": "an edit in place, which the file's version history keeps",
-      "copy_sheet_to_another_spreadsheet": "an edit in place, which the file's version history keeps",
+      "copy_sheet_to_another_spreadsheet": "adds a sheet and changes no existing one",
       "insert_dimension": "an edit in place, which the file's version history keeps",
       "update_formulas": "an edit in place, which the file's version history keeps",
       "update_spreadsheet": "an edit in place, which the file's version history keeps",
