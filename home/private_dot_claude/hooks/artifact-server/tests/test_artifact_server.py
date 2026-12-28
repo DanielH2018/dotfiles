@@ -570,6 +570,50 @@ class TestServing:
     def test_responses_are_marked_noindex(self, client):
         assert self.get(client, "/")[2]["X-Robots-Tag"] == "noindex, nofollow"
 
+    @pytest.mark.parametrize("name", ["plan.html", "chart.svg"])
+    def test_a_sandboxed_trees_files_open_in_an_origin_of_their_own(
+        self, client, root, monkeypatch, name
+    ):
+        monkeypatch.setattr(srv.Handler, "sandboxed_hosts", frozenset({"agent"}))
+        (root / "agent").mkdir()
+        write(root, "agent", name, "<p>x")
+        write(root, "daniel-box", name, "<p>x")
+        policy = self.get(client, f"/a/agent/{name}")[2]["Content-Security-Policy"]
+        assert policy == srv.SANDBOX_DIRECTIVE
+        assert "allow-same-origin" not in policy
+        own = self.get(client, f"/a/daniel-box/{name}")[2]
+        assert "Content-Security-Policy" not in own
+
+    def test_a_sandboxed_page_carries_the_outline_inline_and_no_star(
+        self, client, root, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(srv.Handler, "sandboxed_hosts", frozenset({"agent"}))
+        monkeypatch.setattr(srv.Handler, "stars", srv.StarStore(tmp_path / "stars"))
+        (root / "agent").mkdir()
+        write(root, "agent", "plan.html", "<p>x</body>")
+        write(root, "daniel-box", "plan.html", "<p>x</body>")
+        body = self.get(client, "/a/agent/plan.html")[1].decode()
+        assert body == f"<p>x<script>{srv.OUTLINE_JS}</script></body>"
+        own = self.get(client, "/a/daniel-box/plan.html")[1]
+        assert b'src="/api/outline.js"' in own
+        assert b'src="/api/star.js"' in own
+
+    def test_every_response_carries_the_configured_policy(
+        self, client, root, monkeypatch
+    ):
+        monkeypatch.setattr(srv.Handler, "content_policy", "default-src 'self'")
+        monkeypatch.setattr(srv.Handler, "sandboxed_hosts", frozenset({"agent"}))
+        (root / "agent").mkdir()
+        write(root, "agent", "plan.html", "<p>x")
+        for path in ("/", "/a/daniel-box/gone.html"):
+            headers = self.get(client, path)[2]
+            assert headers["Content-Security-Policy"] == "default-src 'self'"
+        headers = self.get(client, "/a/agent/plan.html")[2]
+        assert (
+            headers["Content-Security-Policy"]
+            == f"default-src 'self'; {srv.SANDBOX_DIRECTIVE}"
+        )
+
     def test_query_string_is_ignored_when_routing(self, client, root):
         write(root, "daniel-box", "a.html", "<title>A</title>")
         assert self.get(client, "/a/daniel-box/a.html?v=1")[0] == 200

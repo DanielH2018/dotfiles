@@ -35,6 +35,10 @@ contents panel from the page's h2/h3 headings, and, when a star list is configur
 `<script src="/api/star.js">` tag, so the page can be starred where it is read. The file on
 disk is never changed, so a copied artifact carries neither.
 
+A file from a tree in ARTIFACTS_SANDBOXED_HOSTS opens in an origin of its own, set by the
+`sandbox` directive of its Content-Security-Policy. Such a page loads nothing from this
+server, so it carries the outline inline and no star button; the GUI still stars it.
+
 Four siblings ship beside this one: `artifact_meta.py` holds the taxonomy and the metadata
 parsers, `_gui_html.py` the page served at `/`, `_page_scripts.py` the scripts every served
 HTML artifact loads, and `host_guard.py` the Host and Origin checks.
@@ -56,6 +60,10 @@ ARTIFACTS_BIND=0.0.0.0.
   the GUI filters and sorts on it. The filter hides when no artifact carries one.
 - ARTIFACTS_STARS_READONLY=1 shows the star list without letting the GUI change it.
   serve-artifacts.sh sets it on the k3s nodes, where the cluster's browser owns the list.
+- ARTIFACTS_SANDBOXED_HOSTS names the host trees whose files open in an origin of their own.
+- ARTIFACTS_CONTENT_POLICY is the Content-Security-Policy every response carries. A sandboxed
+  tree's files carry it with the `sandbox` directive added. A proxy in front must not set the
+  header itself, or it replaces this one.
 - ARTIFACTS_TRASH=1 lets the GUI move a LOCAL_HOST artifact into `<tree>/.trash/` and back
   (Trash). A file under `.trash/` is indexed with `trashed: true` and its original path.
   The pod never sets it, and mounts every tree read-only.
@@ -105,6 +113,17 @@ RETENTION_DAYS = int(os.environ.get("ARTIFACTS_RETENTION_DAYS", "90"))
 # Comma-separated host trees a sweep prunes; only these show a prune date on the star button.
 SWEPT_HOSTS = frozenset(
     h for h in os.environ.get("ARTIFACTS_SWEPT_HOSTS", "").split(",") if h
+)
+# Comma-separated host trees whose files open in an origin of their own.
+SANDBOXED_HOSTS = frozenset(
+    h for h in os.environ.get("ARTIFACTS_SANDBOXED_HOSTS", "").split(",") if h
+)
+# The Content-Security-Policy every response carries. Empty sends none.
+CONTENT_POLICY = os.environ.get("ARTIFACTS_CONTENT_POLICY", "")
+# Scripts run, and a link may open a tab that is not itself sandboxed, so the site it leads to
+# works. Without `allow-same-origin` the page's origin is opaque.
+SANDBOX_DIRECTIVE = (
+    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
 )
 # Inside each host's tree, so retention-sweep's `~/.claude/artifacts/**/*` row ages trashed
 # files out like any other. Trash touches the mtime, which gives each one the whole window to restore.
@@ -547,13 +566,18 @@ def add_phone_head(body: bytes) -> bytes:
     return body[: head.end()] + tags + body[head.end() :]
 
 
-def add_page_scripts(body: bytes, host: str, rel: str, *, star: bool) -> bytes:
+def add_page_scripts(
+    body: bytes, host: str, rel: str, *, star: bool, sandboxed: bool = False
+) -> bytes:
     """Inserts the outline's script tag, and the star button's when `star`, into an HTML page.
 
-    The tags go before the page's last `</body>`, or at the end when it has none.
+    The tags go before the page's last `</body>`, or at the end when it has none. A sandboxed
+    page gets the outline inline and no star button, because it cannot call this server.
     """
     tags = '<script src="/api/outline.js" defer></script>'
-    if star:
+    if sandboxed:
+        tags = f"<script>{OUTLINE_JS}</script>"
+    elif star:
         tags += (
             f'<script src="/api/star.js" data-host="{html.escape(host)}" '
             f'data-path="{html.escape(rel)}" defer></script>'
@@ -578,6 +602,8 @@ class Handler(BaseHTTPRequestHandler):
         stars: The star list POST /api/star changes; None turns starring off.
         trash: The tree POST /api/trash and /api/restore change; None turns trash off.
         swept_hosts: The host trees whose star button reports a prune date.
+        sandboxed_hosts: The host trees whose files open in an origin of their own.
+        content_policy: The Content-Security-Policy every response carries; empty sends none.
         allowed_origins: The origins every request's Host and Origin must match; empty
             refuses every request.
     """
@@ -587,6 +613,8 @@ class Handler(BaseHTTPRequestHandler):
     stars: StarStore | None = None
     trash: Trash | None = None
     swept_hosts: frozenset[str] = SWEPT_HOSTS
+    sandboxed_hosts: frozenset[str] = SANDBOXED_HOSTS
+    content_policy: str = CONTENT_POLICY
     allowed_origins: tuple[Allowed, ...] = ()
 
     # `format` shadows the builtin, and is the parameter name BaseHTTPRequestHandler.log_message
@@ -597,7 +625,13 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} {format % args}", flush=True)
 
     def _send(
-        self, status: int, body: bytes, ctype: str, extra: dict | None = None
+        self,
+        status: int,
+        body: bytes,
+        ctype: str,
+        extra: dict | None = None,
+        *,
+        sandboxed: bool = False,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
@@ -606,6 +640,9 @@ class Handler(BaseHTTPRequestHandler):
         # search engines even if the route is ever widened.
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
+        policy = [self.content_policy, SANDBOX_DIRECTIVE if sandboxed else ""]
+        if any(policy):
+            self.send_header("Content-Security-Policy", "; ".join(filter(None, policy)))
         for key, value in (extra or {}).items():
             self.send_header(key, value)
         self.end_headers()
@@ -865,16 +902,24 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self._no_artifact()
             return
+        sandboxed = host in self.sandboxed_hosts
         ctype = CONTENT_TYPES.get(target.suffix.lower(), "application/octet-stream")
         if ctype.startswith("text/html"):
             body = add_phone_head(body)
-            body = add_page_scripts(body, host, rel, star=self.stars is not None)
+            body = add_page_scripts(
+                body,
+                host,
+                rel,
+                star=self.stars is not None,
+                sandboxed=sandboxed,
+            )
         st = target.stat()
         self._send(
             200,
             body,
             ctype,
             {"Last-Modified": self.date_time_string(int(st.st_mtime))},
+            sandboxed=sandboxed,
         )
 
 
