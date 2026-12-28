@@ -10,14 +10,14 @@
     {{/* The window retention-sweep's G20 and G21 rows prune ~/.claude/artifacts and its
          state registry by, in days. A timer runs the sweep and never sees this block, so
          the sweeper reads this file's env directly; the environment wins when both set it.
-         Without either, the manifest's cap of 30d applies. A week is right for a scratch
+         Without either, the manifest's cap of 90d applies. A week is right for a scratch
          page but too short for a findings write-up or an audit that gets cited weeks after
-         the work landed. 30 keeps a month of reports reachable from a link pasted into a PR.
+         the work landed. 90 keeps a quarter of reports reachable from a link pasted into a PR.
 
          The clock runs from last modification, so an artifact that keeps being republished
-         never expires. The sweep deletes a file once it is 30 full days old. Set to 0 to
+         never expires. The sweep deletes a file once it is 90 full days old. Set to 0 to
          disable both rows. */}}
-    "CLAUDE_ARTIFACT_RETENTION_DAYS": "30",
+    "CLAUDE_ARTIFACT_RETENTION_DAYS": "90",
 {{ if ne .chezmoi.os "windows" }}
     {{/* The Bash tool's shell, pinned so it matches the shell every hook and script here is
          written for; without it Claude Code picks the login shell, which is zsh. Its PATH comes

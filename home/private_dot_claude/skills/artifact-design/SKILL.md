@@ -49,7 +49,7 @@ license to also rewrite phrasing, resize headers, or "improve" parts nobody aske
 
 `retention-sweep` (manifest row G20, run hourly by a timer) deletes an artifact once
 it goes `CLAUDE_ARTIFACT_RETENTION_DAYS` without an update. `settings.base.json` sets
-that to 30 days. A doc that keeps getting
+that to 90 days. A doc that keeps getting
 updated as work lands stays put, and an abandoned one clears itself out. Executable
 files in the artifacts directory are never pruned — a generated script is a tool, not
 a report. If you write one there, `chmod +x` it or it will age out with the docs.

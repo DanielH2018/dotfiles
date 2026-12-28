@@ -1155,8 +1155,10 @@ test('the real manifest\'s G20 and G21 keep every rule the prune hook had', () =
   assert.strictEqual(rows.G21.path, '~/.claude/logs/artifact-state/**/*');
   for (const id of ['G20', 'G21']) {
     assert.strictEqual(rows[id].rule, 'prune-age');
-    assert.strictEqual(rows[id].cap, '30d');
+    assert.strictEqual(rows[id].cap, '90d');
     assert.strictEqual(rows[id].cap_env, 'CLAUDE_ARTIFACT_RETENTION_DAYS');
     assert.strictEqual(rows[id].files_only, true, `${id} must never remove a directory as one tree`);
   }
+  const settings = fs.readFileSync(srcPath('.chezmoitemplates', 'settings.base.json'), 'utf8');
+  assert.match(settings, /"CLAUDE_ARTIFACT_RETENTION_DAYS": "90"/, 'the env value, which wins, equals the cap');
 });

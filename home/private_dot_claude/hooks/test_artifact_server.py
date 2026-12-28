@@ -229,7 +229,7 @@ def main():
         )
         check(
             "the index carries the retention window the GUI footer names",
-            index.get("retention_days") == 30,
+            index.get("retention_days") == 90,
         )
 
         stars_file = os.path.join(tmp, "stars.txt")
@@ -262,10 +262,10 @@ def main():
         os.utime(plan, (0, 1_800_000_000))
         artifact_server.Handler.swept_hosts = frozenset({HOST})
         body = get(base, f"/api/star?host={HOST}&path=plan.html")[1]
-        # 1_800_000_000 is 2027-01-15T08:00:00Z; the default retention adds 30 days.
+        # 1_800_000_000 is 2027-01-15T08:00:00Z; the default retention adds 90 days.
         check(
             "GET /api/star on a swept tree reports the prune date",
-            json.loads(body)["prunes_at"] == "2027-02-14T08:00:00+00:00",
+            json.loads(body)["prunes_at"] == "2027-04-15T08:00:00+00:00",
         )
         artifact_server.Handler.swept_hosts = frozenset()
         swept = frozenset({HOST})

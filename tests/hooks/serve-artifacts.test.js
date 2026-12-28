@@ -128,7 +128,7 @@ test('the host counts as swept only while the sweep timer is enabled, and a chan
     const f = fixture(t);
     f.run({ TIMER_RC: '1' });
     const [first] = await f.waitForStarts(1);
-    assert.match(first, / 30 swept=$/, 'a disabled or unavailable timer prunes nothing');
+    assert.match(first, / 90 swept=$/, 'a disabled or unavailable timer prunes nothing');
 
     f.run({ TIMER_RC: '0', CLAUDE_ARTIFACT_RETENTION_DAYS: '7' });
     const lines = await f.waitForStarts(2);
@@ -139,5 +139,5 @@ test('a retention window the sweep refuses leaves the host unswept', { skip }, a
   const f = fixture(t);
   f.run({ TIMER_RC: '0', CLAUDE_ARTIFACT_RETENTION_DAYS: '0' });
   const [first] = await f.waitForStarts(1);
-  assert.match(first, / 30 swept=$/);
+  assert.match(first, / 90 swept=$/);
 });

@@ -50,10 +50,10 @@ STARS_READONLY=0
 # The star button counts down to the prune, so name this host's tree as swept only where the
 # sweep runs: its timer is enabled and its window is a positive number of days. The sweep
 # prunes nothing on 0 or a non-number. Without systemctl (macOS) the host counts as unswept.
-RETENTION_DAYS="${CLAUDE_ARTIFACT_RETENTION_DAYS:-30}"
+RETENTION_DAYS="${CLAUDE_ARTIFACT_RETENTION_DAYS:-90}"
 SWEPT_HOSTS=""
 if [[ ! "$RETENTION_DAYS" =~ ^[1-9][0-9]*$ ]]; then
-  RETENTION_DAYS=30
+  RETENTION_DAYS=90
 elif systemctl --user is-enabled --quiet retention-sweep.timer 2>/dev/null; then
   SWEPT_HOSTS="$HOST"
 fi

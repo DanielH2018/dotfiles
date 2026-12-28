@@ -26,8 +26,8 @@ ARTIFACTS_TRASH=1 it also writes the local host's own tree, and only to move a f
 `.trash/` or back.
 
 The index is built ON REQUEST and cached against a signature of (path, mtime, size) for
-every file under ROOT. It is not built on a timer: retention-sweep deletes artifacts after
-30 days, so a timer-built index serves links to files that are already gone. Building on
+every file under ROOT. It is not built on a timer: retention-sweep deletes old artifacts,
+so a timer-built index serves links to files that are already gone. Building on
 request cannot. ~50 files parse in single-digit milliseconds.
 
 Each HTML artifact is served with an added `<script src="/api/outline.js">` tag, which draws a
@@ -101,13 +101,13 @@ STARS_FILE = os.environ.get("ARTIFACTS_STARS_FILE", "")
 STARS_READONLY = os.environ.get("ARTIFACTS_STARS_READONLY", "") == "1"
 TRASH_ENABLED = os.environ.get("ARTIFACTS_TRASH", "") == "1"
 # Days without an update before retention-sweep deletes an artifact.
-RETENTION_DAYS = int(os.environ.get("ARTIFACTS_RETENTION_DAYS", "30"))
+RETENTION_DAYS = int(os.environ.get("ARTIFACTS_RETENTION_DAYS", "90"))
 # Comma-separated host trees a sweep prunes; only these show a prune date on the star button.
 SWEPT_HOSTS = frozenset(
     h for h in os.environ.get("ARTIFACTS_SWEPT_HOSTS", "").split(",") if h
 )
 # Inside each host's tree, so retention-sweep's `~/.claude/artifacts/**/*` row ages trashed
-# files out like any other. Trash touches the mtime, which gives each one 30 days to restore.
+# files out like any other. Trash touches the mtime, which gives each one the whole window to restore.
 TRASH_DIR = ".trash"
 # Comma-separated origins whose Host and Origin this server answers to (host_guard.py).
 # Behind a reverse proxy, list every name the proxy forwards with its Host intact.

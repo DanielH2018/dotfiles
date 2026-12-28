@@ -59,7 +59,7 @@ def publish_artifact() -> None:
     """Copy the vault HTML into ~/.claude/artifacts, where the artifact server serves it.
 
     Copies on every run, unchanged hash included, because the artifact prune deletes a
-    file left unmodified for 30 days. Skips a host without an artifacts directory
+    file left unmodified for the retention window. Skips a host without an artifacts directory
     rather than creating one.
     """
     if not ARTIFACT_HTML.parent.is_dir():

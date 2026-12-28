@@ -293,8 +293,8 @@ class TestStarOnArtifactPage:
         conn = serve(stars, swept_hosts=frozenset({"daniel-box"}))
         conn.request("GET", "/api/star?host=daniel-box&path=plan.html")
         body = json.loads(conn.getresponse().read())
-        # 1_800_000_000 is 2027-01-15T08:00:00Z; the default retention adds 30 days.
-        assert body["prunes_at"] == "2027-02-14T08:00:00+00:00"
+        # 1_800_000_000 is 2027-01-15T08:00:00Z; the default retention adds 90 days.
+        assert body["prunes_at"] == "2027-04-15T08:00:00+00:00"
 
     def test_get_star_on_a_read_only_store_reports_not_writable(self, get, root, stars):
         write(root, "daniel-box", "plan.html")
