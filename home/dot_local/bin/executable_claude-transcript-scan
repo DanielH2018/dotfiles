@@ -663,9 +663,9 @@ class Scanner:
 
     # A zero row says that the period from its fifth column to its stamp was not scanned
     # in full. Clean scans add up to one unbroken covered period, kept beside the marker,
-    # and a zero row goes once that period holds the row's whole period. A later daily
-    # run does not reach back over a failed daily run, so that row stays, as does a row
-    # with no fifth column. --clear-pending removes those. A --session run reads one
+    # and a zero row goes once that period holds the row's whole period. A later daily run
+    # does not reach back over a failed daily run, so that row stays, as does a row with
+    # no fifth column. --clear-pending removes those. A --session run reads one
     # transcript and --no-loki skips a store, so neither covers a period.
     def record_covered(self):
         skipped_loki = not self.loki and self.loki_skip_why == "--no-loki"
