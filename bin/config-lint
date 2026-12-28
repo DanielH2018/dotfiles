@@ -17,8 +17,8 @@
  *   - agent files under agents/ whose frontmatter sets `allowed-tools:`, the
  *     skill key; Claude Code ignores it in an agent, which then gets every tool
  *   - `mcp__<server>__<tool>` permission rules against bin/lib/mcp-tools.json, the
- *     tools each listed server exposes: a rule naming any other tool, and a write
- *     tool without an ask rule or with an allow rule
+ *     tools each listed server exposes: a rule naming any other tool, a write tool
+ *     without an ask rule or with an allow rule, and a tool on two of its lists
  *
  * Usage: bin/config-lint [rootDir] [--strict] [--json]
  *   rootDir  config dir to audit (default: ~/.claude)
@@ -324,28 +324,33 @@ function findAgentAllowedTools(files) {
  *
  * A rule for a server the snapshot does not list is skipped, as is a server-wide rule
  * (`mcp__<server>` or a `*` tool). Reports, as should-fix, a rule that names a tool the server
- * does not expose, a write tool with no ask rule, and a write tool with an allow rule.
+ * does not expose, a write tool with no ask rule, a write tool with an allow rule, and a
+ * tool on more than one list. `unasked` maps each write tool that needs no ask rule to the
+ * reason.
  *
  * @param {{allow?: !Array<string>, ask?: !Array<string>, deny?: !Array<string>}} permissions
- * @param {!Object<string, {read: !Array<string>, write: !Array<string>}>} tools
+ * @param {!Object<string, {read: !Array<string>, write: !Array<string>,
+ *     unasked: (!Object<string, string>|undefined)}>} tools
  * @return {!Array<{sev: string, area: string, msg: string}>}
  */
 function checkMcpRules(permissions, tools) {
     const findings = [];
     const add = (msg) => findings.push({ sev: "should-fix", area: "mcp", msg });
     const named = { allow: new Set(), ask: new Set() };
+    const listed = ({ read, write, unasked = {} }) => [...read, ...write, ...Object.keys(unasked)];
     for (const list of ["allow", "ask", "deny"]) {
         for (const rule of permissions[list] || []) {
             const m = /^mcp__(.+?)__(.+)$/.exec(rule);
             if (!m || !tools[m[1]] || m[2].includes("*")) continue;
             const [, server, tool] = m;
-            const known = tools[server].read.includes(tool) || tools[server].write.includes(tool);
-            if (!known) add(`${list} rule names a tool ${server} does not expose: ${rule}`);
+            if (!listed(tools[server]).includes(tool)) add(`${list} rule names a tool ${server} does not expose: ${rule}`);
             if (named[list]) named[list].add(rule);
         }
     }
-    for (const [server, { write }] of Object.entries(tools)) {
-        for (const tool of write) {
+    for (const [server, lists] of Object.entries(tools)) {
+        const twice = listed(lists).filter((tool, i, all) => all.indexOf(tool) !== i);
+        for (const tool of twice) add(`${server} lists a tool twice: ${tool}`);
+        for (const tool of lists.write) {
             const rule = `mcp__${server}__${tool}`;
             if (!named.ask.has(rule)) add(`write tool has no ask rule: ${rule}`);
             if (named.allow.has(rule)) add(`write tool is allowed without a prompt: ${rule}`);

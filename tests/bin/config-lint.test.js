@@ -304,6 +304,17 @@ test("checkMcpRules reports a write tool without an ask rule, and one that is al
   ]);
 });
 
+test("checkMcpRules asks no rule of an unasked tool, and knows its name", () => {
+  const tools = { gg: { read: [], write: [], unasked: { label_thing: "undone with one call" } } };
+  assert.deepStrictEqual(m.checkMcpRules({ deny: ["mcp__gg__label_thing"] }, tools), []);
+});
+
+test("checkMcpRules reports a tool on two lists", () => {
+  const tools = { gg: { read: ["label_thing"], write: [], unasked: { label_thing: "undone with one call" } } };
+  const msgs = m.checkMcpRules({}, tools).map((f) => f.msg);
+  assert.deepStrictEqual(msgs, ["gg lists a tool twice: label_thing"]);
+});
+
 test("checkMcpRules skips servers the snapshot does not list and server-wide rules", () => {
   const findings = m.checkMcpRules({
     allow: ["mcp__other__anything", "mcp__gg__*", "Bash(ls)"],

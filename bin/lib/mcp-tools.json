@@ -27,6 +27,7 @@
       "assign_internal_incident",
       "assign_public_incident",
       "create_internal_incident_code_fix_request",
+      "create_public_incident_share_link",
       "edit_internal_incident_comment",
       "edit_public_incident_comment",
       "generate_honeytoken",
@@ -38,6 +39,7 @@
       "reopen_public_incident",
       "resolve_internal_incident",
       "resolve_public_incident",
+      "revoke_public_incident_share_link",
       "revoke_secret",
       "scan_secrets",
       "set_internal_incident_severity",
@@ -45,5 +47,190 @@
       "unassign_internal_incident",
       "unassign_public_incident"
     ]
+  },
+  "claude_ai_Gmail": {
+    "read": [
+      "download_gmail_attachment",
+      "get_draft",
+      "get_message",
+      "get_thread",
+      "list_drafts",
+      "list_labels",
+      "search_threads"
+    ],
+    "write": [
+      "apply_sensitive_message_label",
+      "apply_sensitive_thread_label",
+      "delete_draft",
+      "delete_label",
+      "forward",
+      "mark_message_spam",
+      "mark_thread_spam",
+      "reply",
+      "send_message",
+      "trash_message",
+      "trash_thread"
+    ],
+    "unasked": {
+      "create_draft": "a draft stays in the mailbox until a send tool runs",
+      "create_label": "a label change is undone with one more call",
+      "label_message": "a label change is undone with one more call",
+      "label_thread": "a label change is undone with one more call",
+      "unlabel_message": "a label change is undone with one more call",
+      "unlabel_thread": "a label change is undone with one more call",
+      "unmark_message_spam": "puts mail back",
+      "unmark_thread_spam": "puts mail back",
+      "untrash_message": "puts mail back",
+      "untrash_thread": "puts mail back",
+      "update_draft": "a draft stays in the mailbox until a send tool runs",
+      "update_label": "a label change is undone with one more call",
+      "update_message_labels": "a label change is undone with one more call"
+    }
+  },
+  "claude_ai_Google_Calendar": {
+    "read": [
+      "get_event",
+      "list_calendars",
+      "list_events",
+      "search_events",
+      "suggest_time"
+    ],
+    "write": [
+      "create_event",
+      "delete_event",
+      "respond_to_event",
+      "update_event"
+    ]
+  },
+  "claude_ai_Google_Docs": {
+    "read": [
+      "read_doc"
+    ],
+    "write": [
+      "update_doc"
+    ]
+  },
+  "claude_ai_Google_Drive": {
+    "read": [
+      "download_file_content",
+      "get_file_metadata",
+      "get_file_permissions",
+      "get_shared_drive_metadata",
+      "list_file_revisions",
+      "list_recent_files",
+      "list_shared_drives",
+      "read_file_content",
+      "search_files"
+    ],
+    "write": [
+      "copy_file",
+      "request_access",
+      "share_file",
+      "trash_file",
+      "update_file"
+    ],
+    "unasked": {
+      "create_file": "adds a file and changes none"
+    }
+  },
+  "claude_ai_Google_Sheets": {
+    "read": [
+      "get_spreadsheet",
+      "get_values"
+    ],
+    "write": [],
+    "unasked": {
+      "append_values": "an edit in place, which the file's version history keeps",
+      "batch_clear_values": "an edit in place, which the file's version history keeps",
+      "copy_sheet_to_another_spreadsheet": "an edit in place, which the file's version history keeps",
+      "insert_dimension": "an edit in place, which the file's version history keeps",
+      "update_formulas": "an edit in place, which the file's version history keeps",
+      "update_spreadsheet": "an edit in place, which the file's version history keeps",
+      "update_values": "an edit in place, which the file's version history keeps"
+    }
+  },
+  "claude_ai_Google_Slides": {
+    "read": [
+      "read_presentation",
+      "read_slide_page",
+      "read_slide_page_thumbnail"
+    ],
+    "write": [],
+    "unasked": {
+      "update_presentation": "an edit in place, which the file's version history keeps"
+    }
+  },
+  "claude_ai_Microsoft_365": {
+    "read": [
+      "get_granted_scopes",
+      "get_me",
+      "outlook_calendar_search",
+      "outlook_email_search",
+      "read_resource",
+      "search_people",
+      "sharepoint_folder_search",
+      "sharepoint_search"
+    ],
+    "write": [
+      "outlook_batch_delete_messages",
+      "outlook_create_event",
+      "outlook_delete_draft",
+      "outlook_delete_event",
+      "outlook_delete_label",
+      "outlook_forward_mail",
+      "outlook_respond_to_event",
+      "outlook_send_draft",
+      "outlook_send_mail",
+      "outlook_trash_thread",
+      "outlook_update_event",
+      "sharepoint_copy_item",
+      "sharepoint_delete_item",
+      "sharepoint_move_item",
+      "sharepoint_update_file",
+      "sharepoint_upload_file"
+    ],
+    "unasked": {
+      "outlook_batch_modify_labels": "a label change is undone with one more call",
+      "outlook_create_draft": "a draft stays in the mailbox until a send tool runs",
+      "outlook_create_label": "a label change is undone with one more call",
+      "outlook_create_reply_all_draft": "a draft stays in the mailbox until a send tool runs",
+      "outlook_create_reply_draft": "a draft stays in the mailbox until a send tool runs",
+      "outlook_modify_labels": "a label change is undone with one more call",
+      "outlook_modify_thread_labels": "a label change is undone with one more call",
+      "outlook_untrash_thread": "puts mail back",
+      "outlook_update_draft": "a draft stays in the mailbox until a send tool runs",
+      "outlook_update_label": "a label change is undone with one more call",
+      "sharepoint_create_folder": "changes a name or adds an empty folder",
+      "sharepoint_rename_item": "changes a name or adds an empty folder"
+    }
+  },
+  "claude_ai_Obsidian_Vault": {
+    "read": [
+      "backlinks",
+      "list_folder",
+      "read_note",
+      "recent_notes",
+      "search"
+    ],
+    "write": [],
+    "unasked": {
+      "append_to_note": "a second call or the device history undoes the edit (server repo, ADR 0049)",
+      "create_note": "a second call or the device history undoes the edit (server repo, ADR 0049)",
+      "move_note": "a second call or the device history undoes the edit (server repo, ADR 0049)",
+      "replace_section": "a second call or the device history undoes the edit (server repo, ADR 0049)"
+    }
+  },
+  "terminal": {
+    "read": [
+      "list_terminal_tabs",
+      "read_terminal"
+    ],
+    "write": [
+      "run_in_terminal"
+    ],
+    "unasked": {
+      "open_terminal_tab": "opens or closes a tab and types no command",
+      "stop_terminal_tab": "opens or closes a tab and types no command"
+    }
   }
 }
