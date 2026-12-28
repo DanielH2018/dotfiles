@@ -98,7 +98,8 @@ add() { put "$@"; end_seg; }
 # writes the marker, which stays until the operator answers with
 # `claude-transcript-scan --clear-pending` (after a rotation) or `--accept-baseline`, which lists
 # the fingerprints in this file's fourth column; `--through <timestamp>` then baselines the rows
-# up to that stamp without rescanning.
+# up to that stamp without rescanning. The scanner drops a zero-count row by itself once clean
+# scans cover the period it names.
 #
 # Two record types share the file, both `ts \t count \t detail`. A positive count is a number of
 # distinct findings, never counted twice, so the sum below is a distinct total. A zero count is a

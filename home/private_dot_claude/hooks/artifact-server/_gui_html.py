@@ -1,4 +1,4 @@
-"""The GUI artifact_server.py serves at `/`, and the favicon.
+"""The GUI artifact_server.py serves at `/`, the page for a missing report, and the favicon.
 
 Raw strings, no Python logic. It is a module rather than a `.html` file so that the pod
 needs only the ConfigMap keys it already mounts — a separate asset would need its own key,
@@ -346,6 +346,25 @@ $("list").addEventListener("click", e => {
 load();
 </script>
 </body></html>
+"""
+
+# __RETENTION_DAYS__ is filled in by artifact_server.render_gone.
+GONE_HTML = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report gone</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.ico">
+<style>
+body{margin:0;background:#1e1e2e;color:#cdd6f4;
+font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:40px 24px}
+h1{margin:0 0 12px;font-size:18px;letter-spacing:.3px}
+p{color:#a6adc8}a{color:#89b4fa}
+</style></head><body><main>
+<h1>This report is gone</h1>
+<p>Reports are removed after __RETENTION_DAYS__ days without an update.</p>
+<p><a href="/">See all reports</a></p>
+</main></body></html>
 """
 
 FAVICON_SVG = r"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#38bdf8" d="M4 4V22H20V24H4C2.9 24 2 23.1 2 22V4H4M15 7H20.5L15 1.5V7M8 0H16L22 6V18C22 19.11 21.11 20 20 20H8C6.89 20 6 19.1 6 18V2C6 .89 6.89 0 8 0M17 16V14H8V16H17M20 12V10H8V12H20Z"/></svg>

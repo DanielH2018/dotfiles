@@ -73,6 +73,16 @@ class TestParseHtml:
         assert tax.parse_html("<title>a &amp; b</title>")["title"] == "a & b"
 
 
+@pytest.mark.parametrize(
+    "parse, wrap",
+    [(tax.parse_html, "<p>{}</p>"), (tax.parse_markdown, "{}")],
+    ids=["html", "markdown"],
+)
+def test_a_long_summary_ends_at_a_word_with_an_ellipsis(parse, wrap):
+    summary = parse(wrap.format("alpha, " * 60))["summary"]
+    assert summary == "alpha, " * 33 + "alpha\u2026"
+
+
 class TestParseMarkdown:
     def test_title_from_first_heading_and_summary_from_first_prose(self):
         meta = tax.parse_markdown("# Free Tier Cloud\n\nWhat is still free.\n")
@@ -541,6 +551,21 @@ class TestServing:
 
     def test_unknown_route_is_404(self, client):
         assert self.get(client, "/nope")[0] == 404
+
+    def test_a_browser_gets_a_page_for_a_missing_report(self, client):
+        client.request(
+            "GET",
+            "/a/daniel-box/%3Cscript%3E.html",
+            headers={"Accept": "text/html,*/*"},
+        )
+        res = client.getresponse()
+        body = res.read()
+        assert res.status == 404
+        assert res.getheader("Content-Type").startswith("text/html")
+        assert f"after {srv.RETENTION_DAYS} days".encode() in body
+        assert b'href="/"' in body
+        assert b"<script" not in body
+        assert self.get(client, "/a/daniel-box/gone.html")[1] == b"not found\n"
 
     def test_responses_are_marked_noindex(self, client):
         assert self.get(client, "/")[2]["X-Robots-Tag"] == "noindex, nofollow"

@@ -1166,6 +1166,45 @@ test('--through alone, or with a value that is not a marker stamp, is a usage er
   assert.strictEqual(fs.existsSync(sb.baseline), false, 'nothing is baselined');
 });
 
+// A zero row's fifth column is where the period it failed to cover begins.
+const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString().replace(/\.\d+Z$/, 'Z');
+const zeroRow = (from, to) => `${hoursAgo(to)}\t0\t1 source(s) failed to scan: loki\t\t${hoursAgo(from)}`;
+const markerRows = (sb) => fs.readFileSync(sb.pending, 'utf8').trim().split('\n');
+
+test('a clean scan drops the could-not-scan row it covers and keeps the finding row', { skip }, () => {
+  const sb = sandbox();
+  const payload = lokiPayload({ prompt: 'ordinary text' });
+  assert.strictEqual(run(['--loki', '--since', '2'], sb, stubOtelqFailingNewest(sb, payload)).status, 3);
+  const finding = `${hoursAgo(1)}\t1\t${sb.log}\tgithub-pat:new.jsonl:bbbbbbbbbbbbbbbb`;
+  fs.appendFileSync(sb.pending, finding + '\n');
+  const r = run(['--loki', '--since', '3'], sb, stubOtelq(sb, payload));
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(markerRows(sb), [finding]);
+});
+
+test('a could-not-scan row stays until clean scans together cover its whole period', { skip }, () => {
+  const sb = sandbox();
+  const env = stubOtelq(sb, lokiPayload({ prompt: 'ordinary text' }));
+  fs.writeFileSync(`${sb.pending}.covered`, `${hoursAgo(40)}\t${hoursAgo(10)}\n`);
+  const startsEarlier = zeroRow(60, 50);
+  const noPeriod = `${hoursAgo(20)}\t0\t1 source(s) failed to scan: loki`;
+  fs.writeFileSync(sb.pending, [zeroRow(30, 20), startsEarlier, noPeriod].join('\n') + '\n');
+  run(['--loki', '--since', '12'], sb, env);
+  assert.deepStrictEqual(markerRows(sb), [startsEarlier, noPeriod]);
+});
+
+test('a --session scan and a --no-loki scan cover no period', { skip }, () => {
+  const sb = sandbox();
+  const env = stubOtelq(sb, lokiPayload({ prompt: 'ordinary text' }));
+  const row = zeroRow(0.5, 0.25);
+  fs.writeFileSync(sb.pending, row + '\n');
+  fs.rmSync(path.join(sb.projects, 'dirty.jsonl'));
+  assert.strictEqual(run(['--loki', '--session', path.join(sb.projects, 'clean.jsonl')], sb, env).status, 0);
+  // run() adds --no-loki to any call without --loki.
+  assert.match(run(['--since', '1'], sb).stdout, /clean — 1 source/);
+  assert.deepStrictEqual(markerRows(sb), [row], 'neither run read the whole period');
+});
+
 // --- values public by construction -------------------------------------------------------
 // The 2026-12-18 triage found every pending finding was one of these classes. Each test
 // below scans a dropped value beside one that must still fire, and checks the verdict

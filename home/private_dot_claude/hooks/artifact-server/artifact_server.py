@@ -78,7 +78,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # Flat siblings in the same directory, mounted together at /app from one ConfigMap, so a
 # plain import resolves each under `python3 /app/artifact_server.py` and under the tests'
 # path insert. None of them imports back.
-from _gui_html import FAVICON_SVG, GUI_HTML
+from _gui_html import FAVICON_SVG, GONE_HTML, GUI_HTML
 from _page_scripts import OUTLINE_JS, STAR_JS
 from artifact_meta import (
     apply_metadata,
@@ -566,6 +566,10 @@ def render_gui() -> bytes:
     return GUI_HTML.encode("utf-8")
 
 
+def render_gone() -> bytes:
+    return GONE_HTML.replace("__RETENTION_DAYS__", str(RETENTION_DAYS)).encode("utf-8")
+
+
 class Handler(BaseHTTPRequestHandler):
     """Serves the GUI, index JSON, health check and stored artifacts, and takes star toggles.
 
@@ -837,6 +841,16 @@ class Handler(BaseHTTPRequestHandler):
         }
         self._send(200, json.dumps(body).encode("utf-8"), "application/json")
 
+    def _no_artifact(self) -> None:
+        """404 for an artifact address: a page for a browser, a plain line for the rest.
+
+        The page never names what was asked for, so nothing from the request reaches it.
+        """
+        if "text/html" in self.headers.get("Accept", ""):
+            self._send(404, render_gone(), "text/html; charset=utf-8")
+        else:
+            self._send(404, b"not found\n", "text/plain; charset=utf-8")
+
     def _serve_artifact(self, rest: str) -> None:
         host, _, rel = rest.partition("/")
         # posixpath.normpath collapses `.`/`..` before safe_path resolves; both run, because
@@ -844,12 +858,12 @@ class Handler(BaseHTTPRequestHandler):
         rel = posixpath.normpath(rel).lstrip("/")
         target = safe_path(self.cache.root, host, rel)
         if target is None:
-            self._send(404, b"not found\n", "text/plain; charset=utf-8")
+            self._no_artifact()
             return
         try:
             body = target.read_bytes()
         except OSError:
-            self._send(404, b"not found\n", "text/plain; charset=utf-8")
+            self._no_artifact()
             return
         ctype = CONTENT_TYPES.get(target.suffix.lower(), "application/octet-stream")
         if ctype.startswith("text/html"):

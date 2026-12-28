@@ -23,6 +23,8 @@ from pathlib import Path
 # How much stripped body text goes into the index, so search reaches content and not just
 # titles. 2 KB per artifact keeps a ~50-file index well under a megabyte.
 EXCERPT_CHARS = int(os.environ.get("ARTIFACTS_EXCERPT_CHARS", "2000"))
+# The longest summary a list card shows.
+SUMMARY_CHARS = 240
 
 # The service names artifacts are matched against. The server repo's
 # k8s/roles/artifacts/templates/configmap.yaml.j2 renders them from containers_list,
@@ -170,6 +172,17 @@ def _clean(text: str) -> str:
     return _WS_RE.sub(" ", html.unescape(_TAG_RE.sub(" ", text))).strip()
 
 
+def _summary(text: str) -> str:
+    """`text` for a list card: past SUMMARY_CHARS, cut at a word end with an ellipsis."""
+    if len(text) <= SUMMARY_CHARS:
+        return text
+    head = text[:SUMMARY_CHARS]
+    end = head.rfind(" ")
+    # One word longer than the limit has no end to cut at.
+    cut = head[:end] if end > 0 else head[:-1]
+    return cut.rstrip(" ,;:.-(") + "\u2026"
+
+
 def strip_html(body: str) -> str:
     """Body text of an HTML document.
 
@@ -221,7 +234,7 @@ def parse_html(body: str, excerpt_chars: int = EXCERPT_CHARS) -> dict:
         # the title one line above it.
         head = meta.get("heading") or meta.get("title") or ""
         rest = text[len(head) :].strip() if head and text.startswith(head) else text
-        meta["summary"] = rest[:240].strip()
+        meta["summary"] = _summary(rest.strip())
     meta["text"] = text[:excerpt_chars]
     return meta
 
@@ -400,7 +413,7 @@ def parse_markdown(body: str) -> dict:
             break
     for ln in lines:
         if ln and not ln.startswith("#"):
-            meta["summary"] = ln[:240]
+            meta["summary"] = _summary(ln)
             break
     meta["text"] = _WS_RE.sub(" ", body)[:EXCERPT_CHARS]
     return meta

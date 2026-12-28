@@ -58,6 +58,9 @@ failed is 3 as well, unless the sources that did scan produced a new finding: th
 because a failed Loki slice must never hide a real leak found elsewhere. Either way the
 failed sources are named in the verdict and in the pending marker.
 
+That marker row has count 0, and clean scans drop it once together they cover the period it
+names: see record_covered. A row that names a finding is never dropped that way.
+
 WHY A BASELINE. The first real sweep, 2026-08-29, returned 52 findings across 82
 transcripts: 45 of them gitleaks' `generic-api-key`, which fires on a k8s `secretKeyRef:`
 field name and on a SOPS key listing as readily as on a credential. A daily unit that goes
@@ -382,8 +385,12 @@ def _json_str(s):
 
 
 # --- small shell-compat helpers  ------------------------------------------------------
+def _stamp(epoch):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+
 def _now():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return _stamp(time.time())
 
 
 def _out(msg=""):
@@ -532,7 +539,8 @@ class Scanner:
         # not close that gap either — notify-send needs a running daemon and osascript
         # needs a Mac, and a headless host has neither. So the durable alert is a FILE,
         # which the Claude Code statusline shows to the operator on every platform.
-        # Cleared by --accept-baseline or --clear-pending.
+        # A finding row is cleared by --accept-baseline or --clear-pending. A zero-count
+        # row also goes once clean scans cover its period (record_covered).
         self.pending = _env(
             "CLAUDE_TRANSCRIPT_LEAK_PENDING",
             f"{home}/.claude/logs/transcript-leaks-pending",
@@ -583,6 +591,9 @@ class Scanner:
         # This run's unbaselined fingerprints, in order, for the pending marker's dedupe
         # below.
         self.new_fps = []
+        # The window this run reads, as two marker stamps. Set once --since is checked.
+        self.window_start = ""
+        self.run_start = ""
 
     # -- arguments
     # ------------------------------------------------------------------------
@@ -642,10 +653,67 @@ class Scanner:
     # "the detector could not run" rather than the silence that is indistinguishable
     # from "clean". A partial run also lands here, and the statusline tells it apart by
     # the `failed to scan:` text in its reason, so keep that wording in `partial` below.
+    # Column 4 stays empty because it holds fingerprints. Column 5 is where the window
+    # this run did not cover begins, and is empty for --all, which has no window.
     def mark_unavailable(self, why):
         with contextlib.suppress(OSError):
             os.makedirs(_dirname(self.pending), exist_ok=True)
-        self._append(self.pending, f"{_now()}\t0\t{why}\n")
+        since = "" if self.mode == "all" else self.window_start
+        self._append(self.pending, f"{_now()}\t0\t{why}\t\t{since}\n")
+
+    # A zero row says that the period from its fifth column to its stamp was not scanned
+    # in full. Clean scans add up to one unbroken covered period, kept beside the marker,
+    # and a zero row goes once that period holds the row's whole period. A later daily
+    # run does not reach back over a failed daily run, so that row stays, as does a row
+    # with no fifth column. --clear-pending removes those. A --session run reads one
+    # transcript and --no-loki skips a store, so neither covers a period.
+    def record_covered(self):
+        skipped_loki = not self.loki and self.loki_skip_why == "--no-loki"
+        if self.mode == "one" or self.scanned == 0 or skipped_loki:
+            return
+        start, end = self.window_start, self.run_start
+        path = self.pending + ".covered"
+        try:
+            old_start, old_end = _read_lines(path)[0].split("\t")
+        except (OSError, IndexError, ValueError):
+            pass
+        else:
+            if start <= old_end and end >= old_start:
+                start, end = min(start, old_start), max(end, old_end)
+
+        def covered(row):
+            cols = row.split("\t")
+            if len(cols) < 5 or cols[1] != "0" or not cols[4]:
+                return False
+            return start <= cols[4] and cols[0] <= end
+
+        try:
+            os.makedirs(_dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(f"{start}\t{end}\n")
+            rows = [row for row in _read_lines(self.pending) if row]
+        except OSError:
+            return
+        kept = [row for row in rows if not covered(row)]
+        if len(kept) < len(rows):
+            self._replace_pending(kept)
+
+    # Rewrites the marker through a temp file, so a concurrent SessionEnd scan never
+    # reads half a marker. No rows left means no marker.
+    def _replace_pending(self, rows):
+        if not rows:
+            with contextlib.suppress(OSError):
+                os.remove(self.pending)
+            return
+        tmp = f"{self.pending}.tmp.{os.getpid()}"
+        try:
+            body = "\n".join(rows) + "\n"
+            with open(tmp, "wb") as fh:
+                fh.write(body.encode("utf-8", "surrogateescape"))
+            os.replace(tmp, self.pending)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
 
     # Counts one source as not scanned, or not scanned fully. `name` names it in the
     # verdict.
@@ -932,6 +1000,9 @@ class Scanner:
         if not re.fullmatch(r"[0-9]+", self.since_h):
             _err(f"{PROG}: --since wants whole hours")
             return 2
+        started = time.time()
+        self.run_start = _stamp(started)
+        self.window_start = _stamp(started - int(self.since_h) * 3600)
 
         # The daily run uses a narrowed ruleset; --paranoid uses gitleaks' full default
         # set. The reason is in the config file itself — `generic-api-key` matches on
@@ -1135,6 +1206,8 @@ class Scanner:
             )
             return 3
 
+        self.record_covered()
+
         # "nothing new" and "nothing found" are deliberately different sentences.
         # Collapsing them hides whether the baseline is doing any work, and a baseline
         # nobody can see is one nobody trusts — which is how it ends up suppressing
@@ -1303,21 +1376,7 @@ class Scanner:
             _err(f"{PROG}: could not write {self.baseline}; the marker is untouched")
             return 3
         # The baseline holds the fingerprints, so the marker's finding rows are done.
-        # Rewrite through a temp file so a concurrent SessionEnd scan never reads half a
-        # marker.
-        if kept:
-            tmp = f"{self.pending}.tmp.{os.getpid()}"
-            try:
-                body = "\n".join(kept) + "\n"
-                with open(tmp, "wb") as fh:
-                    fh.write(body.encode("utf-8", "surrogateescape"))
-                os.replace(tmp, self.pending)
-            except OSError:
-                with contextlib.suppress(OSError):
-                    os.remove(tmp)
-        else:
-            with contextlib.suppress(OSError):
-                os.remove(self.pending)
+        self._replace_pending(kept)
         try:
             with open(self.baseline, "rb") as fh:
                 total = fh.read().count(b"\n")
