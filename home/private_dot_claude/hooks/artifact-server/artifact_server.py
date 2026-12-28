@@ -36,8 +36,8 @@ contents panel from the page's h2/h3 headings, and, when a star list is configur
 disk is never changed, so a copied artifact carries neither.
 
 A file from a tree in ARTIFACTS_SANDBOXED_HOSTS opens in an origin of its own, set by the
-`sandbox` directive of its Content-Security-Policy. Such a page loads nothing from this
-server, so it carries the outline inline and no star button; the GUI still stars it.
+`sandbox` directive of its Content-Security-Policy. Such a page cannot call this server, so
+it carries the outline inline and no star button. The GUI still stars it.
 
 Four siblings ship beside this one: `artifact_meta.py` holds the taxonomy and the metadata
 parsers, `_gui_html.py` the page served at `/`, `_page_scripts.py` the scripts every served
@@ -122,9 +122,7 @@ SANDBOXED_HOSTS = frozenset(
 CONTENT_POLICY = os.environ.get("ARTIFACTS_CONTENT_POLICY", "")
 # Scripts run, and a link may open a tab that is not itself sandboxed, so the site it leads to
 # works. Without `allow-same-origin` the page's origin is opaque.
-SANDBOX_DIRECTIVE = (
-    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
-)
+SANDBOX_DIRECTIVE = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
 # Inside each host's tree, so retention-sweep's `~/.claude/artifacts/**/*` row ages trashed
 # files out like any other. Trash touches the mtime, which gives each one the whole window to restore.
 TRASH_DIR = ".trash"
