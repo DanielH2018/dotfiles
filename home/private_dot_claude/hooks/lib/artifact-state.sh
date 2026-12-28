@@ -14,8 +14,8 @@ ARTIFACT_REPOS_FILE="$ARTIFACT_STATE_DIR/repos.tsv"
 
 # The star list: one `<host>/<relpath>` line per artifact the browser has starred, which
 # retention-sweep never deletes. Kept out of the artifacts dir and out of
-# ARTIFACT_STATE_DIR, because both are swept by mtime and a list nobody touched for a month
-# would be deleted with them. The k3s nodes set CLAUDE_ARTIFACT_STARS_FILE in
+# ARTIFACT_STATE_DIR, because both are swept by mtime and a list left untouched for the whole
+# retention window would be deleted with them. The k3s nodes set CLAUDE_ARTIFACT_STARS_FILE in
 # settings.base.json; a workstation's loopback browser owns the default path.
 ARTIFACT_STARS_FILE="${CLAUDE_ARTIFACT_STARS_FILE:-$HOME/.claude/artifact-stars.txt}"
 
