@@ -36,25 +36,39 @@ env:
 jobs:
   image:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the image
         run: docker build -t "$IMAGE:candidate" "$CONTEXT"
       - name: Run it the way the pod does
         run: |
           "$CONTEXT/tests/smoke-image.sh" "$IMAGE:candidate"
+
+  # Only main reaches the job that may write packages. It builds again, because a job shares no
+  # image with the one before it.
+  publish:
+    if: github.event_name == 'push'
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t "$IMAGE:0.1.$GITHUB_RUN_NUMBER" "$CONTEXT"
+      - name: Run it the way the pod does
+        run: |
+          "$CONTEXT/tests/smoke-image.sh" "$IMAGE:0.1.$GITHUB_RUN_NUMBER"
       - name: Log in to the registry
-        if: github.event_name == 'push'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Push the image
-        if: github.event_name == 'push'
         run: |
-          tag="0.1.${GITHUB_RUN_NUMBER}"
-          docker tag "$IMAGE:candidate" "$IMAGE:$tag"
-          docker push "$IMAGE:$tag"
-          echo "Pushed $IMAGE:$tag" >>"$GITHUB_STEP_SUMMARY"
+          docker push "$IMAGE:0.1.$GITHUB_RUN_NUMBER"
+          echo "Pushed $IMAGE:0.1.$GITHUB_RUN_NUMBER" >>"$GITHUB_STEP_SUMMARY"
