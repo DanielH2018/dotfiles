@@ -709,6 +709,22 @@ test('the bare default set flags both, so those two allowlists are doing the wor
   assert.deepStrictEqual(rulesFired(bare, [FAKE_HEADER, JELLYFIN_TEXT]).sort(), ['curl-auth-header', 'generic-api-key']);
 });
 
+// Home Assistant's REST API page shows its `curl` call with a sample token: the first letters of
+// the alphabet. Sliced at runtime so this file holds no copy of the framed example.
+const SAMPLE_TOKEN = ALPHABET.slice(0, 8);
+const bearer = (value) => curlHeader(`Bearer ${value}`);
+
+test('the documented sample token reads clean, and a value one character off still fires', { skip }, () => {
+  const near = [`${SAMPLE_TOKEN.slice(0, -1)}Z`, `${SAMPLE_TOKEN}Q7x`].map(bearer);
+  const bare = path.join(sandbox().dir, 'bare.toml');
+  fs.writeFileSync(bare, '[extend]\nuseDefault = true\n');
+  assert.deepStrictEqual(rulesFired(bare, [bearer(SAMPLE_TOKEN)]), ['curl-auth-header']);
+  for (const cfg of [SHIPPED, SHIPPED_LOKI]) {
+    assert.deepStrictEqual(rulesFired(cfg, [bearer(SAMPLE_TOKEN)]), [], path.basename(cfg));
+    assert.deepStrictEqual(rulesFired(cfg, near), near.map(() => 'curl-auth-header'), path.basename(cfg));
+  }
+});
+
 test('a real-looking value in the same position still fires, as does a near miss of the ignored one', { skip }, () => {
   const headers = [
     derive('curl header', 18),

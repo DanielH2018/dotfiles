@@ -115,6 +115,17 @@ regexes = [
   "^sk-ant-(?:api01|api03|admin01|oat01)-x+$",
 ]
 
+# The sample bearer token on Home Assistant's public REST API page, which a transcript carries
+# inside that page's `curl` example. Tied to the whole value, so one other character still
+# fires. Mirrored from
+# transcript-scan.toml.
+[[allowlists]]
+description = "the sample bearer token on Home Assistant's REST API page -- a documentation example, never a key"
+targetRules = ["curl-auth-header"]
+regexes = [
+  "^ABCDEFGH$",
+]
+
 # Jellyfin text naming two words after `VAAPI,`, triaged 2026-12-25. generic-api-key reads the
 # `API,` in VAAPI as a keyword and its separator. The pattern holds the whole match: that
 # prefix, a 10-letter lowercase word, a slash, a capitalised 6-letter word and a space. A random

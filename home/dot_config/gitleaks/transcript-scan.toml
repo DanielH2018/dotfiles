@@ -117,3 +117,14 @@ targetRules = ["curl-auth-header"]
 regexes = [
   "^sk-ant-(?:api01|api03|admin01|oat01)-x+$",
 ]
+
+# The sample bearer token on Home Assistant's public REST API page, which a transcript carries
+# inside that page's `curl` example. Tied to the whole value, so one other character still
+# fires. Mirrored in
+# transcript-scan-loki.toml.
+[[allowlists]]
+description = "the sample bearer token on Home Assistant's REST API page — a documentation example, never a key"
+targetRules = ["curl-auth-header"]
+regexes = [
+  "^ABCDEFGH$",
+]
