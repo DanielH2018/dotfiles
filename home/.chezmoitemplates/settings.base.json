@@ -145,11 +145,9 @@
          satisfies the guard. The same fix covers the other native-1M models
          (opus-4-7/4-8, fable-5, mythos-5), which fall into the same hole.
 
-         A trial from 2026-12-23 to 2026-12-30, judged by the weekly usage percentage read
-         at the same hour: a long session re-reads its whole history on every call. To undo
-         it, set this to 726000 and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS to 600000, which
-         compact at 600100 tokens, and restore the text that names 400k in these comments
-         and in CLAUDE.md.
+         Why 400k: a long session re-reads its whole history on every call. The requests of
+         2026-12-16 to 2026-12-30, replayed under each limit, cost about 4% less at 400k than
+         at 600k. A limit of 300k saved no more, because the added summaries used up the gain.
 
          Value derivation — the goal is compaction at 40% of the real 1M window:
            budget E    = window - min(max_output, 20000) = 491000 - 20000 = 471000
