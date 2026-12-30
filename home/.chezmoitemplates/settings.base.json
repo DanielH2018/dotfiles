@@ -1207,7 +1207,6 @@
        replaces it since notify.sh was removed on 2026-11-09. */}}
   "preferredNotifChannel": "notifications_disabled",
 {{- end }}
-  "advisorModel": "opus",
   {{/* Off on measured cost, not on principle. Over 16h of OTEL telemetry
        (2026-08-01/02) away_summary was 28 firings, $23.96, and 40% of every
        cache-write token spent — for 2.3k output tokens, 0.4% of the total. Each
