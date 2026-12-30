@@ -5,9 +5,9 @@ const path = require('node:path');
 const { renderTemplate } = require('./lib/render');
 const { srcPath } = require('./lib/paths');
 
-// The agents under home/private_dot_claude/agents/ are the task-routing layer: each one
-// pins a `model` and an `effort` so dispatching it *is* the model/effort selection. Two
-// ways that silently breaks, both checked here:
+// The agents under home/private_dot_claude/agents/ are the task-routing layer. Most pin a
+// `model` and an `effort`, so dispatching one *is* the model/effort selection. Two ways a
+// pin silently breaks, both checked here:
 //   1. An agent pins a model absent from settings.base.json's availableModels. With
 //      enforceAvailableModels:true the harness snaps to the first entry instead, so the
 //      agent runs on the wrong tier with no error.
@@ -76,6 +76,13 @@ for (const file of agentFiles) {
       'enforceAvailableModels would snap it to the first entry instead of erroring');
   });
 }
+
+// An agent file with no `tools:` line inherits every tool, which is the cost `reader` exists to
+// avoid, and nothing reports the loss.
+test('reader.md: names the shell, file and web tools, and no others', () => {
+  const fm = parseFrontmatter(fs.readFileSync(path.join(AGENTS_DIR, 'reader.md'), 'utf8'));
+  assert.strictEqual(fm.tools, 'Bash, Read, Edit, Write, WebFetch, WebSearch');
+});
 
 // The pin is deliberate since 2026-09-24 (the operator chose medium; see the template's
 // comment). What stays checkable is that the pinned value is one the harness accepts, since

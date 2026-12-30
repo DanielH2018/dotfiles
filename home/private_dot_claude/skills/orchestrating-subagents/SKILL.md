@@ -32,6 +32,9 @@ takes `effort`, but its description allows it only when the user or a skill expl
 so for a plain Agent call tier is the lever: `model: 'sonnet'` for bulk context-reading with no
 judgment in it, the top tier reserved for your own synthesis. Bump a single subagent up only when
 its subtask genuinely needs the stronger reasoning.
+For a review run that no more specific agent type fits, pass `agentType: 'reader'` (`subagent_type` on
+the Agent tool) unless the agent needs a browser or a connector, because `reader` has only shell, file
+and web tools and so starts far smaller.
 
 **State the price of a large run before it starts.** Before a Workflow or a fan-out of more than
 about 20 agents, write one line that says what share of the weekly allowance the run should use, and
