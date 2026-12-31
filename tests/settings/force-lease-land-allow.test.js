@@ -29,11 +29,11 @@ test('every host allows force-with-lease to a feature branch, never to master or
   }
 });
 
-test('every host allows land.sh on the session\'s own PR, excluding --any-author', { skip }, () => {
+test('every host allows land.sh on the session\'s own PR, excluding another session\'s', { skip }, () => {
   for (const hostname of HOSTS) {
     const hits = autoMode(hostname).allow.filter((e) => e.startsWith('`./scripts/deploy_tools/land.sh --pr <n>`'));
     assert.strictEqual(hits.length, 1, hostname);
-    assert.ok(hits[0].includes('`--any-author`'), hostname);
+    assert.ok(hits[0].includes('does not cover another session\'s PR'), hostname);
   }
 });
 
