@@ -25,7 +25,7 @@ node, so it answers wherever the pod landed.
     (count_over_time({service_name=~"claude-code.*"}[19h]))'
   otelq logs '{service_name=~"claude-code.*"} | event_name=`api_error`' \
     --stream --limit 5
-  otelq metric 'sum by (model) (increase(claude_code_cost_usage_USD_total[19h]))'
+  otelq metric 'sum by (type) (increase(claude_code_token_usage_tokens_total[19h]))'
   otelq labels --name service_name
   otelq ready
 

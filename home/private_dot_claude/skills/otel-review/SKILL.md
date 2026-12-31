@@ -289,11 +289,14 @@ change between releases, so a step that returns nothing gets the enumerate query
    background subagents with smaller contexts. Report the figure, and flag it only when its
    share of total spend moves well past the 5% measured in that week.
 
-2. **Spend and cache efficiency.** Cost is a Prometheus counter, labelled by `model`. Tokens
-   carry `type` = `input`, `output`, `cacheRead`, `cacheCreation`.
+2. **Spend and cache efficiency.** For dollars, run
+   `uv run python scripts/diagnostics/probe.py claude-spend --since 7d` in
+   `/home/ubuntu/server`. It sums the `api_request` events. `increase()` over the cost
+   counter misses each session's first value, so it reads about a tenth low. The token
+   counter carries `type` = `input`, `output`, `cacheRead`, `cacheCreation`, and it is good
+   enough for a share:
 
    ```
-   sum by (model) (increase(claude_code_cost_usage_USD_total[7d]))
    sum by (type)  (increase(claude_code_token_usage_tokens_total[7d]))
    ```
 

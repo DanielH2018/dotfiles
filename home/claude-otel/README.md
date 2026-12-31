@@ -28,10 +28,11 @@ Traces need **two** env vars, not one: `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` t
 emission on (it is beta-gated), and `OTEL_TRACES_EXPORTER=otlp` routes it. Setting only the
 exporter yields silence.
 
-Content is enabled by `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES`,
-`OTEL_LOG_TOOL_DETAILS` (arguments and output on events) and `OTEL_LOG_TOOL_CONTENT`
-(full input/output on spans — requires tracing). Without them prompts and responses read
+Content is enabled by `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES` and
+`OTEL_LOG_TOOL_DETAILS` (tool arguments). Without them prompts and responses read
 `<REDACTED>` and tool arguments are absent, though tool *names* are reported either way.
+`OTEL_LOG_TOOL_CONTENT` is deliberately left off: it copies the start of each tool's output
+onto a span, and the session transcript already holds the whole output.
 `OTEL_LOG_RAW_API_BODIES` is deliberately left off: it captures the same content by
 storing every request and response body whole, re-serialising the system prompt and the
 entire conversation history on each call.

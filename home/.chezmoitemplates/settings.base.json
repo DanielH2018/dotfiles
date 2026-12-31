@@ -245,8 +245,6 @@
     "OTEL_LOGS_EXPORTER": "otlp",
     "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
     "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4317",
-    "OTEL_METRIC_EXPORT_INTERVAL": "10000",
-    "OTEL_LOGS_EXPORT_INTERVAL": "5000",
     {{/* Claude Code exports metrics as DELTA by default, but the collector's prometheus
          exporter republishes whatever it receives as a cumulative counter — so
          claude_code_token_usage_tokens_total sawtooths instead of accumulating
@@ -284,29 +282,29 @@
          puts service_version on every series, so it would only duplicate a label. */}}
     "OTEL_METRICS_INCLUDE_ENTRYPOINT": "true",
     {{/* Content logging, on deliberately. Default-off redacts prompts and responses to
-         "<REDACTED>" and drops tool arguments and output, which leaves the logs able to
+         "<REDACTED>" and drops tool arguments, which leaves the logs able to
          say a turn was expensive but never what it was doing. Safe here and only here:
          the whole stack binds to 127.0.0.1, stores on local disk, and reports to nobody.
          Do not copy this block to a shared or hosted collector.
-         TOOL_CONTENT rides on spans, so it needs the tracing block above to be on.
+         DECIDED: OTEL_LOG_TOOL_CONTENT stays off (2026-12-31). The session transcript
+         already holds each tool's whole output, and nothing reads the copy on the spans.
          Loki's max_structured_metadata_size is raised to match — see loki-config.yaml.
          OTEL_LOG_RAW_API_BODIES stays off: it stores the entire request JSON on every
          call, which re-serialises the full system prompt and conversation history each
-         turn, for content already captured by the four vars below.
+         turn, for content already captured by the three vars below.
 
          Never on darwin, which the gate at the top of this block already excludes. The
          work laptop is the one host where the "reports to nobody" premise above is
-         false: the org's endpoint takes these four the same way it took session_id. The
+         false: the org's endpoint takes these three the same way it took session_id. The
          announcement of Lithic's collector states plainly that prompts, code content, and
          tool inputs/outputs are never exported, so these would ship exactly the payload
          the whole company was told is not collected, into a pipeline that is
          metrics-only (no claude-code streams in any Lithic Loki datasource; verified
-         2026-08-12). These four had their own darwin gate until 2026-10-20, when the whole
+         2026-08-12). These vars had their own darwin gate until 2026-10-20, when the whole
          block moved off darwin; do not loosen the outer gate without restoring it. */}}
     "OTEL_LOG_USER_PROMPTS": "1",
     "OTEL_LOG_ASSISTANT_RESPONSES": "1",
-    "OTEL_LOG_TOOL_DETAILS": "1",
-    "OTEL_LOG_TOOL_CONTENT": "1"{{ end }}{{ if eq .chezmoi.hostname "daniel-server" }},
+    "OTEL_LOG_TOOL_DETAILS": "1"{{ end }}{{ if eq .chezmoi.hostname "daniel-server" }},
     {{/* serve-artifacts.sh binds this port and link-artifact.sh writes it into the
          emitted URL, so both ends move together. It has to differ from the 8181
          default because daniel-server is reached over plain ssh from a workstation
