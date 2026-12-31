@@ -164,6 +164,10 @@
          `"idleCompaction": false` is the off switch if the floor proves not enough. */}}
     "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "400000",
     "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE": "true",
+    {{/* The desktop app starts its sessions with this set to 1, so Python compiled every module
+         again on each run. Python reads an empty value as unset. A job that wants no bytecode,
+         such as bin/gate, still exports it for itself. */}}
+    "PYTHONDONTWRITEBYTECODE": "",
     {{/* The model a subagent runs on when neither the Agent call nor the agent's own
          frontmatter names one. Without it an unpinned agent inherits the session model, so
          under Fable the built-ins (Explore, general-purpose, Plan) and every reviewer without
