@@ -7,6 +7,8 @@ Markdown, adapted from Google's Markdown style guide
 (<https://google.github.io/styleguide/docguide/best_practices.md>). The prose rules in the
 user-level `CLAUDE.md` govern the sentences; this file governs the structure.
 
+- **A mandate here applies only where the repo already follows it.** Match the line width and
+  the link style of the files beside the one you edit.
 - **Minimum viable documentation.** A small set of fresh, accurate pages beats a sprawl in
   varying states of repair. Delete a page you know is wrong rather than leave it; link to an
   existing guide rather than duplicate it.
