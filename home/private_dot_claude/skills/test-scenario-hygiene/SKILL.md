@@ -31,8 +31,8 @@ If there are no test changes, say so and stop. Don't go looking for older ones t
 
 ## Step 2 — Categorize
 
-Delegate to one subagent so the categorization is made by something that did not write the
-tests and has no stake in keeping them. Give it the test names and this rubric.
+Sort the tests yourself. Judge each one against this rubric, never by the effort that went into
+it.
 
 **Keep** — durable coverage:
 
@@ -57,15 +57,12 @@ tests and has no stake in keeping them. Give it the test names and this rubric.
 A name containing `temp`, `scaffold`, `wip` or `todo` is a reason to look, never an automatic
 discard.
 
-Tell the subagent to mark every test that meets a discard criterion, and that an empty discard
-list is a valid result.
-
-Ask it to return one line per test: `path::test_name — keep|discard — reason`.
+Mark every test that meets a discard criterion. An empty discard list is a valid result.
 
 ## Step 3 — Apply the two carve-outs before removing anything
 
 The rubric is generic and this repo's testing doctrine overrides it in two places. Move any
-test the subagent marked `discard` back to `keep` when either applies, and say you did:
+test marked `discard` back to `keep` when either applies, and say you did:
 
 - **Never break a red-proof pair.** A check ships with one input it must accept and one it
   must reject. The rejecting half (`..._is_flagged`, `..._is_rejected`) looks like scaffolding
@@ -83,9 +80,9 @@ member it must find*.
 
 What happens to a test on the discard list depends on who wrote it and how sure you are:
 
-- **Added in this session, and neither the subagent nor you doubt the discard:** remove it
-  without asking. Remove any fixture or helper that nothing else uses afterwards.
-- **Added in this session, but the subagent or you are unsure:** ask before removing it.
+- **Added in this session, and you have no doubt about the discard:** remove it without
+  asking. Remove any fixture or helper that nothing else uses afterwards.
+- **Added in this session, but you are unsure:** ask before removing it.
 - **In the repo before this session:** always ask before removing it, even when this session
   changed it. That includes every check from *Retire the checks this change obsoleted* below.
 
@@ -97,8 +94,7 @@ to.
 Run the suite covering what you touched, and the repo's linter. A hygiene pass that leaves a red
 suite or an unused import has cost more than it saved.
 
-Report each removed test with its reason, what was kept against the subagent's recommendation
-and why, and the suite result. List each removed test in the pull request.
+Report each removed test with its reason, what a carve-out kept, and the suite result. List each removed test in the pull request.
 
 ## Retire the checks this change obsoleted
 

@@ -146,7 +146,7 @@ _SMOKE = (
     ("an unreadable command", "Bash", {"command": "echo 'a"}, "deny"),
     ("an unknown command", "Bash", _UNKNOWN, None),
     ("a harmless command", "Bash", {"command": "mkdir -p build"}, None),
-    ("a question", "Bash", {"command": "gh variable set DEPLOY_HOLD --body none"}, "ask"),
+    ("a question", "Bash", {"command": "gh variable delete PROD_DIGEST"}, "ask"),
     ("a write to a password file", "Write", {"file_path": "/etc/shadow"}, "deny"),
 )
 # Claude Code stops the hook after 10 seconds and then runs the call unchecked.

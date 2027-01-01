@@ -67,8 +67,8 @@ def test_deny_py_decides_unless_the_file_holds_the_word_core(env, setting, text)
     [
         ("sudo id", "deny"),
         ("echo 'a", "deny"),
-        ("gh variable set DEPLOY_HOLD --body none", "ask"),
-        ("gh variable set DEPLOY_HOLD --body none; sudo id", "deny"),
+        ("gh variable delete PROD_DIGEST", "ask"),
+        ("gh variable delete PROD_DIGEST; sudo id", "deny"),
         (ONLY_DENY_PY, None),
         ("git commit --amend -m x", "ask"),
         ("runlog x -- sudo id", "deny"),

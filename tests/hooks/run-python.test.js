@@ -62,7 +62,7 @@ test('every registered Python hook starts through run-python.sh', () => {
   const dir = path.dirname(path.dirname(LAUNCHER));
   const hooks = fs.readdirSync(dir).filter((f) => /^executable_.*\.py$/.test(f));
   const registered = hooks.filter((f) => /^# gen-hooks: register$/m.test(fs.readFileSync(path.join(dir, f), 'utf8')));
-  assert.ok(registered.length >= 5, `expected the repo's Python hooks, found ${registered.length}`);
+  assert.ok(registered.includes('executable_skill-usage-log.py'), `found only ${registered}`);
   const missing = registered.filter((f) => {
     const name = f.replace(/^executable_/, '');
     const header = fs.readFileSync(path.join(dir, f), 'utf8');

@@ -132,7 +132,7 @@ def test_nothing_from_the_call_but_its_id_is_logged(home, stdin_text):
 
 
 def test_a_question_for_the_user_is_not_logged_as_a_refusal(home):
-    stdin_text = call("gh variable set DEPLOY_HOLD --body none; pkill -f x")
+    stdin_text = call("gh variable delete PROD_DIGEST; pkill -f x")
     line = side_by_side.record(stdin_text, None, {"HOME": str(home)})
     assert line is not None
     assert (line["new"], line["asks"]) == (["kill-by-pattern"], ["deploy-variable"])

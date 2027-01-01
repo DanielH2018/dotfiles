@@ -888,14 +888,11 @@
       "Bash(gh api *--input *)",
       "Bash(gh api graphql*)",
       "Bash(gh api */graphql*)",
-      {{/* The homelab promote workflow's variables. Clearing DEPLOY_HOLD releases `prod`; a
-           hand-written PROD_DIGEST hides a moved `prod`. The server repo's block-footguns
-           hook asks only in that repo's sessions, so these cover every other directory.
-           Only the `none` value asks: setting a hold to a reason is the safe direction and
-           stays unprompted. The hook alone covers an empty body, stdin and an env file. */}}
-      "Bash(gh variable set *DEPLOY_HOLD*none*)",
-      "Bash(gh variable set *none*DEPLOY_HOLD*)",
-      "Bash(gh variable delete *DEPLOY_HOLD*)",
+      {{/* A hand-written PROD_DIGEST hides a moved `prod` from the homelab's exporter. The server
+           repo's block-footguns hook asks only in that repo's sessions, so these cover every
+           other directory.
+           DECIDED: no ask on DEPLOY_HOLD (operator, 2027-01-01). Who may clear which hold is a
+           written rule in the server repo's docs/deploy/flux-deploy-plane.md. */}}
       "Bash(gh variable set *PROD_DIGEST*)",
       "Bash(gh variable delete *PROD_DIGEST*)",
       {{/* Turns off the guard-pre-tool-use.sh check that refuses an apply removing content

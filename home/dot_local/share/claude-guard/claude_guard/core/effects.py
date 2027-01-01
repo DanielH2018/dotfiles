@@ -55,11 +55,9 @@ class PushesRef(Effect):
 
 @dataclass(frozen=True)
 class SetsVariable(Effect):
-    """Sets or deletes the GitHub Actions variable `name`, given in upper case. `clears` says
-    whether that deletes it, sets it to `none` or gives a value the command does not show."""
+    """Sets or deletes the GitHub Actions variable `name`, given in upper case."""
 
     name: str
-    clears: bool
 
 
 @dataclass(frozen=True)
@@ -219,15 +217,10 @@ def _set_variable(it: Invocation) -> Iterator[SetsVariable]:
         names = (*names, *reading.values("raw-field", "field")) if sends and method != [""] else ()
     elif it.subcommand not in ("gh variable set", "gh variable delete", "gh variable remove"):
         return
-    fields = reading.values("raw-field", "field")
-    given = [*reading.values("body"), *(w for w in fields if "value=".startswith(start(w)[:6]))]
-    known = [word.text.removeprefix("value=").strip() for word in given if isinstance(word, Known)]
-    gone = "DELETE" in method or it.subcommand[-6:] in ("delete", "remove") or reading.has("input")
-    hidden = (reading.complete and not given) or any(start(w).startswith("value=@") for w in given)
     for name in names:
         text = "".join(part if isinstance(part, str) else "?" for part in parts(name))
         if found := re.fullmatch(r"(?:.*/variables/|name=)?(\w+)", text):
-            yield SetsVariable(found[1].upper(), gone or hidden or "none" in known)
+            yield SetsVariable(found[1].upper())
 
 
 def _git(index: int, it: Invocation, scene: Scene) -> Iterator[Effect]:
