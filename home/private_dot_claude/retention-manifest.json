@@ -169,7 +169,7 @@
     "path": "~/.claude/logs/guard-core.jsonl",
     "kind": "file",
     "rule": "truncate-lines",
-    "cap": "keep last 100000",
+    "cap": "keep last 200000",
     "grace": null,
     "owner": "retention-sweep",
     "finding": null,
