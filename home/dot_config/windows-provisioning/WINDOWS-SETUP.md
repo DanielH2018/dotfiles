@@ -9,7 +9,7 @@ Elevated PowerShell on the new box:
 
 ```powershell
 winget install twpayne.chezmoi
-chezmoi init --apply DanielH2018/dotfiles
+chezmoi init --apply --keep-going DanielH2018/dotfiles
 ```
 
 This installs the app inventory and the dev CLI toolchain, deploys configs, and imports

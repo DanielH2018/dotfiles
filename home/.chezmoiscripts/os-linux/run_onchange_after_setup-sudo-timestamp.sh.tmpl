@@ -61,7 +61,7 @@ Defaults timestamp_timeout=5'
 # record for each terminal"), and that is the same scoping `global` exists to escape — so there
 # is no weaker version of this policy worth installing. Widening timestamp_timeout alone would
 # buy Claude's tty-less shells nothing and still widen the window, which the note above rules
-# out on purpose. Exit 0: a non-zero exit here aborts every later script in `chezmoi apply`.
+# out on purpose. Exit 0: a retry would fail the same way on every apply.
 if ! printf '%s\n' "$DESIRED" | visudo -cf - >/dev/null 2>&1; then
   echo "$TAG: this sudo rejects the policy (sudo-rs has no timestamp_type and caches per-terminal) — skipping"
   exit 0

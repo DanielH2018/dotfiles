@@ -224,8 +224,6 @@ if command -v fastfetch >/dev/null 2>&1; then
     if [ -n "$logo" ]; then
       command fastfetch --logo-type iterm --logo "$logo" --logo-width 24 --logo-height 12 \
         --logo-preserve-aspect-ratio --logo-padding-right 1
-    elif [ "$TERM_PROGRAM" = "ghostty" ]; then
-      command fastfetch --logo-type kitty-direct
     elif [ "$TERMINAL_EMULATOR" = "JetBrains-JediTerm" ]; then
       command fastfetch --logo-type small
     else
@@ -245,24 +243,6 @@ vault() {
   [ -d "$_v" ] || { echo "vault: no vault at $_v" >&2; return 1; }
   cd "$_v" || return
 }
-if command -v chezmoi >/dev/null 2>&1; then
-  # Bare `chezmoi` only prints help, so spend it on the thing actually done constantly: cd to
-  # the source dir. Every invocation WITH arguments passes straight through, so `chezmoi apply`,
-  # `diff` and `source-path` are untouched. The path is asked of
-  # `source-path` rather than hardcoded, because the source dir differs per machine
-  # (~/.local/share/chezmoi on Linux; C:\Users\daniel\dotfiles on Windows).
-  chezmoi() {
-    [ $# -gt 0 ] && { command chezmoi "$@"; return $?; }
-    local _src _root
-    _src=$(command chezmoi source-path) || return $?
-    # .chezmoiroot=home makes source-path report <repo>/home, but the useful landing spot is the
-    # repo root — git, the test suite and CLAUDE.md all live there, and home/ is one cd away.
-    # Outside a checkout (no git, or a non-repo source) this falls back to the source dir.
-    _root=$(cd "$_src" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
-    cd "${_root:-$_src}" || return
-  }
-fi
-
 # --- Dump the clipboard image to a PNG for Claude Code ---
 # Claude can't take a clipboard image straight from the terminal, so save it to a file and
 # print a Claude-ready `@path` to drop into the prompt.

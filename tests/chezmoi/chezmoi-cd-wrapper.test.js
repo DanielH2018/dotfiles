@@ -1,8 +1,7 @@
-// Regression guard for the bare-`chezmoi` cd wrapper in shell/common.sh: an argument-less
-// call cds to `chezmoi source-path`, and EVERY invocation with arguments reaches the real
-// binary untouched (so `apply`, `diff` and `source-path` still work).
+// The chezmoi() wrapper in shell/env.sh: an argument-less call cds to the repo root, and every
+// invocation with arguments reaches the real binary with --keep-going in front.
 // Extracts the ACTUAL function from the source and drives it with a stub chezmoi on PATH,
-// in bash and (when present) zsh — the two shells that source common.sh.
+// in bash and (when present) zsh.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
@@ -13,15 +12,13 @@ const { scratch } = require('../lib/tmp');
 const { have } = require('../lib/probe');
 const { srcPath } = require('../lib/paths');
 
-const COMMON = srcPath('dot_config', 'shell', 'common.sh');
+const ENV_SH = srcPath('dot_config', 'shell', 'env.sh');
 
 const zshSkip = have('zsh') ? false : 'zsh unavailable';
 
-// The function under test, lifted verbatim from common.sh and dedented — it lives indented
-// inside the `if command -v chezmoi` guard, so the match is anchored on that indentation.
-const fnMatch = fs.readFileSync(COMMON, 'utf8').match(/^ {2}chezmoi\(\) \{\n[\s\S]*?\n {2}\}/m);
-assert.ok(fnMatch, 'chezmoi() exists in common.sh');
-const FN = fnMatch[0].replace(/^ {2}/gm, '');
+const fnMatch = fs.readFileSync(ENV_SH, 'utf8').match(/^chezmoi\(\) \{\n[\s\S]*?\n\}/m);
+assert.ok(fnMatch, 'chezmoi() exists in env.sh');
+const FN = fnMatch[0];
 
 // Stub bin: `chezmoi source-path` prints $SRC_DIR, every other argv is logged. The real
 // binary must never run. SRC_FAIL=1 makes source-path fail, standing in for a broken config.
@@ -87,12 +84,12 @@ for (const shell of ['bash', 'zsh']) {
     assert.strictEqual(read(log).trim(), 'source-path');
   });
 
-  test(`${shell}: subcommands pass through untouched and do not cd`, { skip }, () => {
+  test(`${shell}: subcommands pass through with --keep-going and do not cd`, { skip }, () => {
     for (const args of [['apply'], ['diff'], ['source-path'], ['verify', '--exclude=scripts'],
       ['apply', '~/.claude/settings.json']]) {
       const { env, log } = makeEnv();
       const cwd = runPwd(shell, env, args);
-      assert.strictEqual(read(log).trim(), args.join(' '));
+      assert.strictEqual(read(log).trim(), ['--keep-going', ...args].join(' '));
       assert.strictEqual(cwd, fs.realpathSync(process.cwd()), `${args[0]} must not cd`);
     }
   });

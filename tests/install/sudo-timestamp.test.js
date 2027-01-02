@@ -131,9 +131,8 @@ test('without sudo it defers and writes nothing', { skip }, () => {
 });
 
 // 7. A sudo without timestamp_type — sudo-rs, which Ubuntu 26.04 selects through alternatives —
-//    must skip rather than fail. The distinction that matters is the exit code: this script is a
-//    run_onchange under `chezmoi apply`, so exiting non-zero here strands every later script,
-//    which is exactly what happened on the 26.04 box before the probe existed.
+//    must skip rather than fail: chezmoi runs a script that failed again on every apply, and
+//    this one could never succeed there.
 test('a sudo that rejects timestamp_type is skipped, not failed', { skip }, () => {
   if (process.platform !== 'linux' || renderTemplate(body).trim() === '') return;
   // Mirrors sudo-rs: the probe on stdin is refused, everything else would have succeeded.

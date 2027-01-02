@@ -35,9 +35,8 @@ trap 'rm -f "$BASE" "$PRIOR" "$FLOOR"' EXIT
 # can reach are inside that directory, and over-matching there would mean refusing on an
 # extra file rather than deploying an unreviewed one.
 #
-# NOTE ON BLAST RADIUS: chezmoi stops the whole run on first error, so this failing blocks
-# every other dotfile in that apply, not just settings.json. `chezmoi apply --keep-going` is
-# the escape hatch when you want the rest deployed despite a known settings issue.
+# The rest of the apply still deploys: the chezmoi() wrapper in ~/.config/shell/env.sh passes
+# --keep-going. A caller that runs the binary directly stops here, before every later dotfile.
 if [ "${CLAUDE_SETTINGS_ALLOW_DIRTY:-0}" != 1 ]; then
   SRC="{{ .chezmoi.sourceDir }}"
   DIRTY="$(git -C "$SRC" status --porcelain -- \

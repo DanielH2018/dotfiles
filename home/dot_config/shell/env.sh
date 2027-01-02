@@ -31,7 +31,19 @@ export PATH
 # does not leak into the shell. Must live HERE, not in .zshrc/common.sh: those are
 # interactive-only, and the non-interactive applies (cron, systemd --user, `ssh host cmd`,
 # agent shells) are precisely the ones that recreate the drift.
-chezmoi() { ( umask 0022; command chezmoi "$@" ); }
+#
+# --keep-going: without it, one failing setup script skips every script after it. The apply
+# still exits 1. chezmoi ignores a `keepGoing` key in its config file.
+#
+# Without arguments, `chezmoi` goes to the repo root. `source-path` names <repo>/home there.
+chezmoi() {
+  if [ $# -gt 0 ]; then
+    ( umask 0022; command chezmoi --keep-going "$@" )
+    return
+  fi
+  _chezmoi_src=$(command chezmoi source-path) || return
+  cd "$(git -C "$_chezmoi_src" rev-parse --show-toplevel 2>/dev/null || echo "$_chezmoi_src")" || return
+}
 
 # Cargo's own env script prepends ~/.cargo/bin to PATH and sets a couple of CARGO_* vars;
 # needed in every non-interactive context that might invoke `cargo`/`rustc` directly.

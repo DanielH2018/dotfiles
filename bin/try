@@ -177,7 +177,7 @@ bench() {
     fi
   fi
 
-  chezmoi apply || die "chezmoi apply failed — \$HOME may be half-deployed"
+  chezmoi apply --keep-going || die "chezmoi apply failed — \$HOME may be half-deployed"
 
   printf 'bench: %s\n' "$(git log --oneline -1)"
 

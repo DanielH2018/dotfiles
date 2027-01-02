@@ -37,20 +37,6 @@ const ZSH = ['/usr/bin/zsh', '/bin/zsh', '/usr/local/bin/zsh', '/opt/homebrew/bi
   .find((p) => fs.existsSync(p)) || null;
 const skip = ZSH ? false : 'zsh unavailable';
 
-// A chezmoi wrapper pinning 0022, in whatever spelling: `chezmoi() { ( umask 0022; ... ) }`.
-function hasUmaskWrapper(src) {
-  return /chezmoi\s*\(\)\s*\{[^}]*umask\s+0?022/s.test(src);
-}
-
-test('env.sh defines the chezmoi umask wrapper (shared non-interactive coverage)', () => {
-  assert.ok(
-    hasUmaskWrapper(fs.readFileSync(ENV_SH, 'utf8')),
-    '~/.config/shell/env.sh must wrap chezmoi in a 0022 umask: .zshrc/common.sh are '
-      + 'interactive-only, so a wrapper there misses cron/systemd/ssh/agent applies -- the ones '
-      + 'that recreate the 0750 drift',
-  );
-});
-
 test('dot_zshenv sources env.sh (non-interactive zsh coverage)', () => {
   assert.match(
     fs.readFileSync(ZSHENV, 'utf8'),
@@ -95,11 +81,11 @@ test('sourcing dot_zshenv runs chezmoi under umask 0022, and does not leak it', 
     // Shells disagree on width (`zsh` prints 007, dash prints 0022), so compare numerically.
     const octal = (s) => parseInt(s, 8);
 
-    const inner = run(`umask 0007; . ${JSON.stringify(ZSHENV)}; chezmoi`);
+    const inner = run(`umask 0007; . ${JSON.stringify(ZSHENV)}; chezmoi apply`);
     assert.strictEqual(octal(inner), 0o022, `chezmoi ran under umask ${inner}, expected 0022 (0755 dirs)`);
 
     // The pin lives in a subshell, so the caller's private 0007 default must survive.
-    const outer = run(`umask 0007; . ${JSON.stringify(ZSHENV)}; chezmoi >/dev/null; umask`);
+    const outer = run(`umask 0007; . ${JSON.stringify(ZSHENV)}; chezmoi apply >/dev/null; umask`);
     assert.strictEqual(octal(outer), 0o007, `wrapper leaked umask ${outer} into the calling shell`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
