@@ -11,9 +11,9 @@ rm -rf \
   .claude/vault-tooling/vault-index/tests \
   .local/share/claude-guard/tests \
   .local/share/claude-worktree/tests
-# Then two retired Python directories, in $HOME and as leftover caches in the checkout.
+# Then two retired Python directories, in $HOME and as untracked leftovers in the checkout.
 rm -rf .claude/vault-tooling/config-map .local/share/canon
-git -C {{ .chezmoi.workingTree | quote }} clean -qfdX -- \
+git -C {{ .chezmoi.workingTree | quote }} clean -qfdx -- \
   home/private_dot_claude/vault-tooling/config-map home/dot_local/share/canon
 {{ if and (eq .chezmoi.os "linux") (not (includeTemplate "is-desktop-linux" .)) -}}
 # pr-dash opens a browser, so a headless host has no use for it.
