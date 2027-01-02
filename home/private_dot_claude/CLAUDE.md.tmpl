@@ -65,7 +65,7 @@ Load the `pr-authoring` skill before writing any PR title or body{{ if .work }};
 
 ## GitHub
 
-`WebFetch(domain:github.com)` is denied. Read GitHub with `ghread`, in the words `gh` takes: `ghread pr view <n>`, `ghread issue view <n>`, `ghread run view <id>`, `ghread search …`, or `ghread api <path>` for the rest, because a guard refuses the same read through `gh`; use `gh` only to write. `raw.githubusercontent.com` stays fetchable for raw files `ghread` doesn't cover cleanly.
+`WebFetch(domain:github.com)` is denied. Read GitHub with `ghread`, in the words `gh` takes: `ghread pr view <n>`, `ghread issue view <n>`, `ghread run view <id>`, `ghread release view`, `ghread repo view <owner/repo>`, `ghread search …`, or `ghread api <path>` for the rest, because a guard refuses the same read through `gh`; use `gh` only to write. `raw.githubusercontent.com` stays fetchable for raw files `ghread` doesn't cover cleanly.
 
 ## Testing
 

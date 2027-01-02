@@ -15,8 +15,8 @@ constants and validated values:
 
   - No caller string is passed through as an argument of its own. A value
     travels inside one `--flag=value` element, and the one positional (a PR,
-    issue or run selector, or an api path) sits after `--` and must not start
-    with `-`. So no caller text can become a gh flag.
+    issue or run selector, a release tag, a repository or an api path) sits after
+    `--` and must not start with `-`. So no caller text can become a gh flag.
   - `gh api` only ever sends a GET. With no field it sends no method flag and
     stays on gh's default GET. With fields it sends `--method=GET` itself, so a
     field becomes a query parameter and never a request body. Every field
@@ -66,6 +66,9 @@ constants and validated values:
   ghread graphql -f query='query($n: Int!) { viewer { login } }' -F n=1 --jq .data
   ghread search prs -R owner/repo --state open -- 'review:required'
   ghread stack view --short
+  ghread release list -R owner/repo --limit 5
+  ghread release view v1.2.3 -R owner/repo --json body
+  ghread repo view owner/repo --json description,pushedAt
 
 gh's exit status is ghread's exit status. A refusal ghread raises itself exits 2.
 `run failures` still prints the digest when a call for one run or job fails: the
@@ -124,6 +127,7 @@ _NUMBER = re.compile(r"^[0-9]+$")
 # gh reads `--attempt=0` as "the latest attempt", the opposite of naming one.
 _ATTEMPT = re.compile(r"^[1-9][0-9]*$")
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
+_TAG = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9_.+/@-]*$")
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$")
 _FIELDS = re.compile(r"^[A-Za-z]+(?:,[A-Za-z]+)*$")
 # An api path: relative or rooted, gh's {owner}/{repo}/{branch} placeholders,
@@ -474,6 +478,19 @@ def build_search(ns) -> list[str]:
         + _json_flags(ns)
         + ["--", *terms]
     )
+
+
+def build_release(ns) -> list[str]:
+    argv = ["release", ns.verb] + _repo_flag(ns)
+    if ns.verb == "list":
+        return argv + _value_flags(ns, ("limit",)) + _json_flags(ns)
+    argv += _json_flags(ns)
+    return argv + ["--", _check(_TAG, ns.tag, "tag")] if ns.tag else argv
+
+
+def build_repo(ns) -> list[str]:
+    argv = ["repo", "view"] + _json_flags(ns)
+    return argv + ["--", _check(_REPO, ns.name, "repository")] if ns.name else argv
 
 
 def build_stack(ns) -> list[str]:
@@ -866,6 +883,25 @@ def _parser() -> argparse.ArgumentParser:
     p = stack.add_parser("view", parents=[common])
     p.add_argument("--json", action="store_true")
     p.add_argument("-s", "--short", action="store_true")
+
+    release = top.add_parser("release", help="releases").add_subparsers(
+        dest="verb", required=True
+    )
+    p = release.add_parser("list", parents=[common, repo, json_])
+    p.add_argument("-L", "--limit", type=_limit)
+    p = release.add_parser("view", parents=[common, repo, json_])
+    p.add_argument("tag", nargs="?", help="default: the latest release")
+
+    repository = top.add_parser("repo", help="repositories").add_subparsers(
+        dest="verb", required=True
+    )
+    p = repository.add_parser("view", parents=[common, json_])
+    p.add_argument(
+        "name",
+        nargs="?",
+        metavar="OWNER/REPO",
+        help="default: the cwd's repository",
+    )
     return parser
 
 
@@ -877,6 +913,8 @@ BUILDERS = {
     "graphql": build_graphql,
     "search": build_search,
     "stack": build_stack,
+    "release": build_release,
+    "repo": build_repo,
 }
 
 

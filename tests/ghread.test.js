@@ -204,6 +204,17 @@ test('issue list takes --milestone and run list takes --event', { skip }, () => 
     ['run', 'list', '--event=pull_request']);
 });
 
+test('release and repo take their selector after --, or none for the default', { skip }, () => {
+  assert.deepStrictEqual(argvOf(['release', 'list', '-R', 'o/r', '-L', '5']),
+    ['release', 'list', '--repo=o/r', '--limit=5']);
+  assert.deepStrictEqual(argvOf(['release', 'view', 'v1.2.3', '-R', 'o/r', '--json', 'body', '-q', '.body']),
+    ['release', 'view', '--repo=o/r', '--json=body', '--jq=.body', '--', 'v1.2.3']);
+  assert.deepStrictEqual(argvOf(['release', 'view', '-R', 'o/r']), ['release', 'view', '--repo=o/r']);
+  assert.deepStrictEqual(argvOf(['repo', 'view', 'o/r', '--json', 'description']),
+    ['repo', 'view', '--json=description', '--', 'o/r']);
+  assert.deepStrictEqual(argvOf(['repo', 'view']), ['repo', 'view']);
+});
+
 const JOB_LOG = 'repos/o/r/actions/jobs/89/logs';
 
 test('api prints a job log without its escape codes, to stdout or --out', { skip }, (t) => {
@@ -243,6 +254,11 @@ test('refuses writes, graphql and flag injection without starting gh', { skip },
     ['pr', 'comment', '1'],
     ['issue', 'close', '1'],
     ['pr', 'view', '--', '--web'],
+    ['release', 'view', '--', '--web'],
+    ['release', 'delete', 'v1'],
+    ['release', 'download', 'v1'],
+    ['repo', 'view', '--', '--web'],
+    ['repo', 'delete', 'o/r'],
     ['pr', 'view', '1', '-R', '--hostname=evil'],
   ];
   for (const args of refused) {
