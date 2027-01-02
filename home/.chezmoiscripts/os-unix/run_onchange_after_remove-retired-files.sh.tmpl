@@ -1,7 +1,7 @@
 {{ if ne .chezmoi.os "windows" -}}
 #!/bin/sh
-# 2027-01-02: removes the deployed copies of test files, which home/.chezmoiignore excludes.
-# A .chezmoiremove entry cannot: chezmoi skips one whose path is also ignored.
+# 2027-01-02: removes what a .chezmoiremove entry cannot; that file's header says why.
+# First the deployed copies of test files, which home/.chezmoiignore excludes.
 set -eu
 
 cd "$HOME"
@@ -11,6 +11,10 @@ rm -rf \
   .claude/vault-tooling/vault-index/tests \
   .local/share/claude-guard/tests \
   .local/share/claude-worktree/tests
+# Then two retired Python directories, in $HOME and as leftover caches in the checkout.
+rm -rf .claude/vault-tooling/config-map .local/share/canon
+git -C {{ .chezmoi.workingTree | quote }} clean -qfdX -- \
+  home/private_dot_claude/vault-tooling/config-map home/dot_local/share/canon
 {{ if and (eq .chezmoi.os "linux") (not (includeTemplate "is-desktop-linux" .)) -}}
 # pr-dash opens a browser, so a headless host has no use for it.
 rm -rf .local/bin/pr-dash .local/share/pr-dash

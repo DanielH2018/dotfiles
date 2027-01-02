@@ -7,6 +7,9 @@
 #   that stays would delete the path again if the repo or an installer brought it back.
 # - chezmoi skips an entry that .chezmoiignore also matches, without a message. Delete such a
 #   path from a run_onchange_ script instead, and delete that script after 60 days too.
+# - Do not list a directory that held Python code. Git ignores __pycache__, so a checkout can
+#   keep the source directory on disk, and chezmoi then refuses the whole apply with
+#   "inconsistent state". Delete that one from a script too, in $HOME and in the checkout.
 # - Before a systemd unit's files go, a run_onchange_before_ script disables the unit, or
 #   its target keeps a dangling link. That script goes with its block.
 
@@ -182,8 +185,6 @@ AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/warp-homelab.url
 
 # 2027-01-02: programs nothing ran, and tq's options and report formats that no command used.
 .claude/commands/config-map.md
-.claude/vault-tooling/config-map
-.local/share/canon
 .local/share/html-kit
 .local/share/tq/adapters/rdjson.py
 .local/share/tq/adapters/sarif.py
