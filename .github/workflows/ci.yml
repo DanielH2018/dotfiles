@@ -11,8 +11,9 @@
 # reports: main cannot move onto a commit until this job has passed on it. Rename the job and
 # the ruleset's required check (and bin/land's LAND_REQUIRED_CHECK default) together. `gate`
 # only judges the other jobs, through bin/ci-gate: every job in its `needs:` has to pass, so a
-# job added there blocks a landing without a ruleset edit. The one exception is a Mac test
-# GitHub had no Mac for; the DECIDED note above `bootstrap-macos` has the rule.
+# job added there blocks a landing without a ruleset edit. The exceptions are a Mac
+# test the change does not need and one GitHub had no Mac for; the DECIDED notes above
+# `bootstrap-macos` have the rules.
 #
 # The gate is invoked as bin/gate rather than reimplemented step by step, so CI and a hand
 # run cannot drift into checking different things. Since #694 the pre-push hook runs only the
@@ -48,7 +49,7 @@ jobs:
   # The required check. A job whose `needs:` failed is SKIPPED, and the ruleset counts a
   # skipped required check as passing, so this runs `always()` and bin/ci-gate reads each result.
   gate:
-    needs: [suite, render, bootstrap, bootstrap-windows, bootstrap-macos]
+    needs: [suite, render, bootstrap, bootstrap-windows, mac-needed, bootstrap-macos]
     if: always()
     runs-on: ubuntu-26.04
     permissions:
@@ -143,6 +144,13 @@ jobs:
           bin/ci-install-chezmoi
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           shellcheck --version | head -2
+
+      # prek builds gitleaks from source into this folder, which takes longer than every lint
+      # hook together.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/prek
+          key: prek-${{ runner.os }}-${{ env.TOOLCHAIN_PREK }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       # Before the profile is pinned below, because property-sweep.yml runs this script on a
       # runner that has no chezmoi config.
@@ -289,7 +297,7 @@ jobs:
   # for a first apply. `work` and `agent` take their defaults (false). The data check after the
   # apply fails the job if a reworded prompt let `profile` fall back to its default.
   bootstrap:
-    name: bootstrap (ubuntu:24.04, profile=server)
+    name: bootstrap (ubuntu:26.04, profile=server)
     runs-on: ubuntu-26.04
     container: ubuntu:26.04
     timeout-minutes: 30
@@ -398,6 +406,21 @@ jobs:
           if ($userPath -notcontains "$env:USERPROFILE\.local\bin") { $missing += '~\.local\bin on the User PATH (setup-windows-tweaks)' }
           if ($missing) { throw "bootstrap left these missing: $($missing -join ', ')" }
 
+  mac-needed:
+    runs-on: ubuntu-26.04
+    outputs:
+      needed: ${{ steps.ask.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents, which bin/ci-mac-needed compares.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Ask whether only a Mac exercises this change
+        id: ask
+        run: bin/ci-mac-needed
+
   # The macOS half of `bootstrap`, so the os-darwin and os-unix run_ scripts execute rather than
   # only render. Before the apply, it also runs bin/ci-render-templates, as `render` does on
   # Windows: the apply covers the run_ scripts under profile=server, and the render covers every
@@ -427,7 +450,13 @@ jobs:
   # passes with a warning, but still blocks a change to something only this job exercises
   # (bin/lib/mac-only.js), and a Mac test that started and did not pass. mac-retry.yml then
   # runs this job on main until a Mac takes it.
+  #
+  # DECIDED: 2027-01-02, operator ruling: a pull request asks for a Mac only when `mac-needed`
+  # finds a change that only this job exercises. Waiting for the Mac added 6 minutes on average
+  # to a pull request. A push to main always runs this job.
   bootstrap-macos:
+    needs: mac-needed
+    if: needs.mac-needed.outputs.needed == 'true'
     name: bootstrap (macos-26, profile=server)
     runs-on: macos-26
     timeout-minutes: 70

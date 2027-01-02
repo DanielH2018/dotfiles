@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+'use strict';
+// ci-mac-needed — does this CI run need ci.yml's `bootstrap-macos` job?
+//
+// Usage: ci-mac-needed      (in the `mac-needed` job, on a checkout that holds HEAD^1)
+//
+// A push always does. A pull request does when it touches something only that job exercises
+// (bin/lib/mac-only.js). Writes `needed=true|false` to $GITHUB_OUTPUT; bin/ci-gate reads it back
+// before it accepts a Mac test that was skipped.
+const { appendFileSync } = require('node:fs');
+const { macOnly } = require('./lib/mac-only');
+
+const pullRequest = process.env.GITHUB_EVENT_NAME === 'pull_request';
+const reasons = pullRequest ? macOnly({ base: 'HEAD^1', head: 'HEAD', cwd: process.cwd() }) : ['a push to main'];
+console.log(reasons.length ? reasons.join('\n') : 'nothing here is exercised only by the Mac test');
+appendFileSync(process.env.GITHUB_OUTPUT, `needed=${reasons.length > 0}\n`);

@@ -4,9 +4,10 @@
 //
 // Usage: ci-gate      (in the `gate` job, on a checkout that holds the change's base commit)
 //
-// Every job in `needs:` has to end `success`, with one exception. When GitHub found no Mac for
-// `bootstrap-macos`, the gate passes with a warning, unless the change touches something only
-// that job exercises (bin/lib/mac-only.js). bin/ci-mac-retry then runs the job on main.
+// Every job in `needs:` has to end `success`, with two exceptions, both for `bootstrap-macos`.
+// It may be skipped when bin/ci-mac-needed answered that the change does not need it. And when
+// GitHub found no Mac for it, the gate passes with a warning, unless the change touches something
+// only that job exercises (bin/lib/mac-only.js). bin/ci-mac-retry then runs the job on main.
 //
 // "Found no Mac" takes two signs, and an unreadable one blocks. `needs` has to call the job
 // `abandoned`: it says `cancelled` when a newer push or a person cancelled it. And the job's own
@@ -25,11 +26,13 @@ function block(message) {
   process.exit(1);
 }
 
-const results = Object.entries(JSON.parse(env.NEEDS)).map(([name, { result }]) => [name, result]);
+const needs = JSON.parse(env.NEEDS);
+const macSkipped = needs[MAC]?.result === 'skipped' && needs['mac-needed']?.outputs?.needed === 'false';
+const results = Object.entries(needs).map(([name, { result }]) => [name, result]);
 console.log(results.map(([name, result]) => `${name}: ${result}`).join('\n'));
 if (!results.some(([name]) => name === MAC)) block(`the gate does not wait on ${MAC}`);
 
-const failed = results.filter(([, result]) => result !== 'success');
+const failed = results.filter(([name, result]) => result !== 'success' && !(name === MAC && macSkipped));
 const others = failed.filter(([name, result]) => name !== MAC || result !== 'abandoned');
 if (others.length) block(`the gate requires every job to pass: ${others.map(([name, result]) => `${name} ended ${result}`).join(', ')}`);
 if (!failed.length) process.exit(0);

@@ -1,5 +1,5 @@
-// Tests for bin/ci-gate, the verdict of CI's required check, and bin/ci-mac-retry, which asks
-// main's Mac test again.
+// Tests for bin/ci-gate, the verdict of CI's required check, bin/ci-mac-needed, which decides
+// whether a run asks for a Mac, and bin/ci-mac-retry, which asks main's Mac test again.
 //
 // `gh` is a stub on PATH that answers from tests/fixtures/ci-mac-jobs.json: the jobs API's own
 // answers for real runs of this repo, cut to the fields the scripts read. `result` there is what
@@ -61,9 +61,13 @@ function change(t, files) {
   return dir;
 }
 
-function gate(cwd, { mac = NO_MAC.result, jobs = NO_MAC.jobs, suite = 'success', event = 'pull_request' } = {}) {
+function gate(cwd, { mac = NO_MAC.result, needed = 'true', jobs = NO_MAC.jobs, suite = 'success', event = 'pull_request' } = {}) {
   return run('ci-gate', cwd, {
-    NEEDS: JSON.stringify({ suite: { result: suite, outputs: {} }, 'bootstrap-macos': { result: mac, outputs: {} } }),
+    NEEDS: JSON.stringify({
+      suite: { result: suite, outputs: {} },
+      'mac-needed': { result: needed ? 'success' : 'failure', outputs: needed ? { needed } : {} },
+      'bootstrap-macos': { result: mac, outputs: {} },
+    }),
     GITHUB_RUN_ID: '555', GITHUB_RUN_ATTEMPT: '2', GITHUB_EVENT_NAME: event, GITHUB_STEP_SUMMARY: '',
     ...(jobs ? { STUB_JOBS: JSON.stringify({ jobs }) } : {}),
   });
@@ -75,6 +79,26 @@ test('passes when every job passed, without a warning', { skip }, (t) => {
   const r = gate(change(t, PLAIN), { mac: 'success' });
   assert.strictEqual(r.status, 0, r.stdout);
   assert.doesNotMatch(r.stdout, /::/);
+});
+
+test('passes a skipped Mac test only when the change was found not to need it', { skip }, (t) => {
+  const dir = change(t, PLAIN);
+  assert.strictEqual(gate(dir, { mac: 'skipped', needed: 'false' }).status, 0);
+  assert.strictEqual(gate(dir, { mac: 'skipped', needed: 'true' }).status, 1, 'the change needs a Mac');
+  assert.strictEqual(gate(dir, { mac: 'skipped', needed: '' }).status, 1, 'nothing answered the question');
+  assert.strictEqual(gate(dir, { mac: 'failure', needed: 'false' }).status, 1, 'the Mac test ran and failed');
+});
+
+test('a pull request asks for a Mac only for a change only a Mac exercises, a push always', { skip }, (t) => {
+  const needed = (files, event) => {
+    const out = path.join(scratch(os.tmpdir(), 'ci-mac-needed-', t), 'out');
+    const r = run('ci-mac-needed', change(t, files), { GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: out });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return fs.readFileSync(out, 'utf8');
+  };
+  assert.strictEqual(needed(PLAIN, 'pull_request'), 'needed=false\n');
+  assert.strictEqual(needed({ 'home/Brewfile.tmpl': ['a\n', 'b\n'] }, 'pull_request'), 'needed=true\n');
+  assert.strictEqual(needed(PLAIN, 'push'), 'needed=true\n');
 });
 
 test('passes with a warning when GitHub had no Mac', { skip }, (t) => {
