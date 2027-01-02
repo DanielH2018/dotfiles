@@ -72,9 +72,9 @@ Confirm the deploy with `bin/deployed <sha> <paths>`, not by the apply's exit st
 `chezmoi apply` writes only what the source declares. A file removed from `home/` becomes
 unmanaged and stays where it was deployed, executable if it was before; `chezmoi managed` no
 longer lists it. To retire a deployed file, add its `$HOME`-relative path to
-`home/.chezmoiremove` in the same PR, so the apply deletes it. A path that `.chezmoiignore`
-matches is a silent no-op there; the header of `.chezmoiremove` names the scripts that
-remove those instead. For a deletion that landed without an entry, run
+`home/.chezmoiremove` in the same PR, under a comment with the date, so the apply deletes it.
+Delete in the same PR any block older than 60 days. A path that `.chezmoiignore` matches is a
+silent no-op there; the file's header says what to do for those. For a deletion that landed without an entry, run
 `chezmoi unmanaged <dir>` on the directory it lived in and `rm` the leftovers. Verify by
 listing the target directory, not by the apply's exit code.
 
