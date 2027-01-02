@@ -38,8 +38,8 @@ const AGENT_IGNORED = [
   '.config/systemd/user/otel-savings-rollup.*',
 ];
 
-// The hostname is not data, so a render that needs daniel-box sets it the way
-// cleanup-host-gated-files.test.js does. The agent exists only there, and several rules in
+// The hostname is not data, so a render that needs daniel-box sets it in
+// `.chezmoi`. The agent exists only there, and several rules in
 // the file gate on the hostname, so an unpinned render answers for whatever host runs the test.
 const BOX = '{{ $_ := set .chezmoi "hostname" "daniel-box" }}{{ $_ := set .chezmoi "os" "linux" }}';
 
@@ -149,14 +149,6 @@ test('the agent skips the scripts that need sudo, a tty or a toolchain its host 
   }
 });
 
-test("daniel-box's once-per-host timers stay off under the agent", { skip }, () => {
-  for (const name of ['otel-sweep', 'otel-savings-rollup']) {
-    const file = srcPath('.chezmoiscripts', 'os-linux', `run_onchange_after_enable-${name}-timer.sh.tmpl`);
-    assert.match(onBox(file, true), /disable --now/, `${name} enables under the agent`);
-    assert.match(onBox(file, false), /enable --now/, `${name} no longer enables for the operator`);
-  }
-});
-
 test("the agent's operator/CLAUDE.md is the user CLAUDE.md, rendered", { skip }, () => {
   const copy = renderFile(srcPath('private_dot_claude', 'operator', 'CLAUDE.md.tmpl'), { data: { agent: true, work: false, profile: 'server' } });
   const body = renderFile(srcPath('private_dot_claude', 'CLAUDE.md.tmpl'), { data: { agent: true, work: false, profile: 'server' } });
@@ -170,28 +162,29 @@ const onHost = (file, agent, hostname, profile = 'server') => renderTemplate(
   `{{ $_ := set .chezmoi "hostname" "${hostname}" }}{{ $_ := set .chezmoi "os" "linux" }}${fs.readFileSync(file, 'utf8')}`,
   { data: { agent, profile, work: false } },
 );
-test("the retention-sweep timer enables on daniel-box and daniel-server, and nowhere else", { skip }, () => {
-  const file = srcPath('.chezmoiscripts', 'os-linux', 'run_onchange_after_enable-retention-sweep-timer.sh.tmpl');
-  for (const host of ['daniel-box', 'daniel-server']) {
-    assert.match(onHost(file, false, host), /enable --now retention-sweep\.timer/, `${host} leaves the timer disabled`);
+const USER_UNITS = srcPath('.chezmoiscripts', 'os-linux', 'run_onchange_after_enable-user-units.sh.tmpl');
+const unitsOn = (agent, hostname, profile) =>
+  [...onHost(USER_UNITS, agent, hostname, profile).matchAll(/^turn_on (\S+)$/gm)].map((m) => m[1]);
+
+test('each host and user gets the units its rows name', { skip }, () => {
+  const everywhere = ['claude-transcript-scan.timer'];
+  const swept = [...everywhere, 'retention-sweep.timer'];
+  assert.deepStrictEqual(unitsOn(false, 'daniel-box'), [...swept, 'otel-sweep-watch.timer', 'otel-savings-rollup.timer']);
+  assert.deepStrictEqual(unitsOn(true, 'daniel-box'), swept, 'the agent runs a timer a host runs once');
+  assert.deepStrictEqual(unitsOn(false, 'daniel-server'), swept);
+  assert.deepStrictEqual(unitsOn(false, 'daniel-pi0'), everywhere);
+  const desktop = unitsOn(false, 'daniel-desktop', 'workstation');
+  for (const unit of ['mx-ergo.service', 'streamcontroller-health.timer', 'wpe-watch.service']) {
+    assert.ok(desktop.includes(unit), `${unit} stays off on a desktop`);
   }
-  assert.match(onHost(file, true, 'daniel-box'), /enable --now retention-sweep\.timer/,
-    "the agent's artifacts on daniel-box are never pruned");
-  for (const [host, profile] of [['daniel-pi0', 'server'], ['daniel-desktop', 'workstation']]) {
-    assert.match(onHost(file, false, host, profile), /disable --now retention-sweep\.timer/, `${host} enables the timer`);
-  }
+  assert.ok(!desktop.includes('retention-sweep.timer'));
 });
 
 test("disabling a timer clears its verdict, and the host that runs it keeps it", { skip }, () => {
-  for (const [name, unit] of [
-    ['otel-sweep', 'otel-sweep-watch'],
-    ['otel-savings-rollup', 'otel-savings-rollup'],
-    ['retention-sweep', 'retention-sweep'],
-  ]) {
-    const file = srcPath('.chezmoiscripts', 'os-linux', `run_onchange_after_enable-${name}-timer.sh.tmpl`);
+  for (const unit of ['otel-sweep-watch', 'otel-savings-rollup', 'retention-sweep']) {
     const clear = `unit-verdict" --clear ${unit} `;
-    assert.ok(onHost(file, false, 'daniel-pi0').includes(clear), `${name} leaves a stale verdict when it disables`);
-    assert.ok(!onHost(file, false, 'daniel-box').includes(clear), `${name} clears the verdict it is about to write`);
+    assert.ok(onHost(USER_UNITS, false, 'daniel-pi0').includes(clear), `${unit} leaves a stale verdict when it disables`);
+    assert.ok(!onHost(USER_UNITS, false, 'daniel-box').includes(clear), `${unit} clears the verdict it is about to write`);
   }
 });
 

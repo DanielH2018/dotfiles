@@ -286,7 +286,7 @@ test('the nodocker marker is created inside the package-keyed block', { skip }, 
 });
 
 // 13. A headless, non-lingering box has no user systemd bus. Enabling there is a guaranteed error,
-//     so the show-environment probe must gate it — the same contract enable-reap-timer relies on.
+//     so the show-environment probe must gate it — the same contract enable-user-units relies on.
 test('the podman socket is left alone without a user systemd session', { skip }, () => {
   if (!rendersHere()) return;
   const { home } = runWithStubs({

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Turns the systemd user units in home/.chezmoidata/units.toml on or off for this host.
+#
+# These lines make run_onchange run it again when a unit file changes, and when the user
+# manager was not running last time:
+{{- range glob (joinPath .chezmoi.sourceDir "dot_config/systemd/user/*.*") }}
+{{- if not (stat .).isDir }}
+#   {{ base . }} {{ include . | sha256sum }}
+{{- end }}
+{{- end }}
+#   user manager {{ if stat (printf "/run/user/%s/systemd/private" .chezmoi.uid) }}up{{ else }}down{{ end }}
+set -eu
+{{ includeTemplate "user-systemd" . }}
+user_systemd || exit 0
+systemctl --user daemon-reload
+
+failed=0
+
+turn_on() {
+  systemctl --user enable "$1" || failed=1
+  # A unit of the graphical session starts with that session. Started from an ssh login
+  # instead, it would run against no display.
+  case "$(systemctl --user show --property=PartOf --value "$1")" in
+    *graphical-session.target*)
+      systemctl --user is-active --quiet graphical-session.target || return 0 ;;
+  esac
+  systemctl --user start "$1" || failed=1
+}
+
+turn_off() {
+  systemctl --user disable --now "$1" 2>/dev/null || true
+}
+
+{{ $root := . -}}
+{{ range .user_units -}}
+{{ $on := true -}}
+{{ if and (hasKey . "desktop") (not (includeTemplate "is-desktop-linux" $root)) }}{{ $on = false }}{{ end -}}
+{{ if and (hasKey . "hosts") (not (has $root.chezmoi.hostname .hosts)) }}{{ $on = false }}{{ end -}}
+{{ if and (hasKey . "operator_only") (includeTemplate "is-agent" $root) }}{{ $on = false }}{{ end -}}
+{{ if and (hasKey . "needs") (not (stat .needs)) }}{{ $on = false }}{{ end -}}
+{{ if $on -}}
+turn_on {{ .unit }}
+{{ else -}}
+turn_off {{ .unit }}
+{{ if hasKey . "verdict" -}}
+"$HOME/.local/bin/unit-verdict" --clear {{ trimSuffix ".timer" .unit }} || true
+{{ end -}}
+{{ end -}}
+{{ end -}}
+exit "$failed"

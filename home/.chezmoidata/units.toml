@@ -1,0 +1,60 @@
+# The systemd user units this repo turns on. run_onchange_after_enable-user-units.sh.tmpl
+# enables a unit on the Linux hosts its row names, and disables it on every other one.
+#
+#   desktop        true: only on a Linux desktop (.chezmoitemplates/is-desktop-linux).
+#   hosts          only on these hostnames.
+#   operator_only  true: not for a Claude agent user (.chezmoitemplates/is-agent).
+#   needs          a path that must exist, such as the program the unit serves.
+#   verdict        true: unit-verdict reports the unit's result, so disabling the unit clears
+#                  the verdict. Nothing refreshes it then, and HostCheckOverdue would page.
+#
+# To turn a unit off, give its row `hosts = []`. A plain `systemctl --user disable` lasts until
+# a unit file or this table changes, and `systemctl --user mask` refuses a unit whose file is in
+# ~/.config/systemd/user.
+
+[[user_units]]
+unit = "claude-transcript-scan.timer"
+
+# The sweep prunes the home of the user who runs it, so each host and the agent user need one.
+[[user_units]]
+unit = "retention-sweep.timer"
+hosts = ["daniel-box", "daniel-server"]
+verdict = true
+
+# From daniel-box it covers both servers.
+[[user_units]]
+unit = "otel-sweep-watch.timer"
+hosts = ["daniel-box"]
+operator_only = true
+verdict = true
+
+# It appends to a file on its host, and the trend needs one series.
+[[user_units]]
+unit = "otel-savings-rollup.timer"
+hosts = ["daniel-box"]
+operator_only = true
+verdict = true
+
+[[user_units]]
+unit = "flatpak-update.timer"
+desktop = true
+needs = "/usr/bin/flatpak"
+
+[[user_units]]
+unit = "mullvad-settings-watch.timer"
+desktop = true
+needs = "/etc/mullvad-vpn/settings.json"
+
+[[user_units]]
+unit = "mx-ergo.service"
+desktop = true
+
+[[user_units]]
+unit = "streamcontroller-health.timer"
+desktop = true
+
+# Without it the wallpaper is missing on every display that was switched away when the
+# renderer started.
+[[user_units]]
+unit = "wpe-watch.service"
+desktop = true

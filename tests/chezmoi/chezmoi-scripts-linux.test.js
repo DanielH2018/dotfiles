@@ -358,7 +358,35 @@ const {
   });
 
   test("the agent's apply enables its transcript-scan timer", { skip: skipLinux }, () => {
-    const r = applyWithoutSession('run_onchange_after_enable-transcript-scan-timer.sh.tmpl');
-    assert.match(r.log, /^systemctl --user enable --now claude-transcript-scan\.timer$/m);
+    const r = applyWithoutSession('run_onchange_after_enable-user-units.sh.tmpl');
+    assert.match(r.log, /^systemctl --user enable claude-transcript-scan\.timer$/m);
+  });
+
+  // Runs turn_on for two units with systemctl answering as `stub` says.
+  function turnOn(stub) {
+    const dir = tmpdir('turn-on-');
+    const logFile = path.join(dir, 'log.txt');
+    fs.writeFileSync(path.join(dir, 'systemctl'),
+      `#!/bin/sh\necho "$*" >> "$STUB_LOG"\ncase "$*" in\n${stub}\nesac\nexit 0\n`, { mode: 0o755 });
+    const rendered = renderFile(path.join(LINUX, 'run_onchange_after_enable-user-units.sh.tmpl'));
+    const functions = rendered.slice(0, rendered.search(/^turn_o(n|ff) /m));
+    const scriptFile = path.join(dir, 'rendered.sh');
+    fs.writeFileSync(scriptFile, `${functions}\nturn_on a.service\nturn_on b.timer\nexit "$failed"\n`);
+    const r = runSh(scriptFile, { PATH: dir, HOME: dir, XDG_RUNTIME_DIR: dir, STUB_LOG: logFile });
+    return { status: r.status, log: readLog(logFile) };
+  }
+
+  test('a unit of the graphical session is enabled, and not started, when no session runs', { skip: skipLinux }, () => {
+    const r = turnOn("*PartOf*a.service) echo graphical-session.target ;;\n*is-active*) exit 3 ;;");
+    assert.strictEqual(r.status, 0);
+    assert.match(r.log, /^--user enable a\.service$/m);
+    assert.doesNotMatch(r.log, /^--user start a\.service$/m);
+    assert.match(r.log, /^--user start b\.timer$/m);
+  });
+
+  test('a unit that cannot start fails the script after the other units are on', { skip: skipLinux }, () => {
+    const r = turnOn("*start*a.service) exit 1 ;;");
+    assert.strictEqual(r.status, 1);
+    assert.match(r.log, /^--user start b\.timer$/m);
   });
 }

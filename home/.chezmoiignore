@@ -72,10 +72,9 @@ Scripts
 .config/systemd
 
 # otel-sweep-watch stays OS-gated (not desktop-gated) rather than joining the desktop-only block
-# below: it runs on daniel-box, a headless server, by the operator's choice (see
-# enable-otel-sweep-timer.sh.tmpl, which enables it only on daniel-box and disables it everywhere
-# else). The binary sitting unused on a Linux desktop or on daniel-server costs nothing; what
-# matters is which host's timer enables it.
+# below: it runs on daniel-box, a headless server, by the operator's choice. The binary sitting
+# unused on a Linux desktop or on daniel-server costs nothing; what matters is which host
+# enables its timer, and .chezmoidata/units.toml holds that.
 .local/bin/otel-sweep-watch
 # secretq's `#!/usr/bin/python3 -I` would be the Command Line Tools stub on macOS, which can
 # open an install dialog before any of its code runs.
@@ -132,9 +131,7 @@ Scripts
 .config/solaar
 .config/wireplumber
 # The unit and the config directory that make linux-wallpaperengine render (see the OS-gated
-# note above for the launcher scripts, which stay everywhere on Linux). No .chezmoiremove for
-# the unit: see the dangling-unit note in this repo's CLAUDE.md — disabling it lives in
-# enable-wpe-watch.sh.tmpl, not here.
+# note above for the launcher scripts, which stay everywhere on Linux).
 .config/systemd/user/wallpaperengine.service
 .config/wallpaperengine
 # XDG desktop entries: discord.desktop, steam.desktop, wpe-pick.desktop.
