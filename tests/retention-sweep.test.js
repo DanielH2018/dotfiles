@@ -318,6 +318,19 @@ test('an error line carries the err priority prefix only when stderr is the jour
   assert.match(stderrOf('terminal'), /^retention-sweep: manifest not found/);
 });
 
+test('a grace the sweeper cannot parse makes nothing eligible', { skip }, () => {
+  const root = scratch(os.tmpdir(), 'retention-badgrace-');
+  const f = aged(path.join(root, 'sessions', '999999.json'), '{}', 7 * 86400 * 1000);
+  for (const grace of ['soon', '1w', '-1h']) {
+    const m = manifestFile(root, [{
+      id: 'G2', path: path.join(root, 'sessions', '*.json'), kind: 'file-glob', rule: 'prune-dead-pid',
+      cap: 'kill -0 fails', grace, owner: 'retention-sweep', finding: 'test',
+    }]);
+    runSweep(m, ['--apply']);
+    assert.ok(fs.existsSync(f), `grace=${grace} must keep the file`);
+  }
+});
+
 // --- Slice 2: the delete path, one test per gate -------------------------------------
 
 const DEAD_PID = 999999;
@@ -356,6 +369,17 @@ test('without --apply the same dead-pid fixtures are only reported', { skip }, (
   assert.ok(fs.existsSync(f), 'default run must delete nothing');
   assert.match(out, /matched=1/);
   assert.doesNotMatch(out, /pruned=/);
+});
+
+// Only a plain positive decimal is a pid. Anything else in a filename keeps the file.
+test('a filename that does not spell a usable pid is kept', { skip }, () => {
+  const root = scratch(os.tmpdir(), 'retention-oddpid-');
+  const names = ['0', '007', '-5', '1e3', '99999999999999999999'];
+  const files = names.map((n) => aged(path.join(root, 'sessions', `${n}.json`), '{}', 7 * 86400 * 1000));
+  const m = manifestFile(root, [deadPidRow('G2', path.join(root, 'sessions', '*.json'))]);
+
+  runSweep(m, ['--apply']);
+  for (const f of files) assert.ok(fs.existsSync(f), `${path.basename(f)} should have been kept`);
 });
 
 // The gate that matters most: a live session's own state file.
@@ -900,9 +924,9 @@ test('an unknown argument is refused rather than ignored', { skip }, () => {
   }
 });
 
-// --- Behaviour the Python port reimplements from the shell's own expansion ----------------
-// The shell leaned on `shopt -s globstar dotglob` for the `**` in G5's `tasks/**/.lock` and on
-// `du -sb` for the byte totals. Python has neither, so both are code here and get a fixture.
+// --- Globbing and byte totals -------------------------------------------------------------
+// G5's `tasks/**/.lock` needs `**` to reach hidden entries and to stay out of linked
+// directories, and the byte totals are apparent sizes as `du -sb` counts them.
 
 test('a `**` glob reaches hidden files at every depth, and does not descend through a symlinked directory', { skip }, () => {
   const root = scratch(os.tmpdir(), 'retention-globstar-');
@@ -912,6 +936,7 @@ test('a `**` glob reaches hidden files at every depth, and does not descend thro
   const hiddenDir = aged(path.join(root, 'tasks', '.hid', '.lock'), '', week);
   const fresh = aged(path.join(root, 'tasks', 'c', '.lock'), '', 60 * 1000);
   const behindLink = aged(path.join(root, 'elsewhere', 'deep', '.lock'), '', week);
+  aged(path.join(root, 'elsewhere', '.lock'), '', week);
   fs.symlinkSync(path.join(root, 'elsewhere'), path.join(root, 'tasks', 'linked'));
   const m = manifestFile(root, [ageRow('G5', path.join(root, 'tasks', '**', '.lock'), '14d')]);
 
@@ -919,6 +944,7 @@ test('a `**` glob reaches hidden files at every depth, and does not descend thro
   for (const f of [top, nested, hiddenDir]) assert.ok(!fs.existsSync(f), `${path.relative(root, f)} should have been pruned`);
   assert.ok(fs.existsSync(fresh), 'a lock inside the cap must survive');
   assert.ok(fs.existsSync(behindLink), '`**` must not walk through a symlink into another tree');
+  // matched=4, not 5: the link's own direct child is not listed either.
   assert.match(out, /G5: .*matched=4 .*pruned=3 /);
 });
 

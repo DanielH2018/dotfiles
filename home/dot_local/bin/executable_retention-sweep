@@ -69,6 +69,7 @@ import contextlib
 import fcntl
 import json
 import os
+import pathlib
 import re
 import shutil
 import socket
@@ -97,11 +98,6 @@ ROTATE_ROWS = " G8 G9 G10 G13 G19 G22 "
 # A grace the parser cannot read makes nothing eligible. Ten digits of seconds is
 # three decades, which no mtime is older than.
 UNREADABLE_GRACE = 999999999
-
-# The shell original ended its --help text with its `set -u` line, because the help
-# printed lines 2-52 of the file. The line is kept so --help output is byte-identical.
-HELP_TAIL = "set -u"
-
 
 def _out(text: str = "") -> None:
     sys.stdout.write(text + "\n")
@@ -211,62 +207,27 @@ def dir_bytes(path: str) -> int:
     return total
 
 
-def trunc_div(a: int, b: int) -> int:
-    """Integer division rounding toward zero, as shell arithmetic does."""
-    q = abs(a) // b
-    return -q if a < 0 else q
-
-
 # --- cap and grace parsing ------------------------------------------------------------
 # Caps in the manifest are prose ("14d", "mtime+24h", "kill -0 fails / 14d"). Each
 # parser returns None when it cannot understand its input, and None is always a
 # refusal at the call site — never a fallback value.
 
-_ARITH_LITERAL = re.compile(r"\s*([+-]?)\s*(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)\s*")
-
-
-def shell_int(text: str) -> int | None:
-    """Read one integer the way shell arithmetic would: 010 is octal, 0x10 is hex.
-
-    The shell original fed these numbers to `$(( ))`, so "014d" meant twelve days. The
-    port keeps that reading rather than quietly changing what an existing manifest says.
-    Anything shell arithmetic would reject (08, 1.5, a bare word) is None.
-    """
-    m = _ARITH_LITERAL.fullmatch(text)
-    if not m:
-        return None
-    sign, digits = m.groups()
-    if digits[:2] in ("0x", "0X"):
-        value = int(digits, 16)
-    elif len(digits) > 1 and digits.startswith("0"):
-        value = int(digits, 8)
-    else:
-        value = int(digits)
-    return -value if sign == "-" else value
-
-
 def grace_seconds(grace: str) -> int:
     if grace in ("", "null"):
         return 0
-    for suffix, unit in (("h", 3600), ("d", 86400), ("m", 60)):
-        if grace.endswith(suffix):
-            n = shell_int(grace[: -len(suffix)])
-            # An unreadable number is as unreadable as an unreadable suffix.
-            return UNREADABLE_GRACE if n is None else n * unit
-    return UNREADABLE_GRACE
+    m = re.fullmatch(r"([0-9]+)([mhd])", grace)
+    if not m:
+        return UNREADABLE_GRACE
+    return int(m.group(1)) * {"m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 
 def age_cap_seconds(cap: str) -> int | None:
     """ "14d" | "mtime+24h" | "kill -0 fails / 14d" -> seconds."""
     m = re.search(r"mtime\+([0-9]+)h", cap)
     if m:
-        n = shell_int(m.group(1))
-        return None if n is None else n * 3600
-    m = re.search(r"[0-9]+d", cap)
-    if m:
-        n = shell_int(m.group(0)[:-1])
-        return None if n is None else n * 86400
-    return None
+        return int(m.group(1)) * 3600
+    m = re.search(r"([0-9]+)d", cap)
+    return int(m.group(1)) * 86400 if m else None
 
 
 def rotate_size_bytes(cap: str) -> int | None:
@@ -275,24 +236,17 @@ def rotate_size_bytes(cap: str) -> int | None:
     None on anything not matching a leading <number><MB|KB|GB>: an unparseable cap is a
     refusal at the call site, never a default.
     """
-    for unit, mult in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
-        m = re.search(r"^([0-9]+)" + unit, cap, re.MULTILINE)
-        if m:
-            n = shell_int(m.group(1))
-            return None if n is None else n * mult
-    return None
+    m = re.match(r"([0-9]+)(KB|MB|GB)", cap)
+    return int(m.group(1)) << {"KB": 10, "MB": 20, "GB": 30}[m.group(2)] if m else None
 
 
-def rotate_gens(cap: str) -> int | None:
+def rotate_gens(cap: str) -> int:
     """ "1MB, keep 3 gen" -> 3; "5MB" (no generation count given) -> the default, 3.
 
-    Unlike the size portion, a missing generation count is not a parse failure — the
-    manifest rows that omit it (G11) mean "use the default", per spec.
+    Unlike the size portion, a missing generation count is not a parse failure.
     """
     m = re.search(r"keep ([0-9]+) gen", cap)
-    if m:
-        return shell_int(m.group(1))
-    return 3
+    return int(m.group(1)) if m else 3
 
 
 def truncate_lines_n(cap: str) -> int | None:
@@ -301,24 +255,22 @@ def truncate_lines_n(cap: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def pid_is_live(pid: str) -> bool:
+def pid_is_live(pid: int) -> bool:
     """`kill -0` semantics: only a successful signal check means alive.
 
-    EPERM counts as dead, because the shell builtin returned failure for it. Pids reach
-    kill(2) narrowed to a 32-bit pid_t, as the shell builtin narrowed them.
+    EPERM counts as dead. A number too large for a pid_t names no process to ask about,
+    so it counts as alive and its file stays.
     """
-    n = int(pid)
-    if n >= 1 << 63:
-        return False
-    n = ((n + (1 << 31)) % (1 << 32)) - (1 << 31)
     try:
-        os.kill(n, 0)
-    except (OSError, OverflowError):
+        os.kill(pid, 0)
+    except OverflowError:
+        return True
+    except OSError:
         return False
     return True
 
 
-def pid_from_path(path: str) -> str | None:
+def pid_from_path(path: str) -> int | None:
     """The pid comes from the filename shape, not a manifest field, so the manifest
     stays pure policy data. A name matching no known shape yields no pid and is never
     pruned."""
@@ -332,224 +284,30 @@ def pid_from_path(path: str) -> str | None:
         p = base[: -len(".json")]
     else:
         p = ""
-    if p and p.isascii() and p.isdigit():
-        return p
-    return None
+    return int(p) if re.fullmatch(r"[1-9][0-9]*", p) else None
 
 
 # --- globbing -------------------------------------------------------------------------
-# The shell original expanded each manifest path as an unquoted `$expanded` under
-# `shopt -s nullglob globstar dotglob`. That is word splitting on whitespace, then
-# pathname expansion per word, with these properties, all reproduced here:
-#   * a word without a wildcard stands for itself, whether or not it exists;
-#   * a wildcard word that matches nothing vanishes (nullglob);
-#   * `*`, `?` and `[...]` match dotfiles (dotglob), never `.` or `..`;
-#   * a `**` component matches zero or more directories. It lists a symlink to a
-#     directory but does not descend through one, and as the last component it matches
-#     everything beneath;
-#   * results come back sorted bytewise (the C locale), over the whole path string.
-# The sort is the C locale because the systemd unit that runs this sets no locale.
-# Order is observable: the last kept entry's reason becomes a row's kept_example.
 
-_POSIX_CLASSES = {
-    "alpha": "a-zA-Z",
-    "digit": "0-9",
-    "alnum": "a-zA-Z0-9",
-    "upper": "A-Z",
-    "lower": "a-z",
-    "space": " \\t\\n\\r\\f\\v",
-    "blank": " \\t",
-    "punct": "!-/:-@\\[-`{-~",
-    "xdigit": "0-9a-fA-F",
-    "word": "a-zA-Z0-9_",
-}
-
-
-def _bracket_regex(pat: str, start: int) -> tuple[str, int] | None:
-    """Translate the bracket expression at pat[start] == '[' to (regex, next index)."""
-    j = start + 1
-    negate = j < len(pat) and pat[j] in "!^"
-    if negate:
-        j += 1
-    first = j
-    body = []
-    while j < len(pat):
-        c = pat[j]
-        if c == "]" and j > first:
-            return "[" + ("^" if negate else "") + "".join(body) + "]", j + 1
-        if c == "[" and pat.startswith("[:", j):
-            end = pat.find(":]", j + 2)
-            if end > 0 and pat[j + 2 : end] in _POSIX_CLASSES:
-                body.append(_POSIX_CLASSES[pat[j + 2 : end]])
-                j = end + 2
-                continue
-        if c == "\\" and j + 1 < len(pat):
-            c = pat[j + 1]
-            j += 1
-        body.append("\\" + c if c in "\\]^[" else c)
-        j += 1
-    return None
-
-
-def _component_regex(comp: str) -> re.Pattern[str]:
-    out = []
-    i = 0
-    while i < len(comp):
-        c = comp[i]
-        if c == "\\" and i + 1 < len(comp):
-            out.append(re.escape(comp[i + 1]))
-            i += 2
-        elif c == "*":
-            out.append(".*")
-            i += 1
-        elif c == "?":
-            out.append(".")
-            i += 1
-        elif c == "[":
-            br = _bracket_regex(comp, i)
-            if br is None:
-                out.append(re.escape(c))
-                i += 1
-            else:
-                out.append(br[0])
-                i = br[1]
-        else:
-            out.append(re.escape(c))
-            i += 1
-    return re.compile("".join(out), re.DOTALL)
-
-
-def _has_wildcard(text: str) -> bool:
-    i = 0
-    while i < len(text):
-        if text[i] == "\\":
-            i += 2
-            continue
-        if text[i] in "*?[":
-            return True
-        i += 1
-    return False
-
-
-def _unescape(text: str) -> str:
-    return re.sub(r"\\(.)", r"\1", text, flags=re.DOTALL)
-
-
-def _join(base: str, name: str) -> str:
-    if not base:
-        return name
-    return base + name if base.endswith("/") else base + "/" + name
-
-
-def _entries(base: str) -> list[os.DirEntry[str]]:
-    try:
-        with os.scandir(base or ".") as it:
-            return list(it)
-    except OSError:
-        return []
-
-
-def _dirs_under(base: str) -> list[str]:
-    """`base` and every directory beneath it, for a `**` that has more path after it."""
-    if base and not os.path.isdir(base):
-        return []
-    found = [base]
-    pending = [base]
-    while pending:
-        here = pending.pop()
-        for entry in _entries(here):
-            if entry.is_dir():
-                path = _join(here, entry.name)
-                found.append(path)
-                if not entry.is_symlink():
-                    pending.append(path)
-    return found
-
-
-def _everything_under(base: str, dirs_only: bool, slash: bool, found: set[str]) -> None:
-    """A final `**`: the directory itself, then everything beneath it.
-
-    The directory carries a trailing slash when the pattern named it literally
-    (`a/**` lists `a/`) or asked for directories only, and none when a wildcard or an
-    earlier `**` produced it.
-    """
-    if base:
-        if not os.path.isdir(base):
-            return
-        found.add(
-            base if base.endswith("/") or not (slash or dirs_only) else base + "/"
-        )
-    pending = [base]
-    while pending:
-        here = pending.pop()
-        for entry in _entries(here):
-            path = _join(here, entry.name)
-            is_dir = entry.is_dir()
-            if is_dir and not entry.is_symlink():
-                pending.append(path)
-            if dirs_only:
-                if is_dir:
-                    found.add(path + "/")
-            else:
-                found.add(path)
-
-
-def _glob_walk(
-    base: str, parts: list[str], trail: bool, found: set[str], literal: bool = True
-) -> None:
-    if not parts:
-        if not base:
-            return
-        if trail:
-            if os.path.isdir(base):
-                found.add(base if base.endswith("/") else base + "/")
-        elif os.path.lexists(base):
-            found.add(base)
-        return
-    comp, rest = parts[0], parts[1:]
-    if comp == "**":
-        collapsed = False
-        while rest and rest[0] == "**":
-            rest = rest[1:]
-            collapsed = True
-        if not rest:
-            _everything_under(base, trail, literal and not collapsed, found)
-            return
-        for d in _dirs_under(base):
-            _glob_walk(d, rest, trail, found, False)
-        return
-    if not _has_wildcard(comp):
-        path = _join(base, _unescape(comp))
-        if not rest or os.path.isdir(path):
-            _glob_walk(path, rest, trail, found, literal)
-        return
-    rx = _component_regex(comp)
-    for entry in _entries(base):
-        if rx.fullmatch(entry.name) and (not rest or entry.is_dir()):
-            _glob_walk(_join(base, entry.name), rest, trail, found, False)
+_WILDCARD = re.compile(r"[*?\[]")
 
 
 def glob_expand(pattern: str) -> list[str]:
-    """Pathname expansion of one word that contains a wildcard; no match gives []."""
-    found: set[str] = set()
-    parts = [p for p in pattern.split("/") if p]
-    _glob_walk(
-        "/" if pattern.startswith("/") else "", parts, pattern.endswith("/"), found
-    )
-    return sorted(found, key=os.fsencode)
+    """The paths a manifest pattern names, sorted bytewise.
 
-
-def expand_words(text: str) -> list[str]:
-    """What `for f in $text` iterates: whitespace-split words, each globbed alone."""
-    words: list[str] = []
-    for word in re.split(r"[ \t\n]+", text):
-        if not word:
-            continue
-        if _has_wildcard(word):
-            words.extend(glob_expand(word))
-        else:
-            words.append(word)
-    return words
+    A pattern without a wildcard stands for itself, whether or not it exists. Wildcards
+    match dotfiles, and `**` never descends into a symlinked directory. That last rule
+    is why this is pathlib: glob.glob follows directory links.
+    """
+    if not _WILDCARD.search(pattern):
+        return [pattern]
+    path = pathlib.PurePosixPath(pattern)
+    relative = path.relative_to(path.anchor)
+    # A final `**` lists only directories before Python 3.13.
+    if relative.name == "**":
+        relative /= "*"
+    found = pathlib.Path(path.anchor).glob(str(relative))
+    return sorted({str(p) for p in found}, key=os.fsencode)
 
 
 def _logical_cwd() -> str:
@@ -568,8 +326,7 @@ def live_sibling_newer_than(target_mtime: int) -> str | None:
         log = ".claude/logs/permissions.json"
         cands = f"{project}/{log}:{_logical_cwd()}/{log}"
     for field in cands.split(":"):
-        # The shell expanded the list unquoted, so a candidate may itself be a glob.
-        for c in glob_expand(field) if _has_wildcard(field) else [field]:
+        for c in glob_expand(field):
             if not c or not os.path.isfile(c):
                 continue
             m = file_mtime(c)
@@ -586,7 +343,7 @@ def live_sibling_newer_than(target_mtime: int) -> str | None:
 
 
 def glob_prefix(pattern: str) -> str:
-    m = re.search(r"[*?[]", pattern)
+    m = _WILDCARD.search(pattern)
     p = pattern[: m.start()] if m else pattern
     return p.rsplit("/", 1)[0] if "/" in p else p
 
@@ -781,11 +538,7 @@ def row_field(row, key: str):
 def row_globs(row) -> list[str]:
     """One glob per `path` entry, in the manifest's order (a string or an array)."""
     path = row_field(row, "path")
-    items = path if isinstance(path, list) else [path]
-    globs: list[str] = []
-    for item in items:
-        globs.extend(jq_raw(item).split("\n"))
-    return globs
+    return [jq_raw(item) for item in (path if isinstance(path, list) else [path])]
 
 
 # --- artifact rows --------------------------------------------------------------------
@@ -997,7 +750,7 @@ def sweep(cfg: dict) -> int:
                 continue  # G11: per-cwd, not a fixed glob
             prefix = glob_prefix(expanded)
             prefixes.append(prefix)
-            for f in expand_words(expanded):
+            for f in glob_expand(expanded):
                 if not os.path.exists(f):
                     continue
                 if files_only and (os.path.islink(f) or not os.path.isfile(f)):
@@ -1007,7 +760,7 @@ def sweep(cfg: dict) -> int:
                 bytes_ += b
                 mtime = file_mtime(f)
                 if mtime is not None:
-                    age_days = trunc_div(now - mtime, 86400)
+                    age_days = int((now - mtime) / 86400)
                     if oldest_days is None or age_days > oldest_days:
                         oldest_days = age_days
 
@@ -1095,7 +848,7 @@ def sweep(cfg: dict) -> int:
                         continue
                     n = rotate_size_bytes(cap)
                     gens = rotate_gens(cap)
-                    if n is None or gens is None:
+                    if n is None:
                         kept_reason = f"cap not understood: {cap}"
                         continue
                     if b <= n:
@@ -1232,7 +985,7 @@ def main(argv: list[str]) -> int:
         elif arg == "--rotate":
             rotate = True
         elif arg in ("-h", "--help"):
-            _out((__doc__ or "").rstrip("\n") + "\n" + HELP_TAIL)
+            _out((__doc__ or "").rstrip("\n"))
             return 0
         else:
             _err(f"{PROG}: unknown argument {arg}")
