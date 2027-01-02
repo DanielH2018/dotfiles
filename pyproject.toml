@@ -1,16 +1,8 @@
-[project]
-name = "tq-dev-tooling"
-version = "0.0.0"
-requires-python = ">=3.15"
-
-[tool.uv]
-package = false
-
 [tool.ruff]
-# requires-python above is the dev env CI and `uv run` build (3.15, the server repo's CI
-# version). This target is lower on purpose: the shipped scripts it lints (jsonq, tq, the
-# Python hooks, config-map) run under each machine's system `python3`, 3.12 on the Ubuntu
-# hosts, and ruff's py314 rewrites crash there (issue #568 has the per-file table).
+# CI and the test suites run Python 3.15. This target is lower on purpose: the shipped
+# scripts it lints (jsonq, tq, the Python hooks) run under each machine's system `python3`,
+# 3.12 on the Ubuntu hosts, and ruff's py314 rewrites crash there (issue #568 has the
+# per-file table).
 target-version = "py39"
 # claude-worktree's floor is 3.10 (tests/python-suites.test.js says why), where a PEP 604
 # union runs without `from __future__ import annotations`, so FA102 does not apply to it.
@@ -19,8 +11,7 @@ per-file-target-version = { "home/dot_local/share/claude-worktree/**" = "py310" 
 # --all-files` types them by shebang and checks them too.
 
 [tool.ruff.lint]
-# PTH (pathlib) intentionally left out of select: os.path is load-bearing
-# throughout scope.py's diff-path matching and converting it is a separate task.
+# PTH (pathlib) is left out of select: most of the scripts here use os.path.
 # FA: a PEP 604 union (`str | None`) in an annotation raises TypeError at import under
 # the py39 target unless the file has `from __future__ import annotations`.
 select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "FA"]
@@ -36,6 +27,5 @@ select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "FA"]
 # trees. Every other rule is enforced on them from day one — this exempts line length
 # only, so the gate still catches new problems here rather than waiting on a reflow.
 # Narrow these back down by reflowing a file, not by adding to the list.
-"home/private_dot_claude/vault-tooling/config-map/**" = ["E501"]
 "home/private_dot_claude/vault-tooling/vault-index/**" = ["E501"]
 "quality/instruction_quality.py" = ["E501"]

@@ -55,18 +55,13 @@ const linuxBody = fs.readFileSync(LINUX_SRC, 'utf8');
 // would say the right thing in a vacuum. `profile` and `source` are exactly the render.js knobs
 // documented for this: pin the profile a real desktop-only script would otherwise inherit from
 // the host running the test, so the same assertion holds on a workstation, a server and CI alike.
-test('Linux script is gated to a non-WSL workstation', { skip }, () => {
+test('Linux script is gated to a workstation', { skip }, () => {
   const workstation = renderTemplate(linuxBody, { source: srcPath(), profile: 'workstation' });
   assert.notStrictEqual(workstation.trim(), '', 'a workstation profile must render the installer');
   for (const profile of ['server', 'minimal']) {
     const rendered = renderTemplate(linuxBody, { source: srcPath(), profile });
     assert.strictEqual(rendered.trim(), '', `a ${profile} profile must render no fonts`);
   }
-  // The WSL half of the gate is not covered above: is-wsl reads the live kernel release
-  // (os.release()/.chezmoi.kernel.osrelease), which render.js's profile/data overrides do not
-  // reach, so spoofing "this machine is WSL" would need a fake chezmoi config this suite does
-  // not otherwise carry. WSL's terminal uses the font installed on the Windows host, which is
-  // the property this line still pins by name.
   assert.match(linuxBody, /includeTemplate "is-desktop-linux"/);
 });
 

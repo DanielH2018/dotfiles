@@ -1,0 +1,18 @@
+{{ if ne .chezmoi.os "windows" -}}
+#!/bin/sh
+# 2027-01-02: removes the deployed copies of test files, which home/.chezmoiignore excludes.
+# A .chezmoiremove entry cannot: chezmoi skips one whose path is also ignored.
+set -eu
+
+cd "$HOME"
+rm -rf \
+  .claude/skills/pr-authoring/references/test_triage.sh \
+  .claude/vault-tooling/githooks/secrets-check.test.js \
+  .claude/vault-tooling/vault-index/tests \
+  .local/share/claude-guard/tests \
+  .local/share/claude-worktree/tests
+{{ if and (eq .chezmoi.os "linux") (not (includeTemplate "is-desktop-linux" .)) -}}
+# pr-dash opens a browser, so a headless host has no use for it.
+rm -rf .local/bin/pr-dash .local/share/pr-dash
+{{ end -}}
+{{ end -}}

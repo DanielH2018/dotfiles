@@ -2,8 +2,8 @@
 // for the executable_otel-sweep-watch shim the systemd unit still runs.
 //
 // The thing worth pinning is what the runner treats as a finding. It fires a desktop
-// notification, so a rule that flags something normal — daniel-server runs no Tempo, and
-// never will — gets muted within a week, after which it detects nothing at all. These
+// notification, so a rule that flags something normal, such as Tempo being down, gets
+// muted within a week, after which it detects nothing at all. These
 // load otel-sweep as a module and call watch() with the sweep JSON, which is the seam that
 // replaced pointing OTEL_SWEEP at a stub program. It is deliberately not a CLI flag: the
 // command line of an allow-listed tool must not be able to hand `watch` a fabricated sweep
@@ -106,8 +106,8 @@ function run(payload, extra = {}) {
       env: {
         ...process.env,
         PATH: `${SILENT.bin}${path.delimiter}${process.env.PATH}`,
-        // Each run gets its own state dir by default, so the dedup memory neither
-        // reaches the real ~/.local/state nor leaks between tests.
+        // Each run gets its own state dir by default, so the banner file
+        // neither reaches the real ~/.local/state nor leaks between tests.
         XDG_STATE_HOME: scratch(DIR, 'state-'),
         ...extra,
       },
@@ -150,7 +150,7 @@ test('a healthy sweep is silent and exits 0', { skip }, () => {
   assert.match(stdout, /local: events=12 sessions=3 silent=0/);
 });
 
-test('a missing Tempo is NOT a finding — daniel-server runs none', { skip }, () => {
+test('a missing Tempo is NOT a finding', { skip }, () => {
   const payload = JSON.stringify({
     server: { backends: { loki: 'ready', prometheus: 'ready', tempo: 'unreachable' }, events_24h: {}, sessions_24h: 0, silent_sessions: [] },
   });
@@ -280,37 +280,6 @@ test('unparseable sweep output exits 2, distinct from a finding', { skip }, () =
 
 const LOKI_DOWN = JSON.stringify({
   box: { backends: { loki: 'unreachable', prometheus: 'ready', tempo: 'ready' }, events_24h: {}, sessions_24h: 0, silent_sessions: [] },
-});
-
-test('an unchanged finding set notifies once, not on every run', { skip }, () => {
-  const spy = notifyStub();
-  const env = { XDG_STATE_HOME: scratch(DIR, 'dedup-'), PATH: `${spy.bin}${path.delimiter}${process.env.PATH}` };
-
-  assert.strictEqual(run(LOKI_DOWN, env).code, 1);
-  assert.strictEqual(spy.calls().length, 1, 'the first finding must reach the desktop');
-
-  assert.strictEqual(run(LOKI_DOWN, env).code, 1, 'still a finding, so still exit 1');
-  assert.strictEqual(spy.calls().length, 1, 'repeating the same findings must not raise a second banner');
-});
-
-test('something still broken resurfaces once the window lapses', { skip }, () => {
-  const spy = notifyStub();
-  const env = {
-    XDG_STATE_HOME: scratch(DIR, 'window-'),
-    PATH: `${spy.bin}${path.delimiter}${process.env.PATH}`,
-    OTEL_SWEEP_WATCH_REPEAT_AFTER: '0',
-  };
-  run(LOKI_DOWN, env);
-  run(LOKI_DOWN, env);
-  assert.strictEqual(spy.calls().length, 2, 'dedup must not silence a persisting problem for good');
-});
-
-test('a different finding still notifies inside the window', { skip }, () => {
-  const spy = notifyStub();
-  const env = { XDG_STATE_HOME: scratch(DIR, 'changed-'), PATH: `${spy.bin}${path.delimiter}${process.env.PATH}` };
-  run(LOKI_DOWN, env);
-  run(JSON.stringify({ server: { error: 'ssh: connect to host daniel-server port 22: No route to host' } }), env);
-  assert.strictEqual(spy.calls().length, 2, 'a new problem must not be masked by an unrelated older one');
 });
 
 test('a finding raised by any test is intercepted, never drawn', { skip }, () => {
@@ -506,20 +475,6 @@ test('an empty sweep exits 2, not a clean run', { skip }, () => {
   const { code, stdout } = run('');
   assert.strictEqual(code, 2, 'no output at all means the sweep did not run');
   assert.strictEqual(stdout, '', 'there is no report to print');
-});
-
-// --- state file formats: the statusline and existing state files depend on them ---
-
-test('last-notified holds the POSIX cksum of the findings and an epoch', { skip }, () => {
-  const state = scratch(DIR, 'format-');
-  assert.strictEqual(run(LOKI_DOWN, { XDG_STATE_HOME: state }).code, 1);
-  const dir = path.join(state, 'otel-sweep-watch');
-  const findings = '  box: Loki unreachable - nothing is being recorded';
-  // The shell version fingerprinted with `cksum`; a state file it wrote must still match.
-  const [crc] = execFileSync('cksum', { input: findings, encoding: 'utf8' }).split(' ');
-  // Python's text-mode write turns \n into \r\n on Windows; the format under test is the same.
-  assert.match(fs.readFileSync(path.join(dir, 'last-notified'), 'utf8').replace(/\r\n/g, '\n'), new RegExp(`^${crc} \\d+\\n$`));
-  assert.strictEqual(fs.readFileSync(path.join(dir, 'findings-pending'), 'utf8').replace(/\r\n/g, '\n'), `${findings}\n`);
 });
 
 // --- the shim the systemd unit runs ----------------------------------------------

@@ -66,23 +66,23 @@ class TestPrekSplice(unittest.TestCase):
 class TestFlagSplit(unittest.TestCase):
     def test_tq_flags_are_taken_and_the_command_is_left_whole(self):
         cli = load_cli()
-        opts, argv = cli.split_flags(["--scope=added", "ruff", "check", "."])
-        self.assertEqual(opts["--scope"], "added")
+        opts, argv = cli.split_flags(["--flaky-result=pass", "ruff", "check", "."])
+        self.assertEqual(opts["--flaky-result"], "pass")
         self.assertEqual(argv, ["ruff", "check", "."])
 
     def test_a_separated_value_is_accepted(self):
         cli = load_cli()
-        opts, argv = cli.split_flags(["--scope", "file", "pytest"])
-        self.assertEqual(opts["--scope"], "file")
+        opts, argv = cli.split_flags(["--flaky-result", "pass", "pytest"])
+        self.assertEqual(opts["--flaky-result"], "pass")
         self.assertEqual(argv, ["pytest"])
 
     def test_parsing_stops_at_the_command(self):
         # The runner's own flags are the runner's, even when tq has a flag by
         # the same name — passthrough is what makes tq safe to sit in front of.
         cli = load_cli()
-        opts, argv = cli.split_flags(["pytest", "--scope=added"])
+        opts, argv = cli.split_flags(["pytest", "--flaky-result=pass"])
         self.assertEqual(opts, {})
-        self.assertEqual(argv, ["pytest", "--scope=added"])
+        self.assertEqual(argv, ["pytest", "--flaky-result=pass"])
 
     def test_a_bare_command_is_untouched(self):
         cli = load_cli()
@@ -136,9 +136,9 @@ class TestRetryFlagParsing(unittest.TestCase):
 
     def test_switches_and_valued_flags_mix(self):
         cli = load_cli()
-        opts, argv = cli.split_flags(["--retry", "--scope=added", "pytest"])
+        opts, argv = cli.split_flags(["--retry", "--flaky-result=pass", "pytest"])
         self.assertIn("--retry", opts)
-        self.assertEqual(opts["--scope"], "added")
+        self.assertEqual(opts["--flaky-result"], "pass")
         self.assertEqual(argv, ["pytest"])
 
     def test_only_runners_that_name_their_own_failures_are_retried(self):

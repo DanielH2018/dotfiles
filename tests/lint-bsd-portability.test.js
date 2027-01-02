@@ -234,7 +234,7 @@ test('--list reaches the templates, the githooks and the extensionless scripts',
   for (const expected of [
     '.githooks/pre-push',
     'home/dot_local/bin/executable_cc-wait',
-    'home/.chezmoitemplates/is-wsl',
+    'home/.chezmoitemplates/is-desktop-linux',
     'home/dot_bashrc',
     'tests/mx-ergo-resync.test.js',
   ]) {

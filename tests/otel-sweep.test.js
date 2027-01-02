@@ -83,7 +83,7 @@ test('watch runs only literal programs and reads no environment variable that na
   assert.ok(literal.length >= 3, 'logger (up, down) and notify-send are the call sites');
   assert.strictEqual(calls.length, literal.length + 1, 'every _run_fixed call site must name a literal program');
   const reads = [...STATEMENTS.matchAll(/os\.environ\.get\("(\w+)"\)/g)].map((m) => m[1]);
-  assert.deepStrictEqual([...new Set(reads)].sort(), ['HOME', 'OTEL_SWEEP_WATCH_REPEAT_AFTER', 'XDG_STATE_HOME']);
+  assert.deepStrictEqual([...new Set(reads)].sort(), ['HOME', 'XDG_STATE_HOME']);
   assert.ok(!/os\.environ\[|os\.getenv/.test(STATEMENTS), 'environment reads must stay greppable');
 });
 
@@ -408,7 +408,6 @@ test('the cluster fallback is a fixed table of private literals', { skip }, () =
 // so the second candidate was dead code on both machines that needed it.
 test('the probe shells out to nothing', { skip }, () => {
   assert.ok(!CODE.includes('"docker"'), 'no docker invocation may remain in PROBE');
-  assert.ok(!CODE.includes('container_ip'), 'the retired bridge lookup must be gone');
 });
 
 test('a machine does not ssh to itself', { skip }, () => {

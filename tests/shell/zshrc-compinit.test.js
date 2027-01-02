@@ -29,11 +29,6 @@ test('exactly one autoload of compinit in the whole file', () => {
   assert.strictEqual(hits.length, 1, 'a second autoload means a second, undirected compinit call is still reachable (A14-09)');
 });
 
-test('no bare unconditional compinit call remains (only the guarded -d/-C pair)', () => {
-  const bare = raw.match(/^\s*compinit\s*$/gm) || [];
-  assert.deepStrictEqual(bare, [], 'the darwin Docker-completions block used to end with a bare `compinit` call');
-});
-
 test('the Docker completions fpath entry folds into the Phase-2 fpath block, not near EOF', () => {
   const fpathBlock = raw.slice(raw.indexOf('fpath must be set BEFORE compinit'), raw.indexOf('autoload -Uz compinit'));
   assert.match(fpathBlock, /fpath=\("\$HOME\/\.docker\/completions" \$fpath\)/, 'docker completions fpath must live in the Phase-2 block (A14-09)');

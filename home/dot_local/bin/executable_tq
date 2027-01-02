@@ -27,13 +27,6 @@
 tq's own flags come before the command; the first token that is not one of
 them starts the runner's argv, which is passed on untouched.
 
-    --scope=all|file|added   which of a linter's findings reach the digest:
-                             everything, those in a file the diff touches, or
-                             those on a line it changed. Default all. Findings
-                             set aside stay in the json, and test failures are
-                             never scoped. Also TQ_SCOPE.
-    --diff-base=<ref>        what to diff against. Default HEAD, which covers
-                             staged and unstaged work. Also TQ_DIFF_BASE.
     --retry                  give the failures one more go at the runner and
                              mark whatever passes the second time FLAKY. node
                              and pytest only, both of which name their own
@@ -42,8 +35,6 @@ them starts the runner's argv, which is passed on untouched.
                              breakage rather than flakiness. Also TQ_RETRY.
     --flaky-result=pass      count a flake as a pass. Default is fail: a test
                              that needed two goes did not hold.
-    --ingest=<format>        digest any command whose stdout is rdjson, sarif,
-                             ruff-json or shellcheck-json1.
 
 Any other command is executed untouched. The runner's exit code is always
 preserved. TQ_JSON=<path> chooses where the structured result lands; otherwise
@@ -93,14 +84,12 @@ LIB = os.path.normpath(
 )
 sys.path.insert(0, LIB)
 
-import scope  # noqa: E402
 from detect import detect  # noqa: E402
 from digest import SURVEY_KINDS, digest  # noqa: E402
 from runners import git as git_runner  # noqa: E402
 from runners import lint as lint_runner  # noqa: E402
 from runners import suite as suite_runner  # noqa: E402
 from runners import survey as survey_runner  # noqa: E402
-from runners.lint import INGESTORS, run_ingested  # noqa: E402
 
 PYTEST_HOOK_ID = "pytest"
 HOOK_ID = re.compile(r"^- hook id: (?P<id>\S+)\s*$")
@@ -197,7 +186,7 @@ RUNNERS = {
     "coredumpctl": survey_runner.run_coredumpctl,
 }
 
-TQ_FLAGS = ("--scope", "--diff-base", "--ingest", "--flaky-result")
+TQ_FLAGS = ("--flaky-result",)
 # Flags that take no value. Kept apart because treating one as if it did would
 # swallow the program name — `tq --retry node --test` would run `--test`.
 TQ_SWITCHES = ("--retry",)
@@ -285,11 +274,6 @@ def main(argv):
         print(__doc__.strip())
         return 0
     opts, argv = split_flags(argv)
-    mode = opts.get("--scope") or os.environ.get("TQ_SCOPE") or "all"
-    base = opts.get("--diff-base") or os.environ.get("TQ_DIFF_BASE") or "HEAD"
-    if mode not in scope.MODES:
-        sys.stderr.write(f"tq: --scope must be one of {', '.join(scope.MODES)}\n")
-        return 2
     if not argv:
         sys.stderr.write("tq: no command given\n")
         return 2
@@ -298,11 +282,7 @@ def main(argv):
     # did not hold cannot be reported as one that did, and a test that needed
     # two goes did not hold.
     flaky_pass = opts.get("--flaky-result") == "pass"
-    fmt = opts.get("--ingest")
-    if fmt is not None and fmt not in INGESTORS:
-        sys.stderr.write(f"tq: --ingest must be one of {', '.join(INGESTORS)}\n")
-        return 2
-    kind = "ingest" if fmt else detect(argv)
+    kind = detect(argv)
     if kind is None:
         try:
             os.execvp(argv[0], argv)
@@ -313,10 +293,7 @@ def main(argv):
     workdir = os.getcwd()
     with tempfile.TemporaryDirectory(prefix="tq-") as tmp:
         started = time.monotonic()
-        if kind == "ingest":
-            result, proc = run_ingested(argv, workdir, tmp, fmt)
-        else:
-            result, proc = run_with_retry(kind, argv, workdir, tmp, retry)
+        result, proc = run_with_retry(kind, argv, workdir, tmp, retry)
         if flaky_pass and result.failures and all(f.flaky for f in result.failures):
             # Moved wholesale rather than just zeroing the exit: a FAIL verdict
             # beside a zero exit is a worse report than either alone.
@@ -328,15 +305,7 @@ def main(argv):
             (time.monotonic() - started) * 1000
         )
         path = json_target()
-        # Narrow the digest, then hand the json the full set back. A finding
-        # outside the diff is still a true finding; it just is not what this
-        # change is answerable for, and the record has to keep both facts.
-        everything = list(result.failures)
-        result.truncated["out_of_scope"] = scope.apply_scope(
-            result, mode, workdir, base
-        )
         text = digest(result, path)
-        result.failures = everything
         result.write(path)
 
     # Surveys are exempt for the same reason they are exempt below: a grep that

@@ -164,7 +164,7 @@ test('no installer resolves a package version at install time', { skip }, () => 
   for (const f of files) {
     let body = fs.readFileSync(f, 'utf8');
     if (f.endsWith('.tmpl')) {
-      // Pinned to the workstation profile: a server or WSL render drops whole scripts, and a
+      // Pinned to the workstation profile: a server render drops whole scripts, and a
       // script that renders empty is one this census cannot see.
       try {
         body = renderTemplate(body, { source: srcPath(), profile: 'workstation' });

@@ -131,8 +131,6 @@ test('darwin cleans up only the hooks tests', { skip }, () => {
 test('the hooks cleanup removes every stale test suite by pattern, and leaves overlay symlinks', { skip }, () => {
   // test_premature_done.py was retired before these scripts existed and was never in their old
   // name list; its .chezmoiremove entry was a no-op because .chezmoiignore also matches it.
-  // The Linux script only renders on a Linux host: faking .chezmoi.os elsewhere leaves
-  // is-wsl without the kernel data it reads. CI runs on Linux, so it covers both.
   const hosts = [['darwin', darwinAs]];
   if (process.platform === 'linux') hosts.push(['linux', linuxWorkstation]);
   for (const [name, render] of hosts) {

@@ -7,10 +7,8 @@
 // a fixture is string data, while to the call that receives it the fixture is source. Nothing here
 // touches the filesystem except reading the files under test.
 //
-// There is deliberately no allowlist, unlike tests/managed-test-drift.test.js. That one
-// guards a judgement call — thirty-eight test files legitimately deploy — whereas there is
-// no correct way to write into the checkout or the real home from a test. If a case ever
-// turns up that genuinely needs it, the fix is a temp copy, which is what the failure
+// There is deliberately no allowlist: there is no correct way to write into the checkout or
+// the real home from a test. If a case ever turns up that genuinely needs it, the fix is a temp copy, which is what the failure
 // message says.
 const { test } = require('node:test');
 const assert = require('node:assert');

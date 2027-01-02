@@ -16,31 +16,15 @@
 {{- if eq .chezmoi.os "windows" }}
 [credential]
 	helper = manager
-{{- else if includeTemplate "is-wsl" . }}
-# No branch here may name the Windows Git Credential Manager. Launching a .exe from WSL takes
-# the VM-mode interop path, which leaks a permanently spinning CPU thread per call once the
-# owning wsl.exe has exited (microsoft/WSL#41173, unfixed through WSL 2.9.4), and every HTTPS
-# push and fetch would pay it. gh is a native Linux binary and already authenticated.
-# This section must precede the generic [credential] below -- git tries helpers in config
-# order, so a generic-first layout would hand github.com back to the generic helper. Gated on
-# gh being present: file targets apply before install-cli-tools provides it, so a fresh machine
-# falls back to the cache for one apply, then self-heals on the next.
-[credential "https://github.com"]
-	helper = {{ if lookPath "gh" }}!gh auth git-credential{{ else }}cache --timeout=3600{{ end }}
-[credential]
-	# Non-GitHub hosts: gh only answers for hosts it is logged in to, so they get the same
-	# in-memory cache the generic Linux branch below uses -- one prompt per hour, nothing
-	# written to disk. This replaced the credential manager .exe; `store` is never a default.
-	helper = cache --timeout=3600
 {{- else }}
-# Generic Linux/BSD fallback: the homelab, any container or VM, and any WSL kernel whose
-# osrelease has been rebuilt without the "microsoft" substring. This was `helper = store`,
-# which writes username+token to ~/.git-credentials in cleartext on the first HTTPS push
+# Linux: the desktop, the homelab, any container or VM. This was `helper = store`, which writes username+token to ~/.git-credentials in cleartext on the first HTTPS push
 # and leaves it there forever. gh where it exists, an in-memory cache otherwise; `store`
 # is never a default -- opt into it per-machine in ~/.config/git/local.config if you must.
 #
-# Split host-specific from generic for the same reason the WSL branch above is split: a lone
-# [credential] carrying the gh helper hands EVERY host to gh, and gh only answers for hosts it
+# Gated on gh being present: file targets apply before install-cli-tools provides it, so a
+# fresh machine falls back to the cache for one apply, then self-heals on the next.
+#
+# Split host-specific from generic: a lone [credential] carrying the gh helper hands EVERY host to gh, and gh only answers for hosts it
 # is logged in to. Non-GitHub HTTPS remotes were left with a helper that declines, which is
 # indistinguishable from having no helper at all -- re-prompting every fetch. Host-specific
 # first, because git tries helpers in config order.

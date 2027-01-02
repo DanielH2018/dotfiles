@@ -32,7 +32,7 @@ foreach ($p in $packages) {
 {{ includeTemplate "refresh-path.ps1" . }}
 # uv manages its own CPython, so provision a default interpreter here (mirrors the fnm
 # node step in run_after_fnm-default-lts.ps1.tmpl). The vault-tooling under
-# ~/.claude/vault-tooling (config-map, vault-index) targets Python >=3.11; 3.12 has the widest wheel coverage for
+# ~/.claude/vault-tooling (vault-index) targets Python >=3.11; 3.12 has the widest wheel coverage for
 # vault-index's fastembed/duckdb deps (the system 'python' may be newer). Idempotent:
 # uv skips an already-installed version. The "minor version link" warning on Windows
 # without Developer Mode is benign - `uv run --python 3.12` still resolves the interpreter.

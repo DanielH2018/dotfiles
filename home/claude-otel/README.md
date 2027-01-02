@@ -82,9 +82,9 @@ of the machine, not of this repo:
 
 | Host | Collector on `:4317` | Runs this stack? |
 |---|---|---|
-| `fedora`, `daniel-wsl` | its own `claude-otel` | **yes** — `docker compose up -d` |
+| `fedora` | its own `claude-otel` | **yes** — `docker compose up -d` |
 | `MacBook-Pro-2` (work Mac) | none: the org override sends its telemetry to Lithic's collector | **no** — org override; no local stack |
-| `daniel-desktop` | `daniel-wsl`'s, via WSL2 localhost forwarding | no |
+| `daniel-desktop` | none | no |
 | `daniel-server`, `daniel-box` | the one their existing observability stack already runs | **no — see below** |
 | `daniel-pi0` | — | no, and no exporter env either |
 
@@ -155,18 +155,14 @@ jq -r '.env | keys[]' ~/.claude/remote-settings.json
 Once more than one machine reports, no query is complete without saying which host it is
 about. Discriminate on the resource attributes rather than guessing:
 
-| | `fedora` | `daniel-wsl` | `daniel-desktop` |
-|---|---|---|---|
-| `os_type` | `linux` | `linux` | `windows` |
-| `os_version` | `7.1.5-201.fc44.x86_64` | `…-microsoft-standard-WSL2` | `10.0.26200` |
-| `wsl_version` | absent | `2` | absent |
-| `terminal_type` | `xterm-ghostty` | `wsl-Ubuntu` | `xterm-256color` |
-| `user_id` | one hash | another | another again |
+| | `fedora` | `daniel-desktop` |
+|---|---|---|
+| `os_type` | `linux` | `windows` |
+| `os_version` | `7.1.5-201.fc44.x86_64` | `10.0.26200` |
+| `terminal_type` | `xterm-ghostty` | `xterm-256color` |
+| `user_id` | one hash | another |
 
-Two traps that follow from this. `daniel-desktop` writes no transcript under
-`~/.claude/projects` — its sessions live in `/mnt/c/Users/daniel/.claude/projects/`; a hook
-that looks "broken 10×" has before turned out to be 100% Windows and 0% WSL. And each
-workstation's stack holds only its own data, so `localhost:3100` means a different Loki
+Each workstation's stack holds only its own data, so `localhost:3100` means a different Loki
 depending on where you are sitting.
 
 ## Verifying the pipeline
@@ -200,8 +196,7 @@ the first two both produce *silent* multi-day gaps.
    *enabled*, not just `docker.socket`. With only the socket enabled, dockerd waits for a
    human to run a `docker` command, so after each reboot the stack stays dark until someone
    touches it — this produced a three-day hole (07-26 to 07-28) with zero `claude_code_*`
-   series. `sudo systemctl enable docker.service`, and on WSL `/etc/wsl.conf` needs
-   `systemd=true`.
+   series. `sudo systemctl enable docker.service`.
 3. **Was a bind-mounted config edited without a restart?** See the note below — `up -d`
    alone does not reload one.
 4. **On a server, is its collector routing Claude Code's signals anywhere?** It will accept

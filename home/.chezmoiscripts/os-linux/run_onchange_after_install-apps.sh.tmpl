@@ -4,8 +4,8 @@
 # .chezmoidata/packages.toml — the Linux counterpart to
 # os-windows/run_onchange_after_install-apps.ps1.tmpl, driven by the same source of truth.
 #
-# Gated to a non-WSL workstation: these are desktop applications, so the server and minimal
-# profiles (e.g. the Pi) and WSL — which has no desktop of its own — skip the whole file.
+# Gated to a workstation: these are desktop applications, so the server and minimal
+# profiles (e.g. the Pi) skip the whole file.
 #
 # Per app the route is: distro package (dnf/apt) -> Flathub, taking the first the machine can
 # satisfy. Distro packages come first because they get real Wayland and

@@ -31,8 +31,8 @@ const skip = chezmoiAvailable ? false : 'chezmoi not on PATH';
 // `profile` note in tests/lib/render.js for why this beats skipping on a server-profile machine.
 const render = (file) => renderTemplate(file || body, { source: srcPath(), profile: 'workstation' });
 
-// The script is gated to a non-WSL workstation. With the profile pinned above, only WSL and
-// non-Linux hosts still render empty, and those have nothing to assert against.
+// The script is gated to a workstation. With the profile pinned above, only non-Linux hosts
+// still render empty, and those have nothing to assert against.
 const rendersHere = () => process.platform === 'linux' && render().trim() !== '';
 
 // Parse the rendered APPS block back into records — this is exactly what the shell `while read`
@@ -58,11 +58,10 @@ const EXCLUDED_FROM_LINUX = [
   'Winaero Tweaker', 'ExplorerPatcher', 'Winget-AutoUpdate', 'Windows Terminal',
 ];
 
-test('script is gated to a non-WSL Linux workstation', { skip }, () => {
-  // The linux/workstation/non-WSL checks themselves now live in the shared is-desktop-linux
+test('script is gated to a Linux workstation', { skip }, () => {
+  // The linux/workstation checks themselves now live in the shared is-desktop-linux
   // template (home/.chezmoitemplates/is-desktop-linux), reused by every desktop-only script.
-  assert.match(body, /includeTemplate "is-desktop-linux"/,
-    'WSL has no desktop of its own and must be excluded');
+  assert.match(body, /includeTemplate "is-desktop-linux"/);
   const gate = fs.readFileSync(srcPath('.chezmoitemplates', 'is-desktop-linux'), 'utf8');
   assert.match(gate, /eq \.chezmoi\.os "linux"/);
   assert.match(gate, /eq \.profile "workstation"/);

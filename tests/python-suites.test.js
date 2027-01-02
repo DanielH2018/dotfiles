@@ -226,8 +226,6 @@ for (const rel of SUITES) {
 // Needs the network only until uv's cache is warm, so this is the one part of
 // the suite that is not offline on a cold machine.
 const PYTEST_PROJECTS = [
-  // config-map declares no runtime deps and sets pythonpath itself.
-  { root: VAULT_TOOLING, dir: 'config-map', deps: ['pytest>=8.0'], env: {} },
   // vault-index needs duckdb, but not its other dependency: fastembed is
   // imported lazily inside embedder.py, and the suite substitutes a fake
   // embedder, so pulling ~200MB of onnxruntime in would buy nothing. It sets no

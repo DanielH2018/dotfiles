@@ -36,7 +36,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
     config = Config.load(args.root)
     if not config.root.is_dir():
         # Vault-optional: never materialize a phantom vault / empty index on a
-        # machine that has no vault (or CLAUDE_VAULT_DIR unset). Mirrors config-map.
+        # machine that has no vault (or CLAUDE_VAULT_DIR unset).
         print(f"no vault at {config.root} — skipping index build")
         return 0
     if args.db:

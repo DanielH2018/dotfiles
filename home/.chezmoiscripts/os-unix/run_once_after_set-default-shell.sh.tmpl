@@ -1,14 +1,14 @@
 {{ if and (ne .chezmoi.os "windows") (not (includeTemplate "is-agent" .)) -}}
 #!/bin/sh
-# Make zsh the default login shell on every non-Windows machine (macOS, Linux, WSL).
+# Make zsh the default login shell on every non-Windows machine (macOS, Linux).
 # The zsh config is chezmoi-managed (~/.zshrc, ~/.zshenv) and shares ~/.config/shell/common.sh
 # with bash, so the interactive experience is identical either way — this just flips the login
-# shell so new sessions (terminal tabs, ssh, a WSL launch) start in zsh without any
+# shell so new sessions (terminal tabs, ssh) start in zsh without any
 # per-emulator override. macOS already defaults to zsh, so this no-ops there.
 #
 # chsh authenticates via PAM and needs a tty, so it only completes during an INTERACTIVE
 # `chezmoi apply` (one password prompt). A headless/CI apply defers with exit 1 so run_once
-# retries on the next interactive apply (same pattern as configure-wsl's sudo guard). Once the
+# retries on the next interactive apply. Once the
 # login shell is already zsh it exits 0 and is recorded done. Bump the marker to re-run.
 # zsh-default-bump: v2
 set -u
@@ -31,7 +31,7 @@ if [ -z "$zsh_path" ]; then
 {{- end }}
 fi
 
-# Authoritative current login shell — getent on Linux/WSL; dscl on macOS (no getent there).
+# Authoritative current login shell — getent on Linux; dscl on macOS (no getent there).
 current_shell="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)"
 [ -n "$current_shell" ] || current_shell="$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | awk '{print $2}')"
 if [ "$current_shell" = "$zsh_path" ]; then

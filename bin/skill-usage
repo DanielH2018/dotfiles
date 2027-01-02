@@ -7,8 +7,7 @@ pass had no evidence to weigh a removal against. executable_skill-usage-log.py (
 PostToolUse hook on Skill|Agent|Task) writes one JSONL line per invocation to
 ~/.claude/logs/skill-usage.jsonl; this reads that log back into a table.
 
-Enumeration follows vault-tooling/config-map/config_map/scan.py's scan_skills /
-scan_agents / scan_plugins, and adds the deployed ~/.claude copies and commands (see
+Enumeration covers the source tree and the deployed ~/.claude copies and commands (see
 enumerate_items): skills are
 directories under skills/ with a SKILL.md, agents are *.md files under agents/, and
 plugins are the keys of ~/.claude/plugins/installed_plugins.json that
@@ -127,7 +126,7 @@ def read_json_object(path: Path) -> dict:
 
 
 def enabled_plugins(claude_dir: str) -> list[str]:
-    """Enumerate enabled plugins, the way /config-map's scan_plugins does."""
+    """The installed plugins that settings.json enables, without their marketplace."""
     installed = read_json_object(Path(claude_dir, "plugins", "installed_plugins.json"))
     settings = read_json_object(Path(claude_dir, "settings.json"))
     plugins = installed.get("plugins") or {}

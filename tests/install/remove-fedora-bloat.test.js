@@ -25,8 +25,8 @@ const skip = chezmoiAvailable ? false : 'chezmoi not on PATH';
 // --source pins the render to THIS checkout, so a branch is not tested against main's data.
 const render = () => renderTemplate(body, { source: srcPath() });
 
-// Gated to a personal non-WSL workstation, so it renders empty on a server/minimal profile, on a
-// work machine, and under WSL. Those hosts have nothing to assert against.
+// Gated to a personal workstation, so it renders empty on a server/minimal profile and on a
+// work machine. Those hosts have nothing to assert against.
 const rendersHere = () => process.platform === 'linux' && render().trim() !== '';
 
 // Parse the rendered REMOVALS block back into records — this is exactly what the shell
@@ -61,8 +61,8 @@ const MUST_KEEP = [
   'avahi',
 ];
 
-test('script is gated to a personal, non-WSL Linux workstation', { skip }, () => {
-  // The linux/workstation/non-WSL checks themselves now live in the shared is-desktop-linux
+test('script is gated to a personal Linux workstation', { skip }, () => {
+  // The linux/workstation checks themselves now live in the shared is-desktop-linux
   // template (home/.chezmoitemplates/is-desktop-linux), reused by every desktop-only script.
   // `not .work` stays here: it is this script's alone, since no other desktop-only script
   // cares whether the machine is a work one.
@@ -71,8 +71,6 @@ test('script is gated to a personal, non-WSL Linux workstation', { skip }, () =>
   const gate = fs.readFileSync(srcPath('.chezmoitemplates', 'is-desktop-linux'), 'utf8');
   assert.match(gate, /eq \.chezmoi\.os "linux"/);
   assert.match(gate, /eq \.profile "workstation"/);
-  assert.match(gate, /includeTemplate "is-wsl"/,
-    'WSL has no desktop of its own and must be excluded');
   if (process.platform !== 'linux') {
     assert.strictEqual(render().trim(), '', 'script must render empty off Linux');
   }

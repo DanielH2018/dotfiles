@@ -1,7 +1,7 @@
 {{ if and (ne .chezmoi.os "windows") (ne .profile "minimal") -}}
 #!/bin/sh
 # Install Claude Code via the official native installer (standalone binary -> ~/.local/bin/claude).
-# Runs on macOS, Linux, and WSL. Claude self-updates after install, so chezmoi only bootstraps it
+# Runs on macOS and Linux. Claude self-updates after install, so chezmoi only bootstraps it
 # once; idempotent skip-if-present. The installer stages under ~/.claude/downloads and refuses to
 # run under sudo (everything lands in $HOME), so this runs as the normal user — no elevation, no
 # tty needed. Windows is handled separately by run_once_after_install-claude.ps1 (install.sh

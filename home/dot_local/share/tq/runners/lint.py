@@ -5,15 +5,11 @@ five fields of Tool below. They were seven near-identical functions until the
 duplication started hiding things — a stream read from the wrong attribute or a
 format flag dropped with the wrong arity looks like the other six at a glance.
 As a table the differences are the only thing on the page.
-
-A tool tq has never heard of goes through run_ingested instead, which takes the
-format from --ingest rather than from a row here.
 """
 
 from __future__ import annotations
 
 import functools
-import os
 import shlex
 from dataclasses import dataclass
 from typing import Callable
@@ -21,8 +17,6 @@ from typing import Callable
 import cmdline
 import process
 from adapters import lint as lint_adapter
-from adapters import rdjson as rdjson_adapter
-from adapters import sarif as sarif_adapter
 from result import Result
 
 
@@ -118,33 +112,3 @@ def run_lint(name, argv, workdir, tmp):
 def runner_for(name):
     """One tool's entry for the CLI's RUNNERS table, bound to its row above."""
     return functools.partial(run_lint, name)
-
-
-INGESTORS = {
-    "rdjson": rdjson_adapter.parse,
-    "ruff-json": lint_adapter.parse_ruff,
-    "sarif": sarif_adapter.parse,
-    "shellcheck-json1": lint_adapter.parse_shellcheck,
-}
-
-
-def run_ingested(argv, workdir, tmp, fmt):
-    """Any command at all, as long as its stdout speaks a format tq reads.
-
-    The escape hatch from tq's fixed list of runners: a linter tq has never
-    heard of still gets digested, and one it cannot be taught still runs. It
-    stays outside TOOLS because the runner name comes from the command and the
-    parser from --ingest, so there is no row to look up.
-    """
-    proc, timed_out = process.run(argv, process.plain_env())
-    result = Result(
-        runner=os.path.basename(argv[0]),
-        kind="lint",
-        cmd=shlex.join(argv),
-        cwd=workdir,
-        exit=proc.returncode,
-        timed_out=timed_out,
-    )
-    INGESTORS[fmt](proc.stdout, result)
-    finish_lint(result, proc)
-    return result, proc

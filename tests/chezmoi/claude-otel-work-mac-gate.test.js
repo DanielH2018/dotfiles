@@ -22,14 +22,11 @@ const IGNORE = srcPath('.chezmoiignore');
 const SETTINGS = srcPath('.chezmoitemplates', 'settings.base.json');
 
 const WORK_MAC = { os: 'darwin', hostname: 'MacBook-Pro-2' };
-// is-wsl reads .chezmoi.kernel.osrelease, which a macOS chezmoi does not populate, so a Linux
-// render faked on a Mac has to supply a non-WSL kernel itself.
-const FEDORA = { os: 'linux', hostname: 'fedora', osrelease: '7.1.5-201.fc44.x86_64' };
+const FEDORA = { os: 'linux', hostname: 'fedora' };
 
-const as = ({ os, hostname, osrelease }, file) => renderTemplate(
+const as = ({ os, hostname }, file) => renderTemplate(
   `{{ $_ := set .chezmoi "os" ${JSON.stringify(os)} }}`
   + `{{ $_ := set .chezmoi "hostname" ${JSON.stringify(hostname)} }}`
-  + (osrelease ? `{{ $_ := set .chezmoi "kernel" (dict "osrelease" ${JSON.stringify(osrelease)}) }}` : '')
   + fs.readFileSync(file, 'utf8'),
   { profile: 'workstation' },
 );

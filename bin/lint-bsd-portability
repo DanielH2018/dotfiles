@@ -31,7 +31,7 @@
 // A sibling of bin/lint-sh-templates rather than an extension of it, because that script does a
 // different job in a way that would put a hole in this one. It RENDERS each template through
 // chezmoi and then SKIPS the ones that render empty on this host — which is precisely the
-// WSL/Windows scripts. This check is textual, so it reads every template unrendered, needs no
+// Windows scripts. This check is textual, so it reads every template unrendered, needs no
 // chezmoi, and has no empty-render hole. It also has to reach .js, which lint-sh-templates
 // never will: the sed bug above lived inside a shell stub in a JS test.
 //
@@ -104,7 +104,7 @@ const SCANNED_EXTENSION = /\.(?:sh|bash|zsh|sh\.tmpl|bash\.tmpl|js|mjs|cjs)$/;
 
 // No shebang and no extension: rc files are sourced, and the .chezmoitemplates fragments
 // are spliced into the scripts that include them.
-const SCANNED_BASENAMES = new Set(['dot_bashrc', 'dot_zshenv', 'is-wsl', 'is-desktop-linux', 'require-sudo']);
+const SCANNED_BASENAMES = new Set(['dot_bashrc', 'dot_zshenv', 'is-desktop-linux', 'require-sudo']);
 
 const MESSAGES = {
   sed: 'bare `sed -i`: BSD sed takes the NEXT argument as the backup suffix, so this errors and changes nothing. Use `sed -i.bak` and delete the backup.',

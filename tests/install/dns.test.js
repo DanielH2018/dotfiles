@@ -70,7 +70,7 @@ function run({ sudo = SUDO_OK, mullvad = MULLVAD, env = {} } = {}) {
 }
 
 // Renders to nothing off a personal Linux desktop, so `chezmoi apply` never runs it on the
-// homelab (server profile), the Pi (minimal) or WSL. The behavior tests below would drive an
+// homelab (server profile) or the Pi (minimal). The behavior tests below would drive an
 // empty script there and vacuously pass, so they return early on the same condition.
 const inert = () => process.platform !== 'linux' || renderTemplate(body).trim() === '';
 

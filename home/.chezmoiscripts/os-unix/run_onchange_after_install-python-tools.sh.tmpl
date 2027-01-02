@@ -5,8 +5,8 @@
 # machine-global rather than per-project:
 #
 #   uv   — ~/dev/server's prek hooks shell out to `uv run`, so uv must be on PATH for
-#          `prek run` to work at all. The vault-tooling projects chezmoi deploys under
-#          ~/.claude/vault-tooling (config-map, vault-index) are uv projects too.
+#          `prek run` to work at all. ~/.claude/vault-tooling/vault-index, which chezmoi deploys,
+#          is a uv project too.
 #   ruff — `tq ruff check` and a bare `ruff check .` outside prek call the global ruff,
 #          which otherwise exists only inside prek's own environment.
 #   prek — the Rust pre-commit replacement, invoked as `prek run --all-files`. A git-hook

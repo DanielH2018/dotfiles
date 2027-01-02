@@ -8,7 +8,7 @@
 //      failed — the harness reported success.
 //   2. apt_repo_add wrote /etc/apt/... inline, so the apt half of the repo helpers could
 //      only be tested by stubbing sudo and asserting on a command string.
-//   3. tests/managed-test-drift.test.js planted a probe file inside this checkout's own
+//   3. a test of the deployed-tests check planted a probe file inside this checkout's own
 //      `home/` to prove its guard worked. Two dozen other files render
 //      `--source <this tree>` and node --test runs files in parallel, so a walk could
 //      readdir the intruder and lstat it after the `finally` had removed it. The failure
@@ -96,7 +96,7 @@ const ROOTS = [
       || (node.type === 'CallExpression' && isMember(node.callee, 'process', 'cwd'))
       || ['srcPath', 'repoPath'].includes(calleeName(node)),
     fix: 'copy what you need into a temp dir and point the tool at the copy'
-      + ' — tests/managed-test-drift.test.js is the worked example',
+      + ' — tests/chezmoi/no-deployed-tests.test.js is the worked example',
   },
   {
     what: 'the real home',

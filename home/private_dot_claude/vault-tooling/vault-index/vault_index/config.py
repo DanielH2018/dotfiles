@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 # Vault-agnostic default fallback, consistent with the CLAUDE_VAULT_DIR contract used
-# by the rest of the vault tooling (config-map, the vault-bootstrap script): when
+# by the vault-bootstrap script: when
 # neither --root nor $VAULT_INDEX_ROOT is given, fall back to $CLAUDE_VAULT_DIR, then
 # to $HOME/Documents/My_Vault. This package no longer lives inside the vault (its
 # canonical home is the dotfiles/chezmoi checkout), so it can't infer the vault root

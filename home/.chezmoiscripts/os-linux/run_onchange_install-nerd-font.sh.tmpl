@@ -9,8 +9,8 @@
 # picks up a user font directory automatically for every app in the session, so there is nothing
 # to elevate and no UAC-equivalent prompt.
 #
-# Gated to a non-WSL workstation: fonts are rendered by whatever draws the terminal, so a headless
-# server has no use for them and WSL's terminal uses the font installed on the Windows host.
+# Gated to a workstation: fonts are rendered by whatever draws the terminal, so a headless
+# server has no use for them.
 # Re-runs only when this file changes.
 # bump-to-reinstall: iosevkaterm-linux v1
 set -u

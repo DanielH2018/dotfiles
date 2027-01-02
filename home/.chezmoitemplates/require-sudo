@@ -1,10 +1,10 @@
-{{/* Emits require_sudo — the sudo probe and defer contract that every root-touching WSL
+{{/* Emits require_sudo — the sudo probe and defer contract that every root-touching Linux
 script repeated verbatim, differing only in the noun. Callers set TAG, include this, then
 call `require_sudo "<what is being deferred>"`.
 
 Its own template rather than a helper inside linux-install.sh: a script that needs the probe
 and nothing else would otherwise pull in a 383-line module, along with its mkdir and package-
-manager detection side effects, to save four lines. is-wsl and is-desktop-linux exist for the
+manager detection side effects, to save four lines. is-desktop-linux exists for the
 same reason — borrow one behavior without importing a module. Scripts that already include
 linux-install.sh can include both; have_sudo is itself just `sudo -v` and does not conflict.
 

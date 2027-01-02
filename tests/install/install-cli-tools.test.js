@@ -31,19 +31,11 @@ const skip = chezmoiAvailable ? false : 'chezmoi not on PATH';
 // whatever main happens to carry, or not at all.
 // Pinned to the workstation profile. The template itself renders on a server profile, but the
 // podman-docker shim inside it sits behind is-desktop-linux (asserted by 'the podman-docker shim
-// is gated away from WSL' below), so on a server host that block vanishes and the shim cases fail
+// is desktop-only' below), so on a server host that block vanishes and the shim cases fail
 // while rendersHere() still reports true. See the `profile` note in tests/lib/render.js.
 const render = () => renderTemplate(body, { source: srcPath(), profile: 'workstation' });
 // Nothing to assert against off Linux (or on a minimal profile): the template renders empty.
 const rendersHere = () => process.platform === 'linux' && render().trim() !== '';
-// One term tighter, for the podman-docker cases. The shim sits behind is-desktop-linux, which
-// excludes WSL as well — and unlike `profile` above, that term cannot be pinned from a config
-// file, because is-wsl reads the real host. So on a WSL box the surrounding script renders fine
-// and rendersHere() stays true while the shim block alone vanishes: the shim cases then ran
-// against a script that never contained the code they assert on, two failing outright and two
-// passing vacuously.
-const shimRendersHere = () => rendersHere() && render().includes('podman-docker');
-
 // Real binaries the script may reach for. Deliberately excludes dpkg/apt-get/dnf/rpm — those are
 // only ever supplied as stubs, so PATH alone decides which distro the script believes it is on.
 // The first fixture PATH was `${stubDir}:/usr/bin:/bin`, which let the real dnf leak in and made
@@ -203,24 +195,15 @@ test('unsupported distro warns once and converges', { skip }, () => {
   assert.doesNotMatch(out, /packages still missing/, 'there is no package list to be missing');
 });
 
-// 8. The podman-docker shim owns /usr/bin/docker, and so does the docker-ce that
-//    wsl/install-docker-engine puts on a WSL box. Two packages, one path: apt's podman-docker
-//    declares Conflicts: docker-ce and dnf refuses the file conflict outright. The desktop gate is
-//    what keeps them apart, so assert both halves of that — the gate here, and the WSL installer
-//    it is protecting — rather than trusting a comment to stay true.
-test('the podman-docker shim is gated away from WSL', { skip }, () => {
+// 8. docker-ce owns the same /usr/bin/docker, and a server manages its own container runtime.
+test('the podman-docker shim is desktop-only', { skip }, () => {
   assert.match(body, /includeTemplate "is-desktop-linux"[\s\S]*podman-docker/,
     'the shim must sit inside the is-desktop-linux gate');
-  const gate = fs.readFileSync(srcPath('.chezmoitemplates', 'is-desktop-linux'), 'utf8');
-  assert.match(gate, /is-wsl/, 'is-desktop-linux must still exclude WSL');
-  const wslDocker = srcPath('.chezmoiscripts', 'os-linux', 'wsl',
-    'run_once_after_install-docker-engine.sh.tmpl');
-  assert.ok(fs.existsSync(wslDocker), 'WSL still installs real docker-ce; the gate is load-bearing');
 });
 
 // 9. A Fedora workstation with no `docker` on PATH gets the shim.
 test('dnf host without docker installs the podman-docker shim', { skip }, () => {
-  if (!shimRendersHere()) return;
+  if (!rendersHere()) return;
   const { out, home } = runWithStubs({
     dnf: `echo "dnf $*" >> "$HOME/dnf.log"; exit 0`,
     rpm: 'exit 0',
@@ -239,7 +222,7 @@ test('dnf host without docker installs the podman-docker shim', { skip }, () => 
 // 10. …and a host that already has `docker` is left alone. Installing over a hand-installed
 //     docker-ce is the failure this guard exists for, so it must hold even on a desktop.
 test('an existing docker install is not fought over', { skip }, () => {
-  if (!shimRendersHere()) return;
+  if (!rendersHere()) return;
   const { out, home } = runWithStubs({
     dnf: `echo "dnf $*" >> "$HOME/dnf.log"; exit 0`,
     rpm: 'exit 0',
@@ -269,7 +252,7 @@ const readLog = (home, name) => {
 //     The marker and socket steps are therefore keyed on the package being installed instead.
 //     Prove it with docker already present — the install branch is skipped, the follow-up is not.
 test('the shim follow-up runs even when docker is already installed', { skip }, () => {
-  if (!shimRendersHere()) return;
+  if (!rendersHere()) return;
   const { out, home } = runWithStubs({
     dnf: 'exit 0',
     rpm: 'exit 0',                       // podman-docker reads as installed
@@ -290,7 +273,7 @@ test('the shim follow-up runs even when docker is already installed', { skip }, 
 //     the step is a no-op once the file exists, so a runtime check would start skipping on every
 //     machine that has applied this change and quietly stop guarding anything.
 test('the nodocker marker is created inside the package-keyed block', { skip }, () => {
-  if (!shimRendersHere()) return;
+  if (!rendersHere()) return;
   const rendered = render();
   const installBranch = rendered.indexOf('if ! command -v docker');
   const keyedBlock = rendered.indexOf('pkg_installed podman-docker; then');

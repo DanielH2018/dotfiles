@@ -7,29 +7,22 @@ Brewfile
 # fight the sweep — chezmoi would restore whatever the sweep deleted.
 .claude/artifacts
 
-# pr-dash's dev-only files: npm's dependency tree, its test suite, and the manifests that
-# drive `npm install`/`tsc`. None of them belong in $HOME — deploying node_modules or the
-# tests would put build tooling on every machine that applies this repo, not just the one
-# being developed on.
+# Test files. Every suite runs from the repo, so no machine needs a deployed copy.
+# tests/chezmoi/no-deployed-tests.test.js fails when one deploys.
+**/tests
+**/test_*
+**/*.test.js
+**/_testkit.py
+
+# pr-dash's dev-only files: npm's dependency tree, and the manifests that drive
+# `npm install`/`tsc`. Deploying them would put build tooling on every machine that applies
+# this repo, not just the one being developed on.
 .local/share/pr-dash/node_modules
-.local/share/pr-dash/tests
 .local/share/pr-dash/package.json
 .local/share/pr-dash/package-lock.json
 .local/share/pr-dash/tsconfig.json
 
-# cc-wait's suite runs from the repo (tests/python-suites.test.js), never from $HOME, so a
-# deployed copy would be a test directory nothing reads.
-.local/share/cc-wait/tests
-
-# The core's tests need Hypothesis and the repo's own templates. The tests of its log and of the
-# setting that lets it decide need the shfmt they fetch. So they run from the repo too.
-.local/share/claude-guard/tests/core
-.local/share/claude-guard/tests/test_decider.py
-.local/share/claude-guard/tests/test_side_by_side.py
-
-# The artifact server's pytest suite and its project file run from the repo
-# (tests/python-suites.test.js); serve-artifacts.sh needs only the modules.
-.claude/hooks/artifact-server/tests
+# The artifact server's project file; serve-artifacts.sh needs only the modules.
 .claude/hooks/artifact-server/pyproject.toml
 # The image's build file; .github/workflows/artifact-server-image.yml builds from the repo.
 .claude/hooks/artifact-server/Dockerfile
@@ -41,7 +34,6 @@ Brewfile
 
 {{ if ne .chezmoi.os "windows" }}
 .config/windows-provisioning
-.wslconfig
 bin
 Scripts
 .local/bin/jq
@@ -108,13 +100,15 @@ Scripts
 # desktop should get all of them without being named, and none of them belongs on daniel-box or
 # daniel-server, which hold deployed copies today only because nothing had gated them before.
 #
-# Two siblings that look like they belong here and do NOT:
-#   * the clipboard shims and the bmp converter one of them calls — they hand off to a real
-#     xclip/xsel off WSL and exit 127 where there is none, so deploying them is inert
-#   * the retention sweeper — its header records that its author considered the platform
-#     (GNU spellings, Linux-only timer) and left it deployed anyway, so this does not overrule
-#     that; it probes for the spelling it needs at runtime
+# The retention sweeper looks like it belongs here and does NOT: its header records that its
+# author considered the platform (GNU spellings, Linux-only timer) and left it deployed anyway,
+# so this does not overrule that; it probes for the spelling it needs at runtime.
 {{ if not (includeTemplate "is-desktop-linux" .) }}
+{{- if eq .chezmoi.os "linux" }}
+# pr-dash opens a browser, which a headless Linux host does not have. macOS and Windows keep it.
+.local/bin/pr-dash
+.local/share/pr-dash
+{{- end }}
 # The `claude` distrobox that Claude Code runs in on the Fedora desktop.
 .config/distrobox
 .local/bin/audio-sink-toggle
@@ -267,9 +261,7 @@ Scripts
 #                               127.0.0.1:4317 — verified on daniel-server, where it is the
 #                               one port of this stack's seven already bound. Claude Code
 #                               plugs into that collector instead; see claude-otel/README.md.
-#   daniel-desktop              exports into daniel-wsl's collector over WSL2 localhost
-#                               forwarding. A collector bound on the Windows side would
-#                               shadow the very forward its telemetry travels through.
+#   daniel-desktop              runs no collector. Its exporter retries in the background.
 #   daniel-pi0                  out of telemetry altogether (settings.base.json), so it has
 #                               nothing to export and no reason to carry a stack.
 #   MacBook-Pro-2 (work Mac)    the org's managed settings point every Claude Code session
@@ -391,25 +383,11 @@ AppData
 .local/bin/claude-rc-resume
 {{ end }}
 
-# The home/private_dot_claude/hooks/test_*.py files and _testkit.py deploy to
-# ~/.claude/hooks, where none of them can run: each finds its subject by the SOURCE tree's
-# executable_-prefixed name, which chezmoi strips before deploying. tests/python-suites.test.js
-# already runs every one of them from the repo (git ls-files-derived), never from the deployed
-# copy, so nothing loses coverage.
-.claude/hooks/test_*.py
-.claude/hooks/_testkit.py
-
-# A skill's standalone Python suite (memory-consolidation/test_memory_survey.py) is kept
-# out of ~/.claude/skills for the same coverage reason: tests/python-suites.test.js runs
-# it from the repo. A deployed copy would only put a test file in a skill directory that
-# no session reads.
-.claude/skills/*/test_*.py
-
 # A Claude agent user (see .chezmoitemplates/is-agent). The server repo's claude-code host
 # package owns its login profile, its git identity and signers, its ssh directory and its own
 # user CLAUDE.md, which imports this repo's copy from a subdirectory. It has no sudo, so the sudo shim and the askpass
 # helper do nothing for it. The changelog, telemetry-sweep and savings-rollup timers run once
-# per host under the operator, and the RC resume and PR dashboard tools are the operator's own.
+# per host under the operator, and the RC resume tool is the operator's own.
 # The retention sweep is not among them: it prunes only the home of the user who runs it, so
 # the agent deploys and runs its own.
 {{ if includeTemplate "is-agent" . }}
@@ -425,8 +403,6 @@ AppData
 .local/bin/otel-sweep-watch
 .local/bin/otel-savings-rollup
 .local/bin/claude-rc-resume
-.local/bin/pr-dash
-.local/share/pr-dash
 .config/systemd/user/otel-sweep-watch.*
 .config/systemd/user/otel-savings-rollup.*
 {{ else }}

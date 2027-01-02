@@ -30,8 +30,7 @@ const skip = chezmoiAvailable ? false : 'chezmoi not on PATH';
 // shared linux-install.sh.
 const render = () => renderTemplate(body, { source: srcPath() });
 
-// Gated to a non-WSL Linux workstation, so it renders empty on a server/minimal profile or under
-// WSL. Those hosts have nothing to assert against.
+// Gated to a Linux workstation, so it renders empty on a server/minimal profile. Those hosts have nothing to assert against.
 const rendersHere = () => process.platform === 'linux' && render().trim() !== '';
 
 const PASSTHROUGH = ['sh', 'mkdir', 'cat', 'rm', 'sed', 'head', 'grep', 'mktemp', 'chmod'];
@@ -98,9 +97,9 @@ const nvidiaHost = (installed) => ({
   uname: UNAME,
 });
 
-test('script is gated to a non-WSL Linux workstation', { skip }, () => {
+test('script is gated to a Linux workstation', { skip }, () => {
   assert.match(body, /includeTemplate "is-desktop-linux"/,
-    'codecs are a desktop concern; the Pi and WSL must not run this');
+    'codecs are a desktop concern; the Pi must not run this');
   if (process.platform !== 'linux') {
     assert.strictEqual(render().trim(), '', 'script must render empty off Linux');
   }

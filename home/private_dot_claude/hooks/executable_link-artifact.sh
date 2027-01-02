@@ -82,9 +82,9 @@ fi
 url="file://$path"
 msg="An artifact was written. Include this link verbatim as the LAST line of your reply, with nothing after it, and tell the user to open it with Shift+Cmd+click on macOS, Shift+Ctrl+click on Linux and Windows — Shift is needed because the Claude Code TUI captures the mouse, and Shift sends the click to Warp's link handler instead. Link: "
 
-# Linux host (WSL / VS Code Remote-SSH): a file:// link resolves on the local client, which
-# lacks the remote path. Emit an http:// link served by serve-artifacts.sh instead. WSL2
-# mirrored networking shares loopback with Windows, and VS Code forwards the port over SSH.
+# Linux host (VS Code Remote-SSH): a file:// link resolves on the local client, which
+# lacks the remote path. Emit an http:// link served by serve-artifacts.sh instead. VS Code
+# forwards the port over SSH.
 #
 # macOS host: the Claude desktop app refuses to grant anything under its own ~/.claude tree, so
 # every file:// link into the artifacts dir fails there. An http:// link sidesteps that, and it

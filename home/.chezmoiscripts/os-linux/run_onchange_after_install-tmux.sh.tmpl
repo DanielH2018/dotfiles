@@ -86,5 +86,5 @@ if ! built="$("$BIN_DIR/tmux" -V 2>&1)"; then
   echo "$TAG: the built tmux does not start ($built); removing it so the system tmux is used" >&2
   rm -f "$BIN_DIR/tmux"; exit 1
 fi
-echo "$TAG: installed $built to $BIN_DIR (run 'tmux kill-server' or restart WSL to pick it up)" >&2
+echo "$TAG: installed $built to $BIN_DIR (run 'tmux kill-server' to pick it up)" >&2
 {{ end -}}

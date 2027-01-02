@@ -13,7 +13,7 @@
 # .chezmoitemplates/ from the shellcheck hook in .pre-commit-config.yaml. So: render through
 # chezmoi, then lint what chezmoi would actually run.
 #
-# --source is load-bearing, not decoration. `includeTemplate "is-wsl"` and friends resolve
+# --source is load-bearing, not decoration. `includeTemplate "is-desktop-linux"` and friends resolve
 # against chezmoi's CONFIGURED source dir -- ~/.local/share/chezmoi, the primary checkout --
 # not against the working directory. Without it, a run inside .claude/worktrees/* renders
 # this branch's scripts against MAIN's fragments: the gate silently lints a hybrid that
@@ -65,7 +65,7 @@ for f in "$@"; do
     continue
   fi
 
-  # A template guarded on another OS renders to nothing here -- the 9 WSL/Windows scripts do
+  # A template guarded on another OS renders to nothing here -- the Windows scripts do
   # exactly this on Linux. Linting the empty result would report SC2148 (no shebang) on every
   # one of them, so they have to be passed over; saying so is the point. Rendering covers the
   # branch this host takes and nothing else, which is a real limit of this gate: those scripts

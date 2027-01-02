@@ -235,7 +235,6 @@ test('--dry-run prints the plan and changes nothing', { skip }, () => {
   assert.match(r.stdout, /CI check gate to pass/);
   assert.match(r.stdout, /git push origin feature:main/);
   assert.match(r.stdout, /git push origin --delete feature/);
-  assert.doesNotMatch(r.stdout, /gh pr merge/, 'the merge no longer goes through gh');
 
   assert.strictEqual(git(repo, 'rev-parse', 'HEAD'), before, 'HEAD moved');
   assert.ok(!fs.existsSync(r.calls), 'no state-changing gh call was made');

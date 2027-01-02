@@ -32,7 +32,7 @@ Read-only by construction: every request is a GET, and PROBE writes no files.
 
 `watch` is the one subcommand with side effects, and they are fixed: it writes
 syslog through `logger`, raises a desktop notification through `notify-send`, and
-keeps two small state files under $XDG_STATE_HOME/otel-sweep-watch. Both programs
+keeps one small state file under $XDG_STATE_HOME/otel-sweep-watch. Both programs
 are literals in this file, and the sweep it summarises runs in this process, so
 nothing in the environment or argv names a program to run. `watch` takes no input
 either: what it logs, notifies and writes is always what the sweep it just ran
@@ -62,25 +62,6 @@ HOSTS = {
     "box": "daniel-box",
     "server": "daniel-server",
 }
-
-# Machines allowed to hold a collector and no query backend, so that answering
-# with no backends is reported as expected rather than as an outage. daniel-box
-# and daniel-server are one k3s cluster: every node runs the otel-collector
-# DaemonSet, while Loki, Prometheus and Tempo are single-replica Deployments that
-# land on whichever node the scheduler picks. Nothing pins them — on 2026-08-23 a
-# reboot moved all three from daniel-box to daniel-server.
-#
-# This only suppresses when a machine has NO backend ready. That was the normal
-# case for a node holding no pods; since PROBE falls back to the ClusterIP it is
-# not, because a node without the pods now reports them ready anyway. So the
-# suppression is close to dead code, and the honest end state is probably to drop
-# it and let a no-backends row speak for itself. Left in place for now because
-# removing it changes what the daily watcher reports, which deserves its own
-# change rather than riding along with this one.
-#
-# Events from either node land in the same Loki; split them by `node`, which each
-# node's collector stamps on its log events.
-COLLECTOR_ONLY = {"server"}
 
 SSH_OPTS = [
     "-o", "BatchMode=yes",
@@ -559,12 +540,6 @@ def render_rows(results):
             continue
         ready = [k for k, v in data.get("backends", {}).items() if v == "ready"]
         events = sum(data.get("events_24h", {}).values())
-        if name in COLLECTOR_ONLY and not ready:
-            print(
-                f"{name:<8} collector-only — no query backend; "
-                "counts live in box (split by node)"
-            )
-            continue
         silent = data.get("silent_sessions", [])
         # The count goes on the summary line, not just the SILENT lines below it.
         # Without it, a capped list of SILENT lines reads as the complete set, which
@@ -619,13 +594,8 @@ def render_rows(results):
 # Counts are attributed to the STORE that holds them rather than to the machine
 # that queried it, because two cluster nodes read one Loki — reporting per host
 # turned 9 errors into 18.
-# Prometheus or Tempo being unreachable is NOT a finding: daniel-server legitimately
-# runs no Tempo, so flagging it would fire every single day forever. Loki gets the same
-# treatment on a machine otel-sweep marks `queryable: false` — daniel-server has been a
-# collector-only k3s worker since 2026-08-13, holding the otel-collector DaemonSet and
-# no query backend at all, so "Loki unreachable" there is the expected answer and its
-# zeros mean "not queryable from here", never "nothing is being recorded". Its events
-# are in box's totals.
+# Prometheus or Tempo being unreachable is NOT a finding: nothing is lost while
+# either is down, and Loki holds the events this check reads.
 #
 # Exits non-zero on findings so `systemctl --user --failed` is a second, passive signal.
 
@@ -644,12 +614,6 @@ SILENT_FINDING_LIMIT = 5
 # for. Measured 2026-09-02: 13 api_errors, 11 this rejection and 2 a dead OAuth
 # token on a nightly timer that had been failing since 2026-08-20.
 BENIGN_ERROR_PREFIXES = ("This request would exceed your account's rate limit",)
-
-# Seconds a finding set stays quiet after it raised a notification. OTEL_SWEEP_WATCH_
-# REPEAT_AFTER overrides it because a test has to be able to close the window; nothing
-# in the environment can name a program to run.
-DEFAULT_REPEAT_AFTER = 21600
-
 
 def is_benign(message):
     return message.startswith(BENIGN_ERROR_PREFIXES)
@@ -675,9 +639,6 @@ def summarise(data):
         if "error" in d:
             findings.append(f"{host}: unreachable ({d['error'][:80]})")
             lines.append(f"{host}: UNREACHABLE")
-            continue
-        if d.get("queryable") is False:
-            lines.append(f"{host}: collector-only - counts live in box")
             continue
         if d.get("backends", {}).get("loki") != "ready":
             findings.append(f"{host}: Loki unreachable - nothing is being recorded")
@@ -766,55 +727,6 @@ def render_report(lines, findings):
     return text.rstrip("\n")
 
 
-def _crc_table():
-    table = []
-    for i in range(256):
-        crc = i << 24
-        for _ in range(8):
-            crc = (crc << 1) ^ 0x04C11DB7 if crc & 0x80000000 else crc << 1
-            crc &= 0xFFFFFFFF
-        table.append(crc)
-    return table
-
-
-_CRC_TABLE = _crc_table()
-
-
-def cksum(data):
-    """POSIX `cksum`'s CRC of `data`, reproduced exactly.
-
-    last-notified stores this fingerprint, written by the shell version through
-    `cksum`. Any other hash would make every existing state file mismatch once,
-    and the first run after the change would re-notify for a finding set that
-    had already been announced.
-    """
-    crc = 0
-    for byte in data:
-        crc = ((crc << 8) & 0xFFFFFFFF) ^ _CRC_TABLE[((crc >> 24) ^ byte) & 0xFF]
-    length = len(data)
-    while length:
-        crc = ((crc << 8) & 0xFFFFFFFF) ^ _CRC_TABLE[((crc >> 24) ^ length) & 0xFF]
-        length >>= 8
-    return ~crc & 0xFFFFFFFF
-
-
-def _field(content, number):
-    """`cut -d' ' -f<number>` over every line of `content`, joined and trimmed.
-
-    A line with no space is printed whole by cut, whichever field was asked for,
-    and a shell `$(...)` drops the trailing newlines. Both are kept so that a
-    state file written by the shell version reads back the same way.
-    """
-    out = []
-    for line in content.split("\n"):
-        parts = line.split(" ")
-        if len(parts) == 1:
-            out.append(line)
-        else:
-            out.append(parts[number - 1] if number <= len(parts) else "")
-    return "\n".join(out).rstrip("\n")
-
-
 def _squash(text, limit):
     """`tr '\\n' ';' | cut -c1-<limit>`."""
     return text.replace("\n", ";")[:limit]
@@ -898,35 +810,6 @@ def watch(raw=None):
 
     text = "\n".join(report_lines[marker + 1 :]).rstrip("\n")
 
-    # An unchanged finding set tells you nothing the last banner already did, and this
-    # check kept no memory, so anything that persisted raised a fresh notification on
-    # every single run. Re-notify when the findings change, or when the window lapses
-    # — a problem that is still there should resurface rather than go quiet for good.
-    last_notified = os.path.join(state_dir, "last-notified")
-    try:
-        repeat_after = int(
-            os.environ.get("OTEL_SWEEP_WATCH_REPEAT_AFTER") or DEFAULT_REPEAT_AFTER
-        )
-    except ValueError:
-        repeat_after = None
-    fingerprint = str(cksum(text.encode("utf-8")))
-    now = int(time.time())
-    notify = True
-    if os.access(last_notified, os.R_OK):
-        try:
-            with open(last_notified, encoding="utf-8", errors="replace") as fh:
-                content = fh.read()
-        except OSError:
-            content = ""
-        since_text = _field(content, 2)
-        since = int(since_text) if since_text.isascii() and since_text.isdigit() else 0
-        if (
-            _field(content, 1) == fingerprint
-            and repeat_after is not None
-            and now - since < repeat_after
-        ):
-            notify = False
-
     # syslog first, and unconditionally — this is the only channel that works on the
     # machine where it matters most. On daniel-box there is no desktop bus for
     # notify-send, the user journal held no record of this unit at all, and
@@ -934,42 +817,29 @@ def watch(raw=None):
     # 2026-08-23 this check correctly found a dead query path and told nobody. Syslog
     # reaches Loki, which is where the other host health checks report and where
     # `probe.py alerts` already looks; `status=` is their convention.
-    #
-    # Outside the notify gate deliberately. That gate exists to stop a repeat
-    # *notification* becoming noise, and a log line is not noise. A record written only
-    # on runs that happened to change the fingerprint is a record with holes in it.
     if shutil.which("logger"):
         _run_fixed(["logger", "-t", WATCH_PROG, "status=down " + _squash(text, 400)])
 
-    if notify:
-        # Best effort: a headless box has no bus, and the syslog line above is the
-        # durable record.
-        if shutil.which("notify-send"):
-            body = "\n".join(text.split("\n")[:5]).rstrip("\n")
-            _run_fixed(
-                [
-                    "notify-send",
-                    "--urgency=normal",
-                    "--icon=dialog-warning",
-                    "Claude telemetry",
-                    body,
-                ],
-                discard_stderr=True,
-            )
-        try:
-            os.makedirs(state_dir, exist_ok=True)
-            with open(last_notified, "w", encoding="utf-8") as fh:
-                fh.write(f"{fingerprint} {now}\n")
-        except OSError:
-            pass
+    # Best effort: a headless box has no bus, and the syslog line above is the durable
+    # record.
+    if shutil.which("notify-send"):
+        body = "\n".join(text.split("\n")[:5]).rstrip("\n")
+        _run_fixed(
+            [
+                "notify-send",
+                "--urgency=normal",
+                "--icon=dialog-warning",
+                "Claude telemetry",
+                body,
+            ],
+            discard_stderr=True,
+        )
 
     # A channel that works on daniel-box, where there is no desktop bus for
     # notify-send: a statusline banner, the same way claude-transcript-scan's leak
     # marker works (private_dot_claude/executable_statusline-command.sh, "Segment:
-    # transcript credential leaks"). Written unconditionally, unlike the
-    # notify-send/last-notified pair above — the banner is not a notification that
-    # repeats, it is a standing "still true" fact, so it is rewritten every down run
-    # regardless of the repeat-window, and cleared only by the clean-run branch above.
+    # transcript credential leaks"). Every run with findings rewrites it, and only the
+    # clean-run branch above clears it.
     try:
         os.makedirs(state_dir, exist_ok=True)
         with open(
@@ -988,7 +858,7 @@ def watch(raw=None):
 
 
 def sweep(mode, only=None, timeout=DEFAULT_TIMEOUT):
-    """Probe the machines and return {name: result}, `queryable` marked."""
+    """Probe the machines and return {name: result}."""
     if only:
         targets = [only]
     else:
@@ -1000,17 +870,7 @@ def sweep(mode, only=None, timeout=DEFAULT_TIMEOUT):
         # about a machine it is running on is noise that trains the reader to skip
         # findings.
         targets = [name for name in sorted(HOSTS) if not is_self(HOSTS[name])]
-    results = {name: probe(dest_for(name), mode, timeout) for name in targets}
-
-    # A collector-only machine answers no query, so its zeros are absence of
-    # evidence. Say so in the JSON too, or a reader takes silent_sessions: []
-    # for "clean" when it means "never looked".
-    for name in targets:
-        data = results[name]
-        ready = [k for k, v in data.get("backends", {}).items() if v == "ready"]
-        if name in COLLECTOR_ONLY and "error" not in data and not ready:
-            data["queryable"] = False
-    return results
+    return {name: probe(dest_for(name), mode, timeout) for name in targets}
 
 
 def main():

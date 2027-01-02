@@ -30,9 +30,8 @@ function fakeHome(keys = []) {
   return d;
 }
 function render(home) {
-  // --source pins the render to THIS checkout's .chezmoitemplates (is-wsl, is-desktop-linux),
-  // which the WSL branch now pulls in via includeTemplate; without it chezmoi resolves shared
-  // templates from ~/.local/share/chezmoi and a branch would be tested against main's copies.
+  // --source pins the render to THIS checkout's .chezmoitemplates. Without it chezmoi resolves
+  // shared templates from ~/.local/share/chezmoi and tests a branch against main's copies.
   return renderFile(TMPL, { source: srcPath(), env: { ...process.env, HOME: home, USERPROFILE: home } });
 }
 
@@ -76,25 +75,10 @@ test('prefers id_ed25519 when both keys exist', { skip }, (t) => {
 
 test('never configures the cleartext credential store', { skip }, () => {
   // `helper = store` writes the token to ~/.git-credentials in plaintext; it used to be
-  // the fallback for every non-Windows, non-macOS, non-"microsoft"-kernel host.
+  // the fallback for every non-Windows, non-macOS host.
   // Anchored to a config line: the surrounding comment names `helper = store` on purpose.
   assert.doesNotMatch(fs.readFileSync(TMPL, 'utf8'), /^\s*helper\s*=\s*store\s*$/m, 'no branch of the template sets it');
   assert.doesNotMatch(render(fakeHome([])), /^\s*helper\s*=\s*store\s*$/m, 'nor does a render');
-});
-
-test('no credential helper names a Windows .exe', { skip }, () => {
-  // The WSL branch used to point every non-GitHub host at git-credential-manager.exe, and fell
-  // back to it for github.com too when gh was missing. Launching a .exe from WSL takes the
-  // VM-mode interop path, which leaks a spinning CPU thread per call (microsoft/WSL#41173) —
-  // and a credential helper runs on every HTTPS fetch and push. Comments may still name it.
-  // `#` lines survive into the rendered gitconfig (they are git comments, not template
-  // comments), so both sides are filtered the same way.
-  // Scoped to helper lines: the Windows branch names OpenSSH's ssh.exe for transport on purpose.
-  const exeHelpers = (text) => text.split('\n')
-    .filter((l) => !l.trimStart().startsWith('#') && /^\s*helper\s*=.*\.exe\b/.test(l));
-  assert.deepStrictEqual(exeHelpers(fs.readFileSync(TMPL, 'utf8')), [], 'no branch of the template names a .exe helper');
-  // A render on this machine covers whichever branch it actually takes.
-  assert.deepStrictEqual(exeHelpers(render(fakeHome([]))), [], 'nor does a render');
 });
 
 test('non-GitHub hosts still get a credential helper', { skip }, (t) => {
@@ -178,7 +162,7 @@ const PER_OS_KEYS = new Set([
   'core.autocrlf', 'core.sshCommand',
 ]);
 function keysUnderAnOsCondition(text) {
-  const isOs = (cond) => /\.chezmoi\.os|is-wsl/.test(cond);
+  const isOs = (cond) => /\.chezmoi\.os/.test(cond);
   const stack = [];
   const found = [];
   let section = '';

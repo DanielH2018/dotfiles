@@ -86,13 +86,8 @@ if getent passwd claude >/dev/null 2>&1 && [ "$(id -un)" != claude ]; then
 fi
 
 # --- Vault (LLM Wiki) location for /wiki-lint, /healthcheck, /rebuild ---
-# The vault lives on the Windows side under WSL; other machines don't have it. Export the var
-# only when a candidate path exists, so this is a clean no-op elsewhere (the vault skills skip
-# when CLAUDE_VAULT_DIR is unset/absent).
-for _vault in "$HOME/Documents/My_Vault" "/mnt/c/Users/$USER/My_Vault"; do
-  if [ -d "$_vault" ]; then export CLAUDE_VAULT_DIR="$_vault"; break; fi
-done
-unset _vault
+# Only some machines have the vault. The vault skills skip when CLAUDE_VAULT_DIR is unset.
+if [ -d "$HOME/Documents/My_Vault" ]; then export CLAUDE_VAULT_DIR="$HOME/Documents/My_Vault"; fi
 
 # --- ssh-agent: one shared agent across all shells/panes ---
 # When nothing else already provides an agent (macOS launchd / 1Password set SSH_AUTH_SOCK, so
@@ -145,7 +140,7 @@ if command -v zoxide >/dev/null 2>&1; then
   # `${PROMPT_COMMAND:-}` — a scalar read, so it sees only element 0 when the variable is an
   # array. Whether the hook
   # survives depends on where that read lands: it does on daniel-box/daniel-server (inside
-  # element 0) and under WSL (systemd makes it an array first, hook at element 2), and it did
+  # element 0), and it did
   # not in the shell that reported `zoxide: detected a possible configuration issue` — there
   # the hook was gone and zoxide had stopped recording directories. precmd_functions is the
   # durable place: bash-preexec carries that array across its own install, and starship
@@ -254,8 +249,8 @@ if command -v chezmoi >/dev/null 2>&1; then
   # Bare `chezmoi` only prints help, so spend it on the thing actually done constantly: cd to
   # the source dir. Every invocation WITH arguments passes straight through, so `chezmoi apply`,
   # `diff` and `source-path` are untouched. The path is asked of
-  # `source-path` rather than hardcoded, because the source dir differs per machine (this WSL
-  # clone is ~/.local/share/chezmoi; the Windows one is C:\Users\daniel\dotfiles).
+  # `source-path` rather than hardcoded, because the source dir differs per machine
+  # (~/.local/share/chezmoi on Linux; C:\Users\daniel\dotfiles on Windows).
   chezmoi() {
     [ $# -gt 0 ] && { command chezmoi "$@"; return $?; }
     local _src _root
@@ -270,42 +265,17 @@ fi
 
 # --- Dump the clipboard image to a PNG for Claude Code ---
 # Claude can't take a clipboard image straight from the terminal, so save it to a file and
-# print a Claude-ready `@path` to drop into the prompt. Under WSL the image arrives via WSLg,
-# which mirrors the Windows clipboard onto Wayland but offers an image ONLY as image/bmp —
-# a format Claude and the Anthropic API reject — so a bmp goes through wl-bmp2png, the same
-# converter the xclip shim uses for inline paste.
-#
-# This used to run `powershell.exe Get-Clipboard -Format Image` and pipe the path to clip.exe.
-# Launching a Windows binary from WSL takes the VM-mode interop path, which leaks a permanently
-# spinning CPU thread per call (microsoft/WSL#41173, unfixed through WSL 2.9.4). wl-paste/wl-copy
-# reach the same clipboard through WSLg and start no Windows process, and the PNG now lands on
-# ext4 instead of C:\Temp behind the 9p bridge.
+# print a Claude-ready `@path` to drop into the prompt.
 if command -v wl-paste >/dev/null 2>&1; then
   clipimg() {
-    # NB: name the result var anything but `status` — that's a special readonly-ish
-    # parameter in zsh (mirrors $?), so assigning to it silently breaks the function there.
-    local types dir out saved nl
-    nl='
-'
-    types=$(wl-paste -l 2>/dev/null)
+    local dir out
     dir="${XDG_CACHE_HOME:-$HOME/.cache}/clipimg"
     mkdir -p "$dir" || return 1
     out="$dir/clip-$(date +%Y%m%d-%H%M%S).png"
-    saved=0
-    # Match a whole line of wl-paste's newline-separated type list, so image/bmp can't be
-    # matched by a longer type that merely contains it.
-    case "$nl$types$nl" in
-      *"${nl}image/png${nl}"*)
-        wl-paste --no-newline --type image/png > "$out" 2>/dev/null && saved=1 ;;
-      *"${nl}image/bmp${nl}"*)
-        # WSLg's only image mirror. wl-bmp2png exits non-zero on a bmp it can't read.
-        command -v wl-bmp2png >/dev/null 2>&1 \
-          && wl-paste --type image/bmp 2>/dev/null | wl-bmp2png > "$out" 2>/dev/null \
-          && saved=1 ;;
-    esac
-    if [ "$saved" != 1 ] || [ ! -s "$out" ]; then
+    wl-paste --no-newline --type image/png > "$out" 2>/dev/null
+    if [ ! -s "$out" ]; then
       rm -f "$out"
-      echo "clipimg: no image on the clipboard (grab one with Win+Shift+S first)" >&2
+      echo "clipimg: no image on the clipboard (take a screenshot first)" >&2
       return 1
     fi
     local ref="@$out"
@@ -320,7 +290,7 @@ fi
 
 # --- OSC 7: report cwd so the terminal reopens new tabs/splits in the current dir ---
 # A terminal that reads OSC 7 clones the active pane's cwd into a new tab or split. A new
-# *window* is pinned back to the WSL home by the terminal config instead, so the rule is: tab
+# *window* is pinned back to the home directory by the terminal config instead, so the rule is: tab
 # & split follow the cwd, a new window resets home. Emitted before each prompt (so it tracks cd) via
 # each shell's hook.
 __osc7_cwd() { printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-$HOST}" "$PWD"; }

@@ -16,29 +16,14 @@ const SCRIPTS_DIR = srcPath('.chezmoiscripts');
 
 const skip = skipUnless('chezmoi', 'bash');
 
-// The os-linux/wsl/ scripts driven in Part 2 open with `{{ if includeTemplate "is-wsl" . }}`,
-// so off WSL they render to an EMPTY string. The Part 2 behavior tests would then run an empty
-// script and read exit 0 / an empty stub log -- failing on assertions about a script body that
-// does not exist there, which is what the homelab (plain Ubuntu, same suite) hits. Gate them on
-// os.release(), the same uname release chezmoi reads into .chezmoi.kernel.osrelease.
-// Deliberately NOT gated on "did it render empty?" -- that would also silently skip on WSL if
-// the guard itself broke, turning a real regression into a green run.
-// Note this checks only the substring, while is-wsl also accepts the binfmt_misc WSLInterop
-// mount. On a WSL kernel rebuilt without "microsoft" the template renders the script but this
-// skips its tests -- the conservative direction (a skip, never a false failure), and the only
-// one available here without reaching into /proc from the test process.
-const onWsl = /microsoft/i.test(os.release());
-const skipWsl = skip || (onWsl ? false : 'WSL-only script (renders empty off WSL)');
-
-// The same argument one OS up, for the os-linux/ scripts driven in parts 2f-2h. dnf-speedups and
+// For the os-linux/ scripts driven in parts 2f-2h. dnf-speedups and
 // setup-btrfs-snapshots open with `{{ if eq .chezmoi.os "linux" }}` and setup-bt-hid-recovery with
 // `{{ if includeTemplate "is-desktop-linux" . }}`, so all three render to an EMPTY string on a Mac
 // -- verified by rendering them: 0 bytes each. Their behavior tests then drove an empty script and
 // read exit 0 with an empty stub log, which failed the ones asserting a write or a deferral and,
 // worse, PASSED the ones asserting that nothing was written or that sudo was never probed. A
 // vacuous pass is the failure mode this skip exists to remove, so the whole group is gated, not
-// just the red half. Part 1b still renders past the guard for syntax, the same split the WSL
-// scripts already use: guard bypassed for `bash -n`, behavior tests skipped off the target OS.
+// just the red half.
 const skipLinux = skip || (process.platform === 'linux' ? false : 'Linux-only script (renders empty off Linux)');
 
 // The same argument one guard narrower, for the 2i script. setup-inotify-limits opens with
@@ -49,26 +34,14 @@ const skipLinux = skip || (process.platform === 'linux' ? false : 'Linux-only sc
 // a script that does not exist there.
 //
 // Reads the profile chezmoi itself resolves rather than testing whether the render came out empty.
-// An empty-render probe would also skip silently if the guard itself broke, which is the same trap
-// the WSL group calls out -- this asks the question the guard asks, so a broken guard still fails.
+// An empty-render probe would also skip silently if the guard itself broke, turning a
+// real regression into a green run -- this asks the question the guard asks, so a broken guard still fails.
 let profile = null;
 try {
   profile = JSON.parse(execFileSync('chezmoi', ['data', '--source', path.join(REPO, 'home')], { encoding: 'utf8' })).profile;
 } catch { /* leave null; handled below */ }
 const skipWorkstation = skipLinux
   || (profile === 'workstation' ? false : `workstation-only script (profile=${profile ?? 'unreadable'})`);
-
-// One term narrower still, for the scripts gated on is-desktop-linux rather than on the profile
-// alone. That template is linux AND workstation AND *not* WSL, and skipWorkstation covers only the
-// first two: on a WSL box with profile=workstation it stays false while the template renders to
-// zero bytes, so the bt-hid group asserted against an empty string and failed on every WSL host
-// for a script that correctly never deploys there.
-//
-// Reuses the os.release() probe above rather than testing for an empty render, for the reason the
-// skipWorkstation note gives: this asks the same question the guard asks, so a guard that breaks
-// still fails its tests instead of silently skipping them.
-const skipDesktop = skipWorkstation
-  || (onWsl ? 'desktop-only script (is-desktop-linux renders empty under WSL)' : false);
 
 // The two interactive-chsh tests route the rendered script through `script(1)` to hand it a pty.
 // Debian ships that in essential util-linux; Fedora splits it into a separate util-linux-script
@@ -124,6 +97,6 @@ const SUDO_STUB = [
 
 module.exports = {
   REPO, SCRIPTS_DIR,
-  skip, skipWsl, skipLinux, skipWorkstation, skipDesktop, skipTty,
+  skip, skipLinux, skipWorkstation, skipTty,
   tmpdir, realBin, readLog, runSh, SUDO_STUB,
 };

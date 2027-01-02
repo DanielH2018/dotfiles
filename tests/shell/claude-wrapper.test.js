@@ -34,7 +34,7 @@ function makeEnv() {
   fs.writeFileSync(path.join(bin, 'tmux'), '#!/bin/bash\necho "$*" >> "$TMUX_LOG"\nexit 0\n', { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/bash\necho "cwd=$PWD argv=$*" >> "$CLAUDE_LOG"\nexit 0\n', { mode: 0o755 });
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMUX_LOG: tmuxLog, CLAUDE_LOG: claudeLog };
-  delete env.TMUX; delete env.WEZTERM_PANE; delete env.WSL_DISTRO_NAME; delete env.TERM_PROGRAM;
+  delete env.TMUX; delete env.WEZTERM_PANE; delete env.TERM_PROGRAM;
   return { bin, env, tmuxLog, claudeLog };
 }
 const read = (p) => fs.readFileSync(p, 'utf8');
@@ -59,7 +59,6 @@ test('an interactive start runs claude directly — tmux is never invoked', () =
 for (const [name, extra] of [
   ['inside tmux', { TMUX: '/tmp/tmux-1000/default,1,0' }],
   ['a wezterm pane', { WEZTERM_PANE: '7' }],
-  ['a wezterm WSL pane', { WEZTERM_PANE: '7', WSL_DISTRO_NAME: 'Ubuntu' }],
   ['a Warp pane', { TERM_PROGRAM: 'WarpTerminal' }],
 ]) {
   test(`${name} is indistinguishable — still no tmux`, () => {

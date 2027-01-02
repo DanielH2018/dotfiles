@@ -3,8 +3,7 @@
 //
 // The suite is split by the guard each script renders behind, so a file's skip gate is the
 // one its scripts share: chezmoi-scripts.test.js (the render sweep and the os-unix scripts),
-// chezmoi-scripts-wsl.test.js (os-linux/wsl), chezmoi-scripts-linux.test.js (os-linux, any
-// profile) and chezmoi-scripts-workstation.test.js (os-linux, workstation and desktop only).
+// chezmoi-scripts-linux.test.js (os-linux, any profile) and chezmoi-scripts-workstation.test.js (os-linux, workstation and desktop only).
 // The sandbox helpers, the skip gates and the shared sudo stub are tests/lib/chezmoi-scripts.js.
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -12,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { renderFile } = require('../lib/render');
 const {
-  SCRIPTS_DIR, skipWorkstation, skipDesktop, tmpdir, realBin, readLog, runSh,
+  SCRIPTS_DIR, skipWorkstation, tmpdir, realBin, readLog, runSh,
 } = require('../lib/chezmoi-scripts');
 
 // 2h. os-linux/run_onchange_after_setup-bt-hid-recovery.sh.tmpl ------------------------------
@@ -84,7 +83,7 @@ const {
 
   const btRead = (fakeRoot, key) => fs.readFileSync(path.join(fakeRoot, BT_PATHS[key]), 'utf8');
 
-  test('bt-hid-recovery.sh.tmpl: fresh box -> writes every artifact, enables the timer, reloads udev', { skip: skipDesktop }, () => {
+  test('bt-hid-recovery.sh.tmpl: fresh box -> writes every artifact, enables the timer, reloads udev', { skip: skipWorkstation }, () => {
     const { scriptFile, env, logFile, fakeRoot } = btSandbox();
     const { status } = runSh(scriptFile, env);
     const log = readLog(logFile);
@@ -134,7 +133,7 @@ const {
     assert.ok(log.includes('sudo udevadm control --reload'), `udev not reloaded:\n${log}`);
   });
 
-  test('bt-hid-recovery.sh.tmpl: no bluetoothctl -> exits without writing or probing sudo', { skip: skipDesktop }, () => {
+  test('bt-hid-recovery.sh.tmpl: no bluetoothctl -> exits without writing or probing sudo', { skip: skipWorkstation }, () => {
     const { scriptFile, env, logFile, fakeRoot } = btSandbox({ bluetoothctl: false });
     const { status } = runSh(scriptFile, env);
     assert.strictEqual(status, 0);
@@ -142,7 +141,7 @@ const {
     assert.strictEqual(readLog(logFile), '', 'the gate must run before sudo is probed');
   });
 
-  test('bt-hid-recovery.sh.tmpl: systemd does not know bluetooth.service -> exits without probing sudo', { skip: skipDesktop }, () => {
+  test('bt-hid-recovery.sh.tmpl: systemd does not know bluetooth.service -> exits without probing sudo', { skip: skipWorkstation }, () => {
     const { scriptFile, env, logFile, fakeRoot } = btSandbox({ btUnit: false });
     const { status } = runSh(scriptFile, env);
     assert.strictEqual(status, 0);
@@ -150,7 +149,7 @@ const {
     assert.strictEqual(readLog(logFile), '');
   });
 
-  test('bt-hid-recovery.sh.tmpl: sudo unavailable -> exit 1 so the next apply retries', { skip: skipDesktop }, () => {
+  test('bt-hid-recovery.sh.tmpl: sudo unavailable -> exit 1 so the next apply retries', { skip: skipWorkstation }, () => {
     const { scriptFile, env, fakeRoot } = btSandbox();
     env.SUDO_PROBE_EXIT = '1';
     const { status } = runSh(scriptFile, env);

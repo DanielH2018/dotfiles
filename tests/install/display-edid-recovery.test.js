@@ -42,19 +42,16 @@ let renderedCache;
 const rendered = () => (renderedCache ??= renderFile(SRC, { profile: 'workstation' }));
 
 // The template opens with `{{ if includeTemplate "is-desktop-linux" . }}`, and that gate reads
-// three things: `eq .chezmoi.os "linux"`, the profile, and `not (includeTemplate "is-wsl" .)`.
-// Only the profile can be pinned from a config file. The other two are derived from the real
-// host, so on a host the script never targets the whole file renders to zero bytes and all 15
+// the OS and the profile. Only the profile can be pinned from a config file. The OS is the real
+// host's, so on a host the script never targets the whole file renders to zero bytes and all 15
 // assertions fail against an empty string.
 //
 // Rather than enumerate those hosts, ask the template: if it rendered to nothing here, there is
 // nothing to assert. That is the guard every other desktop-only suite in this repo already uses
-// (tests/install/dns.test.js, tests/install/remove-fedora-bloat.test.js), and it is what was
-// missing here -- checking only `process.platform` skipped macOS but not WSL, so 15 tests failed
-// on every WSL box even though the script correctly never deploys there.
+// (tests/install/dns.test.js, tests/install/remove-fedora-bloat.test.js).
 const skip = !chezmoiAvailable ? 'chezmoi not on PATH'
   : process.platform !== 'linux' ? `is-desktop-linux gates this template off ${process.platform}`
-  : rendered().trim() === '' ? 'is-desktop-linux gates this template off this host (WSL, or a non-workstation profile)'
+  : rendered().trim() === '' ? 'is-desktop-linux gates this template off this host (a non-workstation profile)'
   : false;
 
 // The health script is embedded in the installer as a quoted heredoc, so it is extracted rather

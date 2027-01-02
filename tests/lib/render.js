@@ -17,7 +17,7 @@
 // credited it with fixing a flake -- "every `chezmoi execute-template` opens chezmoi's
 // bolt-backed state, so this file contended with the rest of the suite". That diagnosis was
 // disproven in install-cli-tools.test.js:26-33: thirty-two concurrent renders produce zero
-// failures, and the real cause was managed-test-drift.test.js planting a probe file inside the
+// failures, and the real cause was another test planting a probe file inside the
 // shared source tree. Only that one file's comment was corrected; the other five still carry
 // the story it retracted, which is most of the reason to have one copy of this. `node --test`
 // runs each file in its own process, so the cache spans one file -- eleven subprocesses where

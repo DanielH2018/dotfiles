@@ -11,11 +11,11 @@ const { srcPath } = require('../lib/paths');
 
 const HOOK = srcPath('private_dot_claude', 'hooks', 'executable_link-artifact.sh');
 
-// An artifact link is platform-dependent: a Linux host (VS Code Remote / WSL, where
+// An artifact link is platform-dependent: a Linux host (VS Code Remote, where
 // file:// can't reach the client) gets http://127.0.0.1:PORT/<rel> served by
 // serve-artifacts.sh. Mirror the hook's `uname` split.
 // The literal 127.0.0.1 is load-bearing — see the hook for why `localhost` hangs on
-// the Windows side of WSL.
+// Windows.
 const PORT = process.env.CLAUDE_ARTIFACTS_PORT || shConst(HOOK, 'PORT');
 // darwin joins linux on the loopback URL, for a different reason: the Claude desktop app
 // refuses to grant any path under its own ~/.claude tree, so a file:// link into the
