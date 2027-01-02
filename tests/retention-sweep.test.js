@@ -558,8 +558,8 @@ test('plain --apply caps every log the real manifest names, in a fixture home', 
   const root = scratch(os.tmpdir(), 'retention-logs-');
   const rows = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'))
     .filter((r) => ['rotate-size', 'truncate-lines'].includes(r.rule));
-  // Past every cap: 2MB for the size rows, 200000 lines for the line rows.
-  const content = '123456789\n'.repeat(200_000);
+  // Past every cap: 2MB for the size rows, 300000 lines for the line rows.
+  const content = '123456789\n'.repeat(300_000);
   const logs = rows.map((r) => {
     assert.ok(r.path.startsWith('~/'), `${r.id} must sit under the home directory`);
     return aged(path.join(root, r.path.slice(2)), content);
