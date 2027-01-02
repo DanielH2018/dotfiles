@@ -34,8 +34,6 @@ const AGENT_IGNORED = [
   '.local/bin/otel-sweep-watch',
   '.local/bin/otel-savings-rollup',
   '.local/bin/claude-rc-resume',
-  '.local/bin/pr-dash',
-  '.local/share/pr-dash',
   '.config/systemd/user/otel-sweep-watch.*',
   '.config/systemd/user/otel-savings-rollup.*',
 ];

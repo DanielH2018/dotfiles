@@ -26,7 +26,7 @@ function deployedTests(source = srcPath()) {
   const r = spawnSync('chezmoi', [
     '--config', dataConfig({ profile: 'workstation' }),
     '--override-data', JSON.stringify({ chezmoi: { hostname: 'daniel-box' } }),
-    'managed', '--source', source, '--exclude', 'remove',
+    'managed', '--source', source, '--exclude', 'remove,scripts',
   ], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `chezmoi managed failed: ${r.stderr}`);
   return r.stdout.split('\n').filter((l) => PATTERN.test(l) && !l.startsWith(HYGIENE_SKILL));

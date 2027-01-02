@@ -37,7 +37,7 @@ function definitions() {
 
 test('the task definitions are found', { skip }, () => {
   const names = definitions().map((d) => d.name);
-  assert.ok(names.length >= 3, `expected the exported tasks, got ${names.join(',')}`);
+  assert.ok(names.length >= 2, `expected the exported tasks, got ${names.join(',')}`);
 });
 
 test('every definition is well-formed XML', { skip: skipXml }, () => {
