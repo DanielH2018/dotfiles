@@ -151,9 +151,8 @@ dnf = "zsh-syntax-highlighting"
 [[tools]]
 name = "inotify-tools"
 cmd = "inotifywait"
-# Backs agentview's picker-open watch loop (rows.sh: av_watch_once) on WSL and both servers.
-# Linux-only kernel feature -- no winget/brew equivalent, so the watch falls back to a plain
-# timer wherever this package is missing (see AV_WATCH_INTERVAL in rows.sh).
+# Wakes cc-wait as soon as a file it watches changes. Without it cc-wait polls. macOS has no
+# inotify, and cc-wait uses fswatch there.
 winget = ""
 brew = ""
 apt = "inotify-tools"

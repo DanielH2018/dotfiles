@@ -41,8 +41,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Renovate's own engine requirement (node ^24.11 as of Renovate 44), not this repo's
-      # toolchain: tools.toml pins node 22 for the suite, which Renovate refuses to run on.
+      # Renovate's own engine requirement (node ^24.11 as of Renovate 44) decides this
+      # version, not the toolchain the suite runs on.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.15.1"

@@ -1,9 +1,8 @@
-// The bootstrap path and the non-Linux template branches, as CI and the docs describe them.
+// The bootstrap path and the non-Linux template branches, as CI covers them.
 //
 // The gate runs on Linux with a hand-written chezmoi config, so two things never ran in CI:
 // a template branch for darwin or windows, and `chezmoi init` with its prompts. ci.yml's
-// `render` and `bootstrap` jobs cover them; these tests keep those jobs from being dropped,
-// and keep README and RESTORE giving one bootstrap command.
+// `render` and `bootstrap` jobs cover them; these tests keep those jobs from being dropped.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -18,18 +17,6 @@ function job(name) {
   assert.ok(m, `ci.yml has no ${name} job`);
   return m[1];
 }
-
-function bootstrapCommand(file) {
-  const lines = fs.readFileSync(repoPath(file), 'utf8').split('\n')
-    .map((l) => l.trim())
-    .filter((l) => /\binit --apply DanielH2018\/dotfiles\b/.test(l));
-  assert.strictEqual(lines.length, 1, `${file} should give exactly one bootstrap command`);
-  return lines[0];
-}
-
-test('README and RESTORE give the same bootstrap command', () => {
-  assert.strictEqual(bootstrapCommand('docs/RESTORE.md'), bootstrapCommand('README.md'));
-});
 
 test('CI renders every template on macOS and on Windows, under both work answers', () => {
   const renderScript = fs.readFileSync(repoPath('bin', 'ci-render-templates'), 'utf8');

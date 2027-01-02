@@ -1,4 +1,4 @@
-// Unit tests for bin/check-eval-freshness — the pre-push gate that rejects a skill
+// Unit tests for bin/check-eval-freshness — the check in bin/gate that rejects a skill
 // `description:` edit which leaves that skill's eval results un-re-recorded.
 //
 // A model-invoked skill's description IS its invocation mechanism, and editing it moves

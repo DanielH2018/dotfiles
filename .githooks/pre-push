@@ -2,8 +2,7 @@
 #
 # pre-push — the fast local half of the gate: commit signatures and the lint hooks.
 #
-# The full suite (eval freshness, instruction quality, the injection red-team, the unit
-# tests) is bin/gate, and the required CI `gate` job runs it on every PR and on every push
+# The full suite (eval freshness, instruction quality, the unit tests) is bin/gate, and the required CI `gate` job runs it on every PR and on every push
 # to main. main's ruleset refuses to move onto a commit that job has not passed, and bin/land
 # waits for it, so nothing reaches main unchecked. Run bin/gate by hand before pushing when
 # you want the answer sooner than CI gives it.

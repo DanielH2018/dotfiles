@@ -1,80 +1,138 @@
 # dotfiles (chezmoi)
 
-Managed with [chezmoi](https://chezmoi.io). Source lives under `home/` (see `.chezmoiroot`).
+The config, tools and setup scripts of every machine I use, managed with
+[chezmoi](https://chezmoi.io). Files under `home/` deploy to `$HOME`. Everything else is repo
+tooling and deploys nowhere. The repo is public, so it holds no secret and no work content.
 
-## Bootstrap a machine
+| I want to | Go to |
+|---|---|
+| set up a new machine | [Set up a machine](#set-up-a-machine) |
+| restore a machine from nothing | [docs/RESTORE.md](docs/RESTORE.md) |
+| change a file in `$HOME` | [Change something](#change-something) |
+| add a CLI tool | `home/.chezmoidata/tools.toml` |
+| add an application | `home/.chezmoidata/packages.toml` |
+| run a systemd user unit | the unit in `home/dot_config/systemd/user/`, and a row in `home/.chezmoidata/units.toml` |
+| run any other setup step | a `run_onchange_` script in `home/.chezmoiscripts/<os>/` |
+| change a Claude Code setting | `home/.chezmoitemplates/settings.base.json` |
+| change a Claude Code permission | `home/.chezmoitemplates/settings.permissions.json` |
+| remove a deployed file | delete it from `home/`, and list its path in `home/.chezmoiremove` |
+| keep a file off some machines | `home/.chezmoiignore` |
+| know why something is the way it is | [docs/](docs/README.md) |
 
-    sh -c "$(curl -fsLS get.chezmoi.io)" -- init --apply DanielH2018/dotfiles
+## Set up a machine
 
-The command installs chezmoi if the machine has none, so it works on a bare machine. It asks
-three questions: whether this is a **work** machine (gates work-only config), the machine
-**profile** (workstation, server or minimal), and whether this is a Claude **agent** user.
-CI's `bootstrap` job runs the same `init --apply` in a clean Ubuntu container.
-`docs/RESTORE.md` chains this step with the work repo and lists what needs manual attention
-afterward.
+On Linux and macOS:
 
-### Linux notes
+    sh -c "$(curl -fsLS get.chezmoi.io)" -- init --apply --keep-going DanielH2018/dotfiles
 
-`chezmoi apply` provisions the CLI toolchain itself on **Debian/Ubuntu (apt)** and
-**Fedora (dnf)**; package names per distro live in `home/.chezmoidata/tools.toml`. Tools with
-no `apt`/`dnf` entry (eza, fzf, zoxide, ripgrep, starship, fastfetch) come from GitHub
-release binaries on *every* Linux, so the two distros run one code path.
+The command installs chezmoi if the machine has none. On Windows, start with
+[WINDOWS-SETUP.md](home/dot_config/windows-provisioning/WINDOWS-SETUP.md).
 
-On any other distro the installer warns, skips the package phase, and still lays down the
-release binaries — install these by hand for the full experience (configs degrade gracefully
-without them):
+It asks three questions:
 
-    zsh starship eza fzf zoxide fastfetch        # then: chsh -s "$(which zsh)"
+- **work machine**: adds the work-only config, such as AWS SSO and the 1Password keys. The work
+  files themselves are in a second, private repo.
+- **profile**: `workstation`, `server` or `minimal`. `minimal` skips the CLI tools.
+- **agent user**: yes only for the locked-down Claude user that the homelab repo creates.
 
-## Layout
+With `--keep-going`, one failing setup script does not stop the ones after it. The command still
+exits 1, and the next `chezmoi apply` runs the failed script again. The shell config adds the
+flag to every later `chezmoi` command.
 
-- `home/` — chezmoi source (dot_ files, templates)
-- `docs/` — specs, plans, and decisions (not deployed); see `docs/README.md` for the layout
-- `scheduled/` — launchd job definitions (not deployed). Deliberately outside `home/`: these
-  must not be copied into `~/Library/LaunchAgents` by an apply, since the catch-up agent
-  globs that directory and would replay a job that is meant to be inactive. Each plist
-  documents its own activate/deactivate commands. Every plist is generated from
-  `scheduled/launchd.json`: edit the manifest, then run `bin/gen-launchd` (`--check` fails
-  CI on drift or on a template the manifest does not list). The schema is at the top of
-  `bin/gen-launchd-lib.js`, and work-laptop-config's `launchd.json` shares it.
-- `tests/` — unit tests (not deployed); run the full suite with `node --test`, which
-  discovers them recursively. The suite's npm dev dependencies are pinned in the root
-  `package.json`; to install them, run `npm ci` at the repo root (`bin/gate` runs it when
-  `node_modules` is missing or out of date). Grouped by subject (`agentview/`, `sandbox/`, `hooks/`,
-  `install/`, `chezmoi/`, `terminal/`, `shell/`, `tmux/`, `tq/`, `evals/`,
-  `bin/`, `settings/`), with shared helpers in `lib/`. A suite one level down reaches the
-  repo with `path.join(__dirname, '..', '..')`; the files still at the root use a single
-  `'..'`. What stays at the root is what belongs to no single subsystem: the cross-cutting
-  guards (`lint-gate-coverage`, `secret-registry`) and the meta-tests that wire another
-  suite into `node --test` (`python-suites`, `skill-selftests`, `tq-digest`,
-  `vault-audit-portable-suites`).
+What the scripts do, by system:
 
-### Windows notes
+- **Debian, Ubuntu and Fedora**: the CLI tools come from `apt` or `dnf`, and from pinned GitHub
+  releases for the tools those do not carry. On a Fedora desktop, scripts also install the
+  applications and set up drivers, codecs, snapshots, the firewall and DNS.
+- **Another Linux distribution**: only the pinned release binaries are installed. Install the
+  packages in `tools.toml` by hand.
+- **macOS**: everything comes from `~/Brewfile`. Install [Homebrew](https://brew.sh) first.
+- **Windows**: `winget` installs the tools and applications. The Nerd Font goes in for all users,
+  which shows one administrator prompt. Restart VS Code afterwards, because its terminal draws
+  the font on the client, also over Remote-SSH.
 
-On Windows, `chezmoi apply` runs `run_onchange_install-nerd-font.ps1.tmpl` (PowerShell): it
-installs **IosevkaTerm Nerd Font** per-user and sets VS Code's `terminal.integrated.fontFamily`
-so the starship prompt's glyphs render (no admin, no manual steps). Over VS Code Remote-SSH the
-terminal renders locally, so the font must be on the Windows client — this handles it. Restart
-VS Code after the first apply.
+What is left to do by hand is in `~/.config/linux-provisioning/LINUX-SETUP.md` on a Linux desktop,
+and in WINDOWS-SETUP.md.
 
-## Per-machine differences
+In a clone you push from, run this once:
 
-- `.chezmoi.os` (auto) gates macOS-only config (Homebrew, 1Password signing) and the
-  Windows-only Nerd Font installer.
-- `work` (prompted) gates work-only config (AWS/SSO, Snowflake, Lithic Grafana, 1Password keys).
+    bin/install-hook-shim
 
-## pre-push gate — one-time install per clone
+It installs the pre-push hook, which checks commit signatures and runs the lint hooks. A Claude
+Code session in the repo repairs the hook when it starts.
 
-`.githooks/pre-push` runs the commit-signature check and the pre-commit lint hooks (`prek run
---all-files`), a few seconds in all. The heavy suite (eval freshness, instruction quality, the
-injection red-team and the `node --test` suite) is `bin/gate`, which the required CI `gate` job
-runs on every PR and every push to main, and which you can run by hand before pushing. Git does
-not clone hook configuration, so **each clone must opt in once**:
+## Machines
 
-```sh
-git config core.hooksPath .githooks
-```
+| Machine | Profile | What is particular to it |
+|---|---|---|
+| Fedora desktop | workstation | desktop helpers, wallpaper, trackball and Stream Deck units |
+| Windows PC | workstation | Warp, `winget` applications, Windows provisioning |
+| work Mac | workstation, work | Brewfile, 1Password commit signing, the work repo on top |
+| `daniel-box` | server | most Claude sessions, and the telemetry checks for both servers |
+| `daniel-server` | server | needs its own `git pull` before an apply |
+| `daniel-pi0` | minimal | the config files, without the tools |
 
-Without it the hook is inert and the local checks are advisory — the repo looks gated while
-nothing runs. Verify with `git config core.hooksPath` (expect `.githooks`); a `git push` then
-prints the two check headings before it contacts the remote.
+Three things decide what a machine gets: the operating system, the answers above, and for a few
+files the hostname. `home/.chezmoiignore` holds the rules for files, and the templates in
+`home/.chezmoitemplates/is-*` name the recurring conditions.
+
+## Change something
+
+1. Edit the source under `home/`, never the copy in `$HOME`. `chezmoi source-path <file>` names
+   the source, and `chezmoi` without arguments goes to the repo.
+2. Read `chezmoi diff`, then run `chezmoi apply`.
+3. Commit on a branch, open a pull request, and run `bin/land`. It rebases the branch, waits for
+   CI, and moves `main`.
+4. On every other machine, run `chezmoi update`, which pulls and applies.
+
+| Command | What it does |
+|---|---|
+| `bin/gate` | runs the offline checks, which CI runs too, in about two minutes |
+| `bin/land` | lands the branch of this worktree through its pull request |
+| `bin/land-sync` | moves the primary checkout's `main` onto the landed commit |
+| `bin/deployed` | says on which server the landed commit is deployed |
+| `bin/try <branch>` | deploys an unlanded branch to test it, and `--back` undoes that |
+| `bin/gen-hooks`, `bin/gen-launchd` | write the generated files, and `--check` finds a stale one |
+| `bin/skill-usage`, `bin/config-lint` | report unused Claude skills and agents, and drift in `~/.claude` |
+
+Claude sessions follow [CLAUDE.md](CLAUDE.md), which has the rules for several sessions in the
+repo at once.
+
+## Map
+
+| Path | What is in it |
+|---|---|
+| `home/dot_config/shell/` | the shell config bash and zsh share: `env.sh` for every shell, `common.sh` for interactive ones |
+| `home/dot_local/bin/` | the commands, each with a description at the top of its file |
+| `home/dot_local/share/` | the packages behind the larger commands |
+| `home/private_dot_claude/` | Claude Code: instructions, hooks, skills, agents, rules |
+| `home/claude-otel/` | the local telemetry stack for a workstation |
+| `home/.chezmoiscripts/` | setup scripts, by operating system |
+| `home/.chezmoidata/` | the tables those scripts read |
+| `home/.chezmoitemplates/` | shared template parts, and the two Claude settings files |
+| `scheduled/` | launchd jobs for the Mac, generated from `launchd.json`. Nothing installs them |
+| `tests/` | the test suite, in folders by subject. The tests of a single command are at its root |
+| `evals/` | tests of the Claude agents, skills and rules with a real model, run by hand |
+| `quality/` | the check on the wording of Claude instructions, run by `bin/gate` |
+| `docs/` | specs, decisions and the restore steps |
+
+## Commands for Claude sessions
+
+`claude-guard` decides which shell commands a Claude session may run without a question. These
+commands give a session a narrow, safe form of something broader:
+
+| Command | What it does |
+|---|---|
+| `ghread`, `dockq`, `unitq`, `otelq`, `jsonq` | read GitHub, Docker, systemd units, telemetry and JSON, and change nothing |
+| `secretq`, `envq` | answer a question about a secret file or the environment without showing a value |
+| `dockrun`, `killown`, `gh-rerun-failed` | do Docker work, stop a process or rerun CI within fixed limits |
+| `tq` | runs the tests and prints a short result |
+| `redproof` | shows that a test fails without the change it covers |
+| `cc-wait`, `runlog` | wait for something, and run a command with its output in a log |
+
+## Scheduled on Linux
+
+`home/.chezmoidata/units.toml` names each systemd user unit and the hosts that run it. On the
+servers these are `retention-sweep`, which deletes old session files and trims logs,
+`claude-transcript-scan`, which looks for credentials in session transcripts, and on `daniel-box`
+two telemetry jobs.

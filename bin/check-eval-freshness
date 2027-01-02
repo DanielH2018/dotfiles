@@ -11,8 +11,8 @@
 # a number that no longer describes the file it sits beside.
 #
 # This gate does NOT run the eval. Running it costs ~24 model calls, several minutes and
-# real money, and needs network and credentials — none of which belongs in a pre-push
-# hook whose stated contract is deterministic, free and offline. It checks that the
+# real money, and needs network and credentials — none of which belongs in bin/gate,
+# whose stated contract is deterministic, free and offline. It checks that the
 # recording happened and names the command, which is the cheapest thing that keeps the
 # two files honest with each other.
 #

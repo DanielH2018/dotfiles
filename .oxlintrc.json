@@ -25,9 +25,8 @@
       }
     ],
 
-    // Matching ANSI/VT escape sequences IS the domain here -- agentview, the terminal
-    // cheatsheet parsers, and the statusline tests all parse terminal output, and a control
-    // character in those regexes is the intended literal. This rule fired 17 times and would
+    // Matching ANSI/VT escape sequences IS the domain here -- the statusline
+    // tests and others parse terminal output, and a control character in those regexes is the intended literal. This rule fired 17 times and would
     // have been wrong every time. Not a ratchet: it should stay off.
     "no-control-regex": "off",
 

@@ -6,7 +6,7 @@
 # a CLI flag only (checked against shellcheck 0.11.0). Naming codes is more precise than a
 # threshold anyway.
 #
-#   SC1091 — sourced fragments (agentview modules, hook libraries) are resolved by their
+#   SC1091 — sourced fragments (hook libraries) are resolved by their
 #            loader at runtime, not by a path shellcheck can follow
 #   SC2016 — single-quoted jq/awk programs, where NOT expanding is the whole point
 #   SC2015 — `A && B || C`, used deliberately for cleanup-on-failure

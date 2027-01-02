@@ -143,10 +143,9 @@ test('a leaked node test context cannot fake a clean run', { skip }, () => {
 test('TQ_JSON does not follow tq into the runner it spawns', { skip }, () => {
   // tq has consumed TQ_JSON before the runner starts, so a child inheriting it
   // can only do harm: a nested tq — which this very suite spawns — would write
-  // its own record over the outer run's. The pre-push gate pins TQ_JSON to a
-  // `git rev-parse --git-path` value, relative in the main checkout, and the
-  // nested run resolved it against its own cwd and died on the missing
-  // directory, printing a traceback where the digest should have been.
+  // its own record over the outer run's. A relative path also resolves
+  // against the nested run's own cwd, where its directory can be missing, and the
+  // run then prints a traceback in place of the digest.
   const dir = staged({
     'env.test.js':
       "const {test}=require('node:test');const fs=require('node:fs');\n" +

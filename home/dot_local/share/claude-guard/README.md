@@ -780,9 +780,9 @@ tooling that produced those numbers.
 
 ## Tests
 
-From this directory, under uv's managed 3.14, without writing a `.venv` into the source tree:
+From this directory, under uv's managed 3.15, without writing a `.venv` into the source tree:
 
-    PYTHONPATH=. uv run --no-project --python 3.14 --with 'pytest>=8.0' pytest -p no:cacheprovider -q
+    PYTHONPATH=. uv run --no-project --python 3.15 --with 'pytest>=8.0' pytest -p no:cacheprovider -q
 
 `tests/python-suites.test.js` at the repo root runs the same command as part of `node --test`.
 
