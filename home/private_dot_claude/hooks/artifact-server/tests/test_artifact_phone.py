@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 
 import artifact_server as srv
-from _gui_html import GUI_HTML
 from _page_scripts import OUTLINE_JS
 
 INSTALLED = [
@@ -123,6 +122,11 @@ return {down, up: contents.className, table, pin: roots[1].host.style.display};
 """
 
 
+def gui(index: dict) -> str:
+    """The list page as the server sends it for `index`."""
+    return srv.render_gui(index).decode()
+
+
 def lay_out(
     page: str, measure: str, where: Path, index: dict = INDEX
 ) -> dict[str, dict]:
@@ -130,7 +134,7 @@ def lay_out(
     prelude = f"""<script>const roots = [], attach = Element.prototype.attachShadow;
       Element.prototype.attachShadow = function (how) {{
         const root = attach.call(this, how); roots.push(root); return root; }};
-      window.fetch = async () => ({{json: async () => ({json.dumps(index)})}});</script>"""
+      window.fetch = async () => ({{ok: true, json: async () => ({json.dumps(index)})}});</script>"""
     frames = []
     for size in [*PHONES, DESKTOP]:
         width, height = size.split("x")
@@ -167,7 +171,7 @@ def lay_out(
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")
 def test_a_phone_folds_the_filters_and_parts_the_star_from_the_trash(tmp_path):
-    measured = lay_out(GUI_HTML, LIST_MEASURE, tmp_path)
+    measured = lay_out(gui(INDEX), LIST_MEASURE, tmp_path)
     for size in PHONES:
         page = measured[size]
         assert page["sideways"] == 0 and page["header"] == "static"
@@ -184,13 +188,13 @@ def test_a_phone_folds_the_filters_and_parts_the_star_from_the_trash(tmp_path):
 def test_a_desktop_shows_no_trash_checkbox_where_trash_is_off(tmp_path):
     measure = 'return {boxes: document.getElementById("trashbox").getClientRects().length};'
     off = {**INDEX, "trash_host": ""}
-    assert lay_out(GUI_HTML, measure, tmp_path, off)[DESKTOP]["boxes"] == 0
+    assert lay_out(gui(off), measure, tmp_path, off)[DESKTOP]["boxes"] == 0
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")
 def test_the_list_opens_on_html_and_says_what_the_type_filter_hides(tmp_path):
     one = "1 more file of another type matches."
-    measured = lay_out(GUI_HTML, TYPES_MEASURE, tmp_path, TYPES_INDEX)
+    measured = lay_out(gui(TYPES_INDEX), TYPES_MEASURE, tmp_path, TYPES_INDEX)
     for size in [*PHONES, DESKTOP]:
         page = measured[size]
         assert page["choices"] == ["All file types", "HTML", "Markdown", "Text"]
@@ -206,6 +210,21 @@ def test_the_list_opens_on_html_and_says_what_the_type_filter_hides(tmp_path):
             "files": ["log.txt", "notes.md", "plan.html", "plan.md"],
             "hint": "",
         }
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")
+@pytest.mark.parametrize(
+    ("pointer", "loaded"), [("mouse", [ENTRY["url"]]), ("touch", [])]
+)
+def test_a_report_loads_ahead_under_a_resting_mouse_but_not_under_a_finger(
+    tmp_path, pointer, loaded
+):
+    over = f"""<script>document.querySelector(".card h2").dispatchEvent(
+      new PointerEvent("pointerover", {{bubbles: true, pointerType: "{pointer}"}}));</script>"""
+    page = gui(INDEX).replace("</body>", over + "</body>")
+    measure = """return {ahead: [...document.querySelectorAll("link[rel=prefetch]")]
+      .map(l => l.getAttribute("href").replace(/^file:\\/\\//, ""))};"""
+    assert lay_out(page, measure, tmp_path)[DESKTOP]["ahead"] == loaded
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome is installed")

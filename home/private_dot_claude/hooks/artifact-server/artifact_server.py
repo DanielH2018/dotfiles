@@ -25,10 +25,18 @@ retention-sweep on each host reads so that a starred artifact is never aged out.
 ARTIFACTS_TRASH=1 it also writes the local host's own tree, and only to move a file into
 `.trash/` or back.
 
-The index is built ON REQUEST and cached against a signature of (path, mtime, size) for
-every file under ROOT. It is not built on a timer: retention-sweep deletes old artifacts,
-so a timer-built index serves links to files that are already gone. Building on
-request cannot. ~50 files parse in single-digit milliseconds.
+The index is built ON REQUEST and cached against the stat of every indexable file under
+ROOT. It is not built on a timer: retention-sweep deletes old artifacts, so a timer-built
+index serves links to files that are already gone. Building on request cannot. A rebuild
+parses only the files whose stat changed (ParsedFiles), because a tree holds hundreds of
+reports and parsing them all takes seconds under the pod's CPU limit.
+
+The page at `/` carries the index inside it, less each document's body text, so the list
+shows after one request. The page then loads /api/index.json for the text its search reads.
+
+Every 200 carries an ETag over its own bytes, so a browser that asks again gets a 304 when
+nothing changed. It asks each time for the list, and after REPORT_LIFETIME for a report. It
+never asks again for the two scripts, whose address carries a version.
 
 Each HTML artifact is served with an added `<script src="/api/outline.js">` tag, which draws a
 contents panel from the page's h2/h3 headings, and, when a star list is configured, a
@@ -70,6 +78,7 @@ ARTIFACTS_BIND=0.0.0.0.
 """
 
 import contextlib
+import hashlib
 import html
 import json
 import os
@@ -78,6 +87,7 @@ import re
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -187,21 +197,42 @@ CONTENT_TYPES = {
 }
 
 
-def scan(root: Path) -> list[tuple[str, Path, os.stat_result]]:
-    """Every indexable file under root, as (host, path, stat), sorted for a stable signature."""
-    found: list[tuple[str, Path, os.stat_result]] = []
+# One indexable file: its host tree, its path and its stat.
+Found = tuple[str, Path, os.stat_result]
+
+
+def scan(root: Path) -> list[Found]:
+    """Every indexable file under root, sorted by host and path for a stable signature.
+
+    Stats only the files it returns. A tree holds many times more files than artifacts, and
+    this runs on every request for the list, so a stat of each one is most of the wait.
+    """
+    found: list[Found] = []
     if not root.is_dir():
         return found
     for host_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-        for path in sorted(host_dir.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in INDEXABLE:
-                continue
-            try:
-                found.append((host_dir.name, path, path.stat()))
-            except OSError:
-                # A file pruned between the walk and the stat is simply not indexed.
-                continue
-    return found
+        directories = [str(host_dir)]
+        while directories:
+            # A directory or file pruned during the walk is simply not indexed.
+            with contextlib.suppress(OSError), os.scandir(directories.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        directories.append(entry.path)
+                    elif os.path.splitext(entry.name)[1].lower() in INDEXABLE:
+                        with contextlib.suppress(OSError):
+                            if entry.is_file():
+                                found.append(
+                                    (host_dir.name, Path(entry.path), entry.stat())
+                                )
+    return sorted(found, key=lambda f: (f[0], f[1]))
+
+
+def file_version(st: os.stat_result) -> tuple[int, int, int]:
+    """What changes whenever a file's content may have.
+
+    The ctime covers a sync that replaces a file and keeps its mtime and size.
+    """
+    return st.st_mtime_ns, st.st_ctime_ns, st.st_size
 
 
 class StarStore:
@@ -354,14 +385,61 @@ class Trash:
             directory = directory.parent
 
 
+class ParsedFiles:
+    """What each artifact says about itself, read once per version of the file."""
+
+    def __init__(self) -> None:
+        self._known: list[str] = []
+        self._facts: dict[Path, tuple[tuple[int, int, int], dict]] = {}
+
+    def facts(self, files: list[Found], known: list[str]) -> list[dict]:
+        """The title, summary, text and metadata of each file, in the order of `files`.
+
+        Parses a file again when its version or `known` changed, and forgets a file that is
+        no longer in `files`. The dicts are shared between calls, so a caller copies one
+        before it adds to it.
+        """
+        old = self._facts if known == self._known else {}
+        self._known = known
+        self._facts = {}
+        for _, path, st in files:
+            version = file_version(st)
+            kept = old.get(path)
+            self._facts[path] = (
+                kept
+                if kept and kept[0] == version
+                else (version, read_facts(path, known))
+            )
+        return [self._facts[path][1] for _, path, _ in files]
+
+
+def read_facts(path: Path, known: list[str]) -> dict:
+    """Reads one artifact's title, summary, text, origin and metadata from its file."""
+    suffix = path.suffix.lower()
+    facts: dict = {"name": path.name}
+    body = ""
+    if suffix in PARSEABLE:
+        with contextlib.suppress(OSError):
+            body = path.read_text(encoding="utf-8", errors="replace")
+        facts.update(parse_html(body) if suffix != ".md" else parse_markdown(body))
+    facts.setdefault("title", slug_title(path.name))
+    facts.setdefault("summary", "")
+    if suffix in PARSEABLE:
+        apply_metadata(facts, body, suffix == ".md", known)
+    facts.setdefault("origin", derive_origin(path.name))
+    return facts
+
+
 def build_index(
     root: Path,
     known_services: list[str] | None = None,
     repos: dict[str, str] | None = None,
     stars: StarStore | None = None,
     trash_host: str = "",
+    files: list[Found] | None = None,
+    parsed: ParsedFiles | None = None,
 ) -> dict:
-    """Scans `root` and builds the searchable index of every artifact under it.
+    """Builds the searchable index of every artifact under `root`.
 
     Parses each HTML/Markdown file for title, summary, and metadata (matched against
     `known_services`, loaded from disk when not given), and flags a Markdown file with an
@@ -376,6 +454,8 @@ def build_index(
         stars: The star list each entry's `starred` flag reads; None stars nothing and
             reports starring as unavailable.
         trash_host: The host whose artifacts the GUI may trash; empty turns trash off.
+        files: What scan(root) returned, when the caller already has it.
+        parsed: The files an earlier build parsed; None parses every file.
 
     Returns:
         The index dict, with keys `generated`, `count`, `kinds`, `hosts`, `repos`, `categories`,
@@ -385,16 +465,19 @@ def build_index(
     """
     known = load_known_services() if known_services is None else known_services
     repos = load_repos() if repos is None else repos
+    files = scan(root) if files is None else files
+    parsed = parsed or ParsedFiles()
     starred = stars.load() if stars else set()
+    paths = {path for _, path, _ in files}
     entries = []
-    for host, path, st in scan(root):
+    for (host, path, st), facts in zip(files, parsed.facts(files, known), strict=True):
         stored = path.relative_to(root / host).as_posix()
         trashed = stored.startswith(TRASH_DIR + "/")
         rel = stored[len(TRASH_DIR) + 1 :] if trashed else stored
         suffix = path.suffix.lower()
         entry = {
+            **facts,
             "host": host,
-            "name": path.name,
             "path": rel,
             "url": f"/a/{host}/{stored}",
             "kind": KIND_ALIASES.get(suffix, suffix.lstrip(".")),
@@ -402,25 +485,13 @@ def build_index(
             "mtime": datetime.fromtimestamp(st.st_mtime, UTC).isoformat(),
             "starred": not trashed and f"{host}/{rel}" in starred,
             "trashed": trashed,
+            # An .md alongside an .html of the same stem is the same document — the skill
+            # writes both. Flagged so the GUI does not count the copy as a match its type
+            # filter hides.
+            "companion_html": suffix == ".md" and path.with_suffix(".html") in paths,
         }
         if host == LOCAL_HOST and rel in repos:
             entry["repo"] = repos[rel]
-        if suffix in PARSEABLE:
-            try:
-                body = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                body = ""
-            entry.update(parse_html(body) if suffix != ".md" else parse_markdown(body))
-        entry.setdefault("title", slug_title(path.name))
-        entry.setdefault("summary", "")
-        if suffix in PARSEABLE:
-            apply_metadata(entry, body, suffix == ".md", known)
-        entry.setdefault("origin", derive_origin(path.name))
-        # An .md alongside an .html of the same stem is the same document — the skill writes
-        # both. Flagged so the GUI does not count the copy as a match its type filter hides.
-        entry["companion_html"] = (
-            suffix == ".md" and (path.parent / (path.stem + ".html")).exists()
-        )
         entries.append(entry)
     entries.sort(key=lambda e: e["mtime"], reverse=True)
     return {
@@ -441,6 +512,21 @@ def build_index(
     }
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    """One build of the index, and the two responses made from it.
+
+    Attributes:
+        index: What build_index returned.
+        page: The GUI with the index inside it.
+        index_json: The whole index, body text included.
+    """
+
+    index: dict
+    page: bytes
+    index_json: bytes
+
+
 class IndexCache:
     """Rebuilds only when a file under root, or the star list, was added, removed, or changed."""
 
@@ -451,13 +537,12 @@ class IndexCache:
         self.stars = stars
         self.trash_host = trash_host
         self._signature: tuple | None = None
-        self._index: dict | None = None
+        self._snapshot: Snapshot | None = None
+        self._parsed = ParsedFiles()
+        # Requests that arrive during a build wait for it rather than each running their own.
+        self._lock = threading.Lock()
 
-    def signature(self) -> tuple:
-        files = tuple(
-            (host, str(path), st.st_mtime_ns, st.st_size)
-            for host, path, st in scan(self.root)
-        )
+    def _sign(self, files: list[Found]) -> tuple:
         # The repo map changes without any artifact changing when a backfill rewrites it.
         try:
             st = os.stat(REPOS_FILE) if REPOS_FILE else None
@@ -466,16 +551,29 @@ class IndexCache:
         repos_sig = (st.st_mtime_ns, st.st_size) if st else None
         # A star changes no artifact, so without the list's own stat a toggle would never
         # reach the cached index.
-        return files, repos_sig, self.stars.signature() if self.stars else None
+        return (
+            [(host, path, file_version(st)) for host, path, st in files],
+            repos_sig,
+            self.stars.signature() if self.stars else None,
+        )
 
-    def get(self) -> dict:
-        sig = self.signature()
-        if sig != self._signature or self._index is None:
-            self._index = build_index(
-                self.root, stars=self.stars, trash_host=self.trash_host
-            )
-            self._signature = sig
-        return self._index
+    def get(self) -> Snapshot:
+        with self._lock:
+            files = scan(self.root)
+            sig = self._sign(files)
+            if sig != self._signature or self._snapshot is None:
+                index = build_index(
+                    self.root,
+                    stars=self.stars,
+                    trash_host=self.trash_host,
+                    files=files,
+                    parsed=self._parsed,
+                )
+                self._snapshot = Snapshot(
+                    index, render_gui(index), json.dumps(index).encode("utf-8")
+                )
+                self._signature = sig
+            return self._snapshot
 
 
 def safe_path(root: Path, host: str, rel: str) -> Path | None:
@@ -564,6 +662,30 @@ def add_phone_head(body: bytes) -> bytes:
     return body[: head.end()] + tags + body[head.end() :]
 
 
+# How long a browser may reuse a response before it asks again.
+ALWAYS_ASK = "no-cache"
+# Long enough for the report the GUI loads while the mouse rests on its card to serve the click,
+# and short enough that a reader never opens an old version of a report.
+REPORT_LIFETIME = "max-age=10"
+# For an address that changes with the content.
+VERSIONED_LIFETIME = "max-age=31536000, immutable"
+
+PAGE_SCRIPTS = {
+    "outline.js": OUTLINE_JS.encode("utf-8"),
+    "star.js": STAR_JS.encode("utf-8"),
+}
+
+
+def digest(body: bytes) -> str:
+    """A short name for exactly these bytes."""
+    return hashlib.sha256(body).hexdigest()[:20]
+
+
+SCRIPT_URLS = {
+    name: f"/api/{name}?v={digest(body)}" for name, body in PAGE_SCRIPTS.items()
+}
+
+
 def add_page_scripts(
     body: bytes, host: str, rel: str, *, star: bool, sandboxed: bool = False
 ) -> bytes:
@@ -572,20 +694,29 @@ def add_page_scripts(
     The tags go before the page's last `</body>`, or at the end when it has none. A sandboxed
     page gets the outline inline and no star button, because it cannot call this server.
     """
-    tags = '<script src="/api/outline.js" defer></script>'
+    tags = f'<script src="{SCRIPT_URLS["outline.js"]}" defer></script>'
     if sandboxed:
         tags = f"<script>{OUTLINE_JS}</script>"
     elif star:
         tags += (
-            f'<script src="/api/star.js" data-host="{html.escape(host)}" '
+            f'<script src="{SCRIPT_URLS["star.js"]}" data-host="{html.escape(host)}" '
             f'data-path="{html.escape(rel)}" defer></script>'
         )
     at = body.lower().rfind(b"</body>")
     return body + tags.encode() if at < 0 else body[:at] + tags.encode() + body[at:]
 
 
-def render_gui() -> bytes:
-    return GUI_HTML.encode("utf-8")
+def render_gui(index: dict) -> bytes:
+    """The GUI with `index` inside it, less each document's body text, which triples its size."""
+    listed = [
+        {key: value for key, value in entry.items() if key != "text"}
+        for entry in index["artifacts"]
+    ]
+    data = json.dumps({**index, "artifacts": listed}, separators=(",", ":"))
+    # A title holding `</script>` or `<!--` would end or swallow the element that carries it.
+    return GUI_HTML.replace("__INDEX__", data.replace("<", "\\u003c"), 1).encode(
+        "utf-8"
+    )
 
 
 def render_gone() -> bytes:
@@ -630,10 +761,31 @@ class Handler(BaseHTTPRequestHandler):
         extra: dict | None = None,
         *,
         sandboxed: bool = False,
+        lifetime: str = ALWAYS_ASK,
     ) -> None:
+        """Writes one response. A 200 to a GET becomes a 304 when the browser holds the same bytes.
+
+        Args:
+            status: The HTTP status.
+            body: The whole body.
+            ctype: Its Content-Type.
+            extra: Further headers.
+            sandboxed: Whether the page opens in an origin of its own.
+            lifetime: How long a browser may reuse a 200 before it asks again.
+        """
+        caching = {}
+        if status == 200 and self.command in ("GET", "HEAD"):
+            # Weak, because Cloudflare turns a strong one weak when it compresses the body.
+            etag = f'W/"{digest(body)}"'
+            # `private` keeps a signed-in reader's file out of Cloudflare's shared cache.
+            caching = {"ETag": etag, "Cache-Control": f"private, {lifetime}"}
+            held = self.headers.get("If-None-Match", "")
+            if etag in (tag.strip() for tag in held.split(",")):
+                status, body = 304, b""
         self.send_response(status)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
+        if status != 304:
+            self.send_header("Content-Length", str(len(body)))
         # These artifacts are internal reviews and audits behind Authelia; keep them out of
         # search engines even if the route is ever widened.
         self.send_header("X-Robots-Tag", "noindex, nofollow")
@@ -641,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
         policy = [self.content_policy, SANDBOX_DIRECTIVE if sandboxed else ""]
         if any(policy):
             self.send_header("Content-Security-Policy", "; ".join(filter(None, policy)))
-        for key, value in (extra or {}).items():
+        for key, value in {**caching, **(extra or {})}.items():
             self.send_header(key, value)
         self.end_headers()
         if self.command != "HEAD":
@@ -668,7 +820,7 @@ class Handler(BaseHTTPRequestHandler):
         """Routes the request path to the GUI, health check, index JSON, or a stored artifact."""
         path = unquote(urlparse(self.path).path)
         if path in ("/", "/index.html"):
-            self._send(200, render_gui(), "text/html; charset=utf-8")
+            self._send(200, self.cache.get().page, "text/html; charset=utf-8")
             return
         if path == "/healthz":
             self._send(200, b"ok\n", "text/plain; charset=utf-8")
@@ -679,17 +831,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/star":
             self._get_star()
             return
-        if path == "/api/star.js":
-            self._send(200, STAR_JS.encode("utf-8"), "text/javascript; charset=utf-8")
-            return
-        if path == "/api/outline.js":
+        script = PAGE_SCRIPTS.get(path.removeprefix("/api/"))
+        if script is not None and path.startswith("/api/"):
             self._send(
-                200, OUTLINE_JS.encode("utf-8"), "text/javascript; charset=utf-8"
+                200,
+                script,
+                "text/javascript; charset=utf-8",
+                lifetime=(
+                    VERSIONED_LIFETIME
+                    if self.path in SCRIPT_URLS.values()
+                    else ALWAYS_ASK
+                ),
             )
             return
         if path == "/api/index.json":
-            body = json.dumps(self.cache.get()).encode("utf-8")
-            self._send(200, body, "application/json")
+            self._send(200, self.cache.get().index_json, "application/json")
             return
         if path.startswith("/a/"):
             self._serve_artifact(path[len("/a/") :])
@@ -918,6 +1074,7 @@ class Handler(BaseHTTPRequestHandler):
             ctype,
             {"Last-Modified": self.date_time_string(int(st.st_mtime))},
             sandboxed=sandboxed,
+            lifetime=REPORT_LIFETIME,
         )
 
 
@@ -935,6 +1092,8 @@ def main() -> None:
         trash_host = LOCAL_HOST
     Handler.cache = IndexCache(ROOT, Handler.stars, trash_host)
     server = ThreadingHTTPServer((BIND, PORT), Handler)
+    # The first build parses every artifact, so start it before the first reader asks.
+    threading.Thread(target=Handler.cache.get, daemon=True).start()
     print(
         f"serving {ROOT} on :{PORT} at {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True
     )

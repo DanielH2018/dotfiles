@@ -1,6 +1,7 @@
 """The GUI artifact_server.py serves at `/`, the page for a missing report, and the favicon.
 
-Raw strings, no Python logic. It is a module rather than a `.html` file so that the pod
+Raw strings, no Python logic. `__INDEX__` in GUI_HTML is filled in by artifact_server.render_gui.
+It is a module rather than a `.html` file so that the pod
 needs only the ConfigMap keys it already mounts — a separate asset would need its own key,
 its own mount and its own read at request time, for a page that never changes between
 deploys.
@@ -118,8 +119,10 @@ footer button{padding:8px 0 8px 10px}
 <main><p id="hint" hidden><span id="hinttext"></span><button type="button" id="alltypes">Show all</button></p>
 <div id="list"></div></main>
 <footer id="foot"></footer>
+<script type="application/json" id="index">__INDEX__</script>
 <script>
-let DATA = {artifacts: [], hosts: [], generated: ""};
+// Carries no body text until refresh() has loaded the whole index.
+let DATA = JSON.parse(document.getElementById("index").textContent);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => (s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
@@ -254,8 +257,10 @@ function say(text) {
   $("foot").textContent = text;
   $("foot").className = "said";
 }
+let starsChanged = 0;
 async function toggleStar(btn) {
-  const a = DATA.artifacts.find(x => x.host === btn.dataset.host && x.path === btn.dataset.path);
+  const find = () => DATA.artifacts.find(x => x.host === btn.dataset.host && x.path === btn.dataset.path);
+  const a = find();
   if (!a) return;
   btn.disabled = true;
   try {
@@ -263,7 +268,11 @@ async function toggleStar(btn) {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({host: a.host, path: a.path, starred: !a.starred})});
     if (!res.ok) throw new Error(res.status + " " + (await res.text()).trim());
-    a.starred = (await res.json()).starred;
+    const starred = (await res.json()).starred;
+    starsChanged++;
+    // refresh() may have replaced DATA during the request.
+    const shown = find();
+    if (shown) shown.starred = starred;
     render();
   } catch (err) {
     btn.disabled = false;
@@ -283,7 +292,7 @@ async function trashOrRestore(btn, restore) {
   btn.disabled = true;
   try {
     const done = await move(host, path, restore);
-    await load();
+    await refresh();
     say((restore ? "Restored " : "Moved to trash: ") + done.moved.join(", ") + ".");
     if (!restore) {
       const undo = document.createElement("button");
@@ -291,7 +300,7 @@ async function trashOrRestore(btn, restore) {
       undo.textContent = "Undo";
       undo.addEventListener("click", async () => {
         undo.disabled = true;
-        try { await move(host, path, true); await load(); }
+        try { await move(host, path, true); await refresh(); }
         catch (err) { say("Could not restore " + path + ": " + err.message); }
       });
       $("foot").append(undo);
@@ -301,9 +310,21 @@ async function trashOrRestore(btn, restore) {
     say("Could not " + (restore ? "restore " : "trash ") + path + ": " + err.message);
   }
 }
-async function load() {
-  const res = await fetch("/api/index.json", {cache: "no-store"});
-  DATA = await res.json();
+// Loads the whole index: the body text that search reads, and anything newer than the page,
+// which a browser may have restored from an old tab.
+async function refresh() {
+  const stars = starsChanged;
+  const res = await fetch("/api/index.json", {cache: "no-cache"});
+  if (!res.ok) throw new Error(res.status);
+  const data = await res.json();
+  // An answer from before a star was changed would show the old star.
+  if (stars !== starsChanged) return refresh();
+  const same = data.generated === DATA.generated;
+  DATA = data;
+  if (!same) show();
+  else if ($("q").value.trim()) render();
+}
+function show() {
   // Keeps the chosen filter across a reload, unless the reload dropped its last artifact.
   const fill = (id, label, values, name = v => v) => {
     const keep = $(id).value;
@@ -343,7 +364,25 @@ $("list").addEventListener("click", e => {
   if (btn.classList.contains("star")) toggleStar(btn);
   else trashOrRestore(btn, btn.classList.contains("restore"));
 });
-load();
+// Loads a report while the mouse rests on its card, so the click finds it in the browser. Each
+// rest asks again, which keeps a report that changed since the last one from showing its old text.
+// A finger has no rest before its tap, and starting on touch would load a report on every scroll.
+const ahead = document.createElement("link");
+ahead.rel = "prefetch";
+let resting = 0;
+$("list").addEventListener("pointerover", e => {
+  clearTimeout(resting);
+  const card = e.target.closest("a.card");
+  if (!card || e.pointerType !== "mouse") return;
+  resting = setTimeout(() => {
+    ahead.remove();
+    ahead.href = card.href;
+    document.head.append(ahead);
+  }, 80);
+});
+$("list").addEventListener("pointerleave", () => clearTimeout(resting));
+show();
+refresh().catch(() => say("Search covers titles and summaries only: the full text did not load."));
 </script>
 </body></html>
 """

@@ -7,6 +7,7 @@ arbitrary host files behind an authenticated route).
 """
 
 import json
+import os
 from typing import Any
 
 import pytest
@@ -180,8 +181,6 @@ class TestBuildIndex:
     def test_newest_first(self, root):
         old = write(root, "daniel-box", "old.html", "<title>Old</title>")
         new = write(root, "daniel-box", "new.html", "<title>New</title>")
-        import os
-
         os.utime(old, (1_700_000_000, 1_700_000_000))
         os.utime(new, (1_800_000_000, 1_800_000_000))
         titles = [e["title"] for e in srv.build_index(root)["artifacts"]]
@@ -420,21 +419,60 @@ class TestIndexCache:
         first = cache.get()
         write(root, "daniel-box", "b.html", "<title>B</title>")
         assert cache.get() is not first
-        assert cache.get()["count"] == 2
+        assert cache.get().index["count"] == 2
 
     def test_rebuilds_when_a_file_is_pruned(self, root):
         path = write(root, "daniel-box", "a.html", "<title>A</title>")
         cache = srv.IndexCache(root)
         cache.get()
         path.unlink()
-        assert cache.get()["count"] == 0
+        assert cache.get().index["count"] == 0
 
     def test_rebuilds_when_content_changes_in_place(self, root):
         path = write(root, "daniel-box", "a.html", "<title>A</title>")
         cache = srv.IndexCache(root)
         cache.get()
         path.write_text("<title>A rewritten with more bytes</title>")
-        assert cache.get()["artifacts"][0]["title"] == "A rewritten with more bytes"
+        entry = cache.get().index["artifacts"][0]
+        assert entry["title"] == "A rewritten with more bytes"
+
+    def test_a_replaced_file_with_the_same_time_and_size_is_read_again(self, root):
+        path = write(root, "daniel-box", "a.html", "<title>A</title>")
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+        cache = srv.IndexCache(root)
+        cache.get()
+        synced = write(root, "daniel-box", "a.tmp", "<title>B</title>")
+        os.utime(synced, (1_700_000_000, 1_700_000_000))
+        synced.replace(path)
+        assert cache.get().index["artifacts"][0]["title"] == "B"
+
+    def test_a_change_reads_only_the_changed_file(self, root, monkeypatch):
+        for n in range(5):
+            write(root, "daniel-box", f"{n}.html", f"<title>{n}</title>")
+        cache = srv.IndexCache(root)
+        cache.get()
+        read = []
+        parse = srv.parse_html
+        monkeypatch.setattr(
+            srv, "parse_html", lambda body: read.append(body) or parse(body)
+        )
+        write(root, "daniel-box", "3.html", "<title>three</title>")
+        titles = {a["title"] for a in cache.get().index["artifacts"]}
+        assert titles == {"0", "1", "2", "three", "4"}
+        assert read == ["<title>three</title>"]
+
+    def test_a_request_stats_no_file_the_index_leaves_out(self, root, monkeypatch):
+        """A tree holds many more files than artifacts, and a stat of each was most of the wait."""
+        write(root, "daniel-box", "a.html", "<title>A</title>")
+        (root / "daniel-box" / "run").mkdir()
+        write(root, "daniel-box", "run/log.json", "{}")
+        seen = []
+        stat = os.stat
+        monkeypatch.setattr(
+            os, "stat", lambda p, *a, **k: seen.append(str(p)) or stat(p, *a, **k)
+        )
+        assert srv.IndexCache(root).get().index["count"] == 1
+        assert not [p for p in seen if p.endswith("log.json")]
 
 
 class TestSafePath:
@@ -595,8 +633,8 @@ class TestServing:
         body = self.get(client, "/a/agent/plan.html")[1].decode()
         assert body == f"<p>x<script>{srv.OUTLINE_JS}</script></body>"
         own = self.get(client, "/a/daniel-box/plan.html")[1]
-        assert b'src="/api/outline.js"' in own
-        assert b'src="/api/star.js"' in own
+        assert b'src="/api/outline.js?v=' in own
+        assert b'src="/api/star.js?v=' in own
 
     def test_every_response_carries_the_configured_policy(
         self, client, root, monkeypatch
@@ -613,6 +651,51 @@ class TestServing:
             headers["Content-Security-Policy"]
             == f"default-src 'self'; {srv.SANDBOX_DIRECTIVE}"
         )
+
+    def test_the_page_carries_the_list_without_the_body_text(self, client, root):
+        write(root, "daniel-box", "a.html", "<title></script><!--A</title><p>prose")
+        page = self.get(client, "/")[1].decode()
+        data = page.split('id="index">')[1].split("</script>")[0]
+        listed = json.loads(data)
+        full = json.loads(self.get(client, "/api/index.json")[1])
+        assert listed["generated"] == full["generated"]
+        assert "text" not in listed["artifacts"][0]
+        assert listed["artifacts"][0]["title"] == full["artifacts"][0]["title"]
+        assert "<" not in data
+
+    @pytest.mark.parametrize(
+        ("path", "lifetime"),
+        [
+            ("/", "no-cache"),
+            ("/api/index.json", "no-cache"),
+            ("/a/daniel-box/a.html", "max-age=10"),
+            ("/a/daniel-box/a.png", "max-age=10"),
+        ],
+    )
+    def test_an_unchanged_response_is_not_sent_again(
+        self, client, root, path, lifetime
+    ):
+        write(root, "daniel-box", "a.html", ARTIFACT)
+        write(root, "daniel-box", "a.png", "x")
+        first = self.get(client, path)[2]
+        assert first["Cache-Control"] == f"private, {lifetime}"
+        held = {"If-None-Match": f'"other", {first["ETag"]}'}
+        client.request("GET", path, headers=held)
+        res = client.getresponse()
+        assert (res.status, res.read()) == (304, b"")
+        write(root, "daniel-box", "a.html", "<title>Changed</title>")
+        write(root, "daniel-box", "a.png", "y")
+        client.request("GET", path, headers=held)
+        res = client.getresponse()
+        assert res.status == 200 and res.read()
+
+    def test_a_browser_keeps_a_script_only_at_its_versioned_address(self, client):
+        for name, url in srv.SCRIPT_URLS.items():
+            assert "immutable" in self.get(client, url)[2]["Cache-Control"]
+            for other in (f"/api/{name}", f"/api/{name}?v=old"):
+                assert (
+                    self.get(client, other)[2]["Cache-Control"] == "private, no-cache"
+                )
 
     def test_query_string_is_ignored_when_routing(self, client, root):
         write(root, "daniel-box", "a.html", "<title>A</title>")

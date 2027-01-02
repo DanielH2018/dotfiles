@@ -128,9 +128,9 @@ class TestIndex:
     def test_the_cache_rebuilds_when_only_the_star_list_changes(self, root, stars):
         write(root, "daniel-box", "a.html")
         cache = srv.IndexCache(root, stars)
-        assert cache.get()["artifacts"][0]["starred"] is False
+        assert cache.get().index["artifacts"][0]["starred"] is False
         stars.mark("daniel-box/a.html", True)
-        assert cache.get()["artifacts"][0]["starred"] is True
+        assert cache.get().index["artifacts"][0]["starred"] is True
 
 
 class TestStarEndpoint:
@@ -226,9 +226,9 @@ class TestStarOnArtifactPage:
     """The button a served artifact loads: its script tag, its script and its state read."""
 
     PAGE = "<html><body>plan</body></html>"
-    OUTLINE = '<script src="/api/outline.js" defer></script>'
+    OUTLINE = f'<script src="{srv.SCRIPT_URLS["outline.js"]}" defer></script>'
     TAG = (
-        '<script src="/api/star.js" data-host="daniel-box" '
+        f'<script src="{srv.SCRIPT_URLS["star.js"]}" data-host="daniel-box" '
         'data-path="plan.html" defer></script>'
     )
 
@@ -324,11 +324,9 @@ class TestStarOnArtifactPage:
         assert get(None, "/api/star?host=daniel-box&path=plan.html")[0] == 404
 
     def test_the_tags_escape_their_attributes_and_append_without_a_body_close(self):
-        assert srv.add_page_scripts(b"<p>x", "h", 'a"b.html', star=True) == (
-            b'<p>x<script src="/api/outline.js" defer></script>'
-            b'<script src="/api/star.js" data-host="h" '
-            b'data-path="a&quot;b.html" defer></script>'
-        )
+        body = srv.add_page_scripts(b"<p>x", "h", 'a"b.html', star=True)
+        assert body.startswith(b"<p>x<script ")
+        assert body.endswith(b'data-path="a&quot;b.html" defer></script>')
 
     def test_the_tag_goes_before_the_last_body_close_in_any_case(self):
         body = srv.add_page_scripts(
