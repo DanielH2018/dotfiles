@@ -61,7 +61,7 @@ test('agentSearchDirs puts the repo agents dir first, then extra dirs', () => {
   assert.deepStrictEqual(dirs, [pjoin('/repo', 'home', 'private_dot_claude', 'agents'), '/work/.claude/agents']);
 });
 
-test('agentSearchDirs with no extra dirs is just the repo dir (hermetic default)', () => {
+test('agentSearchDirs with no extra dirs is just the repo dir (the default)', () => {
   assert.deepStrictEqual(agentSearchDirs('/repo', []), [pjoin('/repo', 'home', 'private_dot_claude', 'agents')]);
 });
 

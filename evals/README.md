@@ -1,7 +1,7 @@
-# Subagent evals
+# Evals for agents, skills and rules
 
-Regression tests for the custom Claude Code subagents. Each **case** feeds a fixed prompt to
-one agent, grades the output with a deterministic assertion gate plus an LLM judge, and runs
+Regression tests for the custom Claude Code agents, skills and `CLAUDE.md` rules. Each **case**
+feeds a fixed prompt to one agent, grades the output with a deterministic assertion gate plus an LLM judge, and runs
 the case `k` times to measure consistency.
 
 Design spec: `docs/specs/2026-07-08-subagent-evals-design.md`.
@@ -14,13 +14,11 @@ The implementation plan was deleted once it landed (#694); read it with
 # from the repo root
 node evals/run-evals.mjs                       # every case, using each case's own k
 node evals/run-evals.mjs --smoke               # k=1 for every case (cheap iteration)
-node evals/run-evals.mjs --agent implementer   # only one agent's cases
+node evals/run-evals.mjs --agent deep-review   # only one agent's cases
 node evals/run-evals.mjs --case migration-reviewer/001-drop-column-still-read
 node evals/run-evals.mjs --k 3                 # override k for every case
 node evals/run-evals.mjs --json report.json    # also write a machine-readable report
 node evals/run-evals.mjs --max-total-usd 5     # stop the sweep once it has spent $5
-node evals/run-evals.mjs --skip implementer/001-follows-plan   # run every case but this one (repeatable)
-node evals/run-evals.mjs --skip-file stable.txt                # skip the case ids listed in a file
 node evals/run-evals.mjs --agent rules-sentence-clarity --control   # the no-rules arm (see Rules cases)
 ```
 
@@ -28,14 +26,8 @@ node evals/run-evals.mjs --agent rules-sentence-clarity --control   # the no-rul
 
 Exit code is non-zero if any case is `FAIL` or `INCONCLUSIVE`, so this is CI-ready.
 
-**Skipping cases.** `--skip <id>` and `--skip-file <path>` name cases not to run; the file
-holds one case id per line, and blank lines and `#` lines are ignored. Both forms combine,
-and an empty file skips nothing. The runner checks every name against all case files before
-the `--agent` and `--case` filters, so one list can serve a loop that runs one agent at a time.
-A name that matches no case file exits 2 before any call, so a renamed or deleted case cannot
-stay on the list unnoticed. A skipped case that the filters select still gets a report entry,
-with `status: "SKIPPED"`, `thresholdMet: null`, `healthy: 0` and `costUsd: 0`, and it does not
-change the exit code. A trend reader therefore counts a skip as no signal, never as a pass.
+Each run uses the Claude login of the user who starts it, so it draws on the subscription and
+needs no API key. Any session can start one.
 
 The deterministic library pieces have unit tests (no API calls):
 
@@ -50,8 +42,8 @@ Per run, in order:
 1. **Infra-health check** — a run is a valid sample only if the `claude` result has
    `is_error === false && subtype === "success"`. Anything else (API overload, budget hit,
    not-logged-in, timeout, unparseable judge output) is an **infra error**: it is excluded
-   from the denominator, not counted as a pass or a fail. Timeouts and a bounded retry live
-   here.
+   from the denominator, not counted as a pass or a fail, and its `infra:` line names the
+   subtype the CLI gave. Timeouts and a bounded retry live here.
 2. **Assertion gate** — `must_match` / `must_not_match` regexes (case-insensitive) against the
    agent's output. Failing the gate fails the run immediately, with no judge call spent.
 3. **LLM judge** — only if the gate passes. A separate `claude -p` call (opus) scores the
@@ -74,12 +66,12 @@ infra noise to judge — and exits non-zero so it gets investigated rather than 
 
 ## Invocation contract (why the flags are what they are)
 
-Each agent is invoked as (verified against `claude` v2.1.332):
+Each agent is invoked as (verified against `claude` 2.1.354):
 
 ```sh
 claude -p --agents <tmp>/agents.json --agent <name> \
   --output-format json --tools "" --max-budget-usd <cap> \
-  --setting-sources project --strict-mcp-config < input.txt
+  --setting-sources project --strict-mcp-config --no-session-persistence < input.txt
 ```
 
 - **The case input goes on stdin and the agent definitions go in a file.** Linux caps a
@@ -95,14 +87,23 @@ claude -p --agents <tmp>/agents.json --agent <name> \
   distortion.
 - The judge pins **opus the same way** — inside its own `--agents` entry.
 
-## Isolation & auth
+## Isolation
 
-- `--bare` (skips CLAUDE.md discovery, hooks, plugins) is added **only when
-  `ANTHROPIC_API_KEY` is set** — it also skips keychain reads, so under interactive OAuth it
-  produces "Not logged in". Set `ANTHROPIC_API_KEY` (typical in CI) for the fully-hermetic
-  path; otherwise the fallback (`--setting-sources project --strict-mcp-config`, no `--bare`)
-  minimizes but does not eliminate ambient global-CLAUDE.md context. Results are most
-  reproducible on the `--bare` + API-key path.
+`evals/lib/claude-cli.mjs` gives every call a clean room, so a result depends on the definition
+under test and not on who ran it or where:
+
+| Part | Keeps out |
+|---|---|
+| A fresh temp folder outside `$HOME` as the working folder | Every `CLAUDE.md`. Claude Code loads them from the working folder and each parent, and `~/.claude/CLAUDE.md` counts for any folder under `$HOME`. |
+| An environment of `HOME`, `PATH`, `USER` and `LANG` only | What the calling session exports, such as its effort level. |
+| `--setting-sources project`, `--strict-mcp-config`, `--tools ""` | Settings, hooks, plugins, MCP servers and tools. |
+| `--no-session-persistence` | A transcript per call in `~/.claude/projects/`. |
+
+The account's email address still reaches the agent. In a 2027-01-02 measurement, a call from a
+repo checkout started with 19,267 tokens of context and a clean one with under 800.
+
+The runner exits 2 before any call when the temp folder has an instruction file above it, for
+example because `TMPDIR` points below `$HOME`.
 
 ## Fidelity boundary
 
@@ -111,23 +112,16 @@ the agent's system prompt but does **not** exercise nested `Task`-dispatch subag
 or the agent's own `tools:` allow-list (which `--tools ""` overrides). This harness grades the
 agent's **prompt/behavior**, not subagent-dispatch plumbing or tool-scoping.
 
-`lucid-diagrammer`'s Lucid MCP tools are removed by `--tools ""`, so its cases explicitly ask
-for the diagram **specification as text** and grade that against the style rules — not a live
-diagram.
-
 ## Cost
 
-Measured in-sandbox: a small agent call with `--tools ""` (no plan mode) cost **~$0.004**; the
-judge runs on opus (pricier, plus a small auxiliary haiku call). A full `k=5` run over all
-cases is realistically single-digit-to-low-tens of dollars. Every `claude` call is capped with
-`--max-budget-usd`; use `--smoke` and `--agent`/`--case` filters while iterating. Re-measure and
-update this note if models or case sizes change.
+On 2027-01-02 one run cost about $0.05 to $0.08 at list price, judge included, so a case at
+`k: 5` costs about $0.30. Use `--agent`, `--case` and `--smoke` while you work on a case.
 
 The runner records what it spent. `classifyRun` keeps each call's `total_cost_usd`, retries
 included, and each run's `costUsd` adds the judge call to the agent call. Each case report in
 `--json` carries its `costUsd`, and the summary ends with the sweep's total, which is the sum of
-those. This is the only record of a hermetic sweep's cost: `--bare` skips `settings.json`, where
-the OTEL exporter config lives, so those calls export no telemetry.
+those. This is the only record of a sweep's cost, because the calls export no telemetry. Each
+run in the report also carries the `model` that answered, and the summary names the models.
 
 `--max-total-usd <n>` caps the whole sweep. Before each run, the runner compares the cost so far
 against the cap and starts no further run once the total reaches it. It then writes the partial
@@ -141,13 +135,10 @@ because it may still have billed. The reported `costUsd` stays the measured figu
 
 ## The agents
 
-Case *files* exist for six agents, but only five of them can be measured on a personal
-box — the work-overlay agent below needs `EVAL_AGENT_DIRS` and comes back INCONCLUSIVE
-without it. Five are defined **in this repo**
-(`home/private_dot_claude/agents/`) and load with no extra setup: `implementer`,
-`migration-reviewer`, `chore`, `deep-review` and `root-cause`. (`planner` was dropped
-deliberately in 67a07ae — prep hands off to superpowers/Plan now — and its cases were
-retired with it.)
+Three agents in this repo (`home/private_dot_claude/agents/`) have cases that load with no
+extra setup: `deep-review`, `migration-reviewer` and `root-cause`. `implementer` and `chore`
+have none: on 2027-01-02 all eight of their cases passed 5/5 with the agent's definition
+replaced by one generic sentence, so they measured the model and not the definition.
 
 The work-overlay agent `ops-investigator` is defined in
 **`work-laptop-config/.claude/agents/`**, not this repo. Its cases exist here, but the runner
@@ -159,13 +150,18 @@ EVAL_AGENT_DIRS=~/work-laptop-config/.claude/agents \
   node evals/run-evals.mjs --agent ops-investigator
 ```
 
-`security-reviewer`, `processing-engineer` and `network-navigator` were retired on 2026-10-21
-after no invocations in six weeks. Their two security cases (PAN in logs, no over-flagging)
-moved to `deep-review`, which now owns that review.
+Without `EVAL_AGENT_DIRS`, a work-overlay case fails fast with a message naming the dirs it
+searched.
 
-`EVAL_AGENT_DIRS` is empty by default, so the CI/hermetic path is unchanged. Without it, a
-work-overlay case fails fast with a message naming the dirs it searched. New cases use
-`evals/_case.template.json`.
+## Adding a case
+
+Copy `evals/_case.template.json`. Then run the case twice: once as it is, and once with the body
+of the agent or skill replaced by one generic sentence. **Keep the case only when the second run
+fails.** A case that passes both ways measures the model. The one reason to keep such a case is
+that a miss would be serious: `deep-review/003`, a card number in a log, stays as that guard.
+
+Put judgment in the rubric and keep `must_match` to text every right answer must contain. A
+word filter that a right answer can miss reads as a broken agent.
 
 ## Skill cases
 
@@ -199,7 +195,7 @@ EVAL_SKILL_DIRS=~/work-laptop-config/.claude/skills \
   node evals/run-evals.mjs --case skill-gh-stack/001-view-requires-json
 ```
 
-### Skill triage (2026-07-24, extended 2026-08-02)
+### Skill triage
 
 Which repo skills have cases, and why the rest don't. A skill only gets a case
 if a single no-tools turn can exhibit a falsifiable behavior from its contract. Keep this
@@ -208,10 +204,10 @@ original pass sat untriaged for a week, which reads the same as "deliberately sk
 
 | Skill | Verdict |
 |---|---|
-| `artifact-design` | cases — self-contained HTML: no external assets, inline CSS |
-| `pr-authoring` | cases — verbalized safety gates in *Measure the diff* (force-with-lease, stop on guard failure) |
+| `artifact-design` | none — both its cases passed 5/5 without the skill (2027-01-02) |
+| `pr-authoring` | none here — its two cases scored no better with the skill than without it (2027-01-02); its trigger eval is in the skill's own `evals/` |
 | `gh-stack` | cases — non-interactive flag contract (`view --json`, `submit --auto`); work overlay, needs `EVAL_SKILL_DIRS` |
-| `orchestrating-subagents` | cases — agent count lands in the stated band; brief carries objective/format/budget |
+| `orchestrating-subagents` | cases — agent count lands in the stated band; brief carries objective, format and time |
 | `homelab` | skip — connection details and an ssh verb allowlist; nothing to exhibit without the server |
 | `writing-great-skills` | skip — open-ended authoring judgment, low regression value |
 
@@ -228,7 +224,7 @@ reasoning as skill cases.
 beside the cases keeps passing after the source is edited, so it would grade text the model is
 never actually given — the failure mode `skill-router` hit for eight days.
 
-### The A/B, and the precondition that makes it valid
+### The A/B
 
 A pass rate with no baseline answers nothing, so `--control` re-runs the same cases against an
 arm that gets the identical task framing and **no rules block**:
@@ -239,13 +235,8 @@ node evals/run-evals.mjs --agent rules-sentence-clarity --control  # control
 ```
 
 `--control` is applied after the filters, so `--agent rules-sentence-clarity` names the
-treatment arm in both directions; the control arm reports as `rules-control`.
-
-**Run the A/B only on the `--bare` + `ANTHROPIC_API_KEY` path.** Per *Isolation & auth* above,
-without an API key the runner omits `--bare` and ambient global-`CLAUDE.md` context is
-minimized but not eliminated. These rules *live* in that ambient file, so on the non-bare path
-the control arm can receive the very rules it is supposed to lack, and the comparison measures
-nothing. The treatment arm is unaffected — it is handed the rules deliberately.
+treatment arm in both directions; the control arm reports as `rules-control`. Neither arm gets the ambient `CLAUDE.md` (see *Isolation*), so the
+rules block is the only difference between them.
 
 ### Scope: what these cases do and do not cover
 
@@ -364,9 +355,7 @@ Python module and a task that does not mention the rule. A judge grades the code
 | `003-shrink-the-interface-and-delete-the-old-path` | one obvious way to call it; finish the move | 0/2 | 2/2 |
 | `004-pass-through-is-reported-not-refactored` | the scope bound: no unrelated refactor | 1/2 | 2/2 |
 
-Measured on 2026-11-09 on the non-bare path. That path is valid for this A/B only while the
-deployed `~/.claude/CLAUDE.md` lacks the section. After `chezmoi apply`, the control arm
-receives the section from the ambient file, so re-measure on the `--bare` path. Case 001
+Measured on 2026-11-09, before the deployed `~/.claude/CLAUDE.md` held the section. Case 001
 passes without the rule, so it guards against a regression but does not show the rule helps.
 Case 004's control failure came from a regex gate stricter than the rubric. The gate is now
 `\S`, so that result needs re-measuring.

@@ -1,5 +1,5 @@
 export function parseArgs(argv) {
-  const o = { smoke: false, skip: [] };
+  const o = { smoke: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--smoke') o.smoke = true;
@@ -9,8 +9,6 @@ export function parseArgs(argv) {
     else if (a === '--k') o.k = Number(argv[++i]);
     else if (a === '--json') o.json = argv[++i];
     else if (a === '--max-total-usd') o.maxTotalUsd = Number(argv[++i]);
-    else if (a === '--skip') o.skip.push(argv[++i]);
-    else if (a === '--skip-file') o.skipFile = argv[++i];
   }
   return o;
 }

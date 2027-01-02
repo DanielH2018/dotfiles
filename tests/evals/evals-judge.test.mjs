@@ -1,16 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { buildJudgeArgs, JUDGE_AGENTS, parseVerdict } from '../../evals/lib/judge.mjs';
+import { JUDGE_AGENTS, SCHEMA, parseVerdict } from '../../evals/lib/judge.mjs';
 
-test('buildJudgeArgs pins opus inside --agents and sets --json-schema', () => {
-  const args = buildJudgeArgs({ agentsFile: '/tmp/judge.json', maxBudgetUsd: 0.5 });
-  assert.strictEqual(args[args.indexOf('--agents') + 1], '/tmp/judge.json');
-  const agents = JSON.parse(JUDGE_AGENTS);
-  assert.strictEqual(agents.judge.model, 'opus');
-  assert.ok(!args.includes('--model'));
-  const schema = JSON.parse(args[args.indexOf('--json-schema') + 1]);
-  assert.deepStrictEqual(schema.required.sort(), ['pass', 'reason']);
-  assert.strictEqual(args[args.indexOf('--tools') + 1], '');
+test('the judge pins opus inside its definition and must return pass and reason', () => {
+  assert.strictEqual(JSON.parse(JUDGE_AGENTS).judge.model, 'opus');
+  assert.deepStrictEqual(JSON.parse(SCHEMA).required.sort(), ['pass', 'reason']);
 });
 
 test('parseVerdict reads strict JSON', () => {

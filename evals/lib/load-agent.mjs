@@ -35,7 +35,7 @@ export function buildAgentsFlag(parsed, over = {}) {
 }
 
 // Extra agent source dirs, colon-separated, from EVAL_AGENT_DIRS. Empty by default so
-// the hermetic/CI path is unchanged; set it to resolve agents whose definitions live
+// the default run stays in this repo; set it to resolve agents whose definitions live
 // outside this repo (e.g. the work-laptop-config overlay's `.claude/agents`).
 export function envAgentDirs() {
   const raw = process.env.EVAL_AGENT_DIRS;

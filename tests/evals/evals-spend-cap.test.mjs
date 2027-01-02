@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,7 @@ test('createSpendCap with no cap never stops', () => {
   assert.strictEqual(cap.allows(), true);
 });
 
-// Runs `run-evals --max-total-usd 0.01 --agent implementer` against a stub `claude` on PATH
+// Runs `run-evals --max-total-usd 0.01` over two fixture cases against a stub `claude` on PATH
 // that prints `output` on every call. Returns the exit status, the --json report and the
 // number of stub calls.
 function runCapped(t, output) {
@@ -38,10 +38,15 @@ function runCapped(t, output) {
   writeFileSync(stub, `#!/bin/sh\necho call >> '${calls}'\ncat <<'OUT'\n${output}\nOUT\n`);
   chmodSync(stub, 0o755);
   const report = join(dir, 'r.json');
-  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
-  delete env.ANTHROPIC_API_KEY;
-  delete env.EVAL_CASE_DIRS;
-  const r = spawnSync('node', [RUN_EVALS, '--max-total-usd', '0.01', '--agent', 'implementer', '--json', report],
+  const caseDir = join(dir, 'cases', 'fixture-agent');
+  mkdirSync(caseDir, { recursive: true });
+  for (const n of ['001', '002']) {
+    writeFileSync(join(caseDir, `${n}.json`),
+      JSON.stringify({ id: `fixture-agent/${n}`, agent: 'fixture-agent', input: 'x', rubric: 'r', k: 3, threshold: 'all' }));
+  }
+  writeFileSync(join(dir, 'fixture-agent.md'), '---\nname: fixture-agent\n---\nbody\n');
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, EVAL_CASE_DIRS: join(dir, 'cases'), EVAL_AGENT_DIRS: dir };
+  const r = spawnSync('node', [RUN_EVALS, '--max-total-usd', '0.01', '--agent', 'fixture-agent', '--json', report],
     { env, encoding: 'utf8', timeout: 30000 });
   return {
     status: r.status,
@@ -77,7 +82,7 @@ test('run-evals --max-total-usd charges an unpriced call its ceiling and stops',
 });
 
 test('run-evals rejects a --max-total-usd that is not a positive amount', () => {
-  const r = spawnSync('node', [RUN_EVALS, '--max-total-usd', 'abc', '--agent', 'implementer'], { encoding: 'utf8' });
+  const r = spawnSync('node', [RUN_EVALS, '--max-total-usd', 'abc', '--agent', 'deep-review'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 2);
   assert.match(r.stderr, /--max-total-usd/);
 });

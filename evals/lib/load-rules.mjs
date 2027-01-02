@@ -6,7 +6,7 @@ import { buildAgentsFlag, renderChezmoiTemplate } from './load-agent.mjs';
 // silently: the copy keeps passing after the source is edited, so the eval grades text
 // the model is never actually given.
 //
-// The harness is hermetic (`--setting-sources project`), so user-level CLAUDE.md never
+// Every call starts in a clean room (claude-cli.mjs), so user-level CLAUDE.md never
 // reaches a run on its own. This loader is what puts it there, deliberately and in one
 // visible place.
 

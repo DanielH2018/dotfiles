@@ -6,11 +6,11 @@ import { parseArgs, effectiveK } from './lib/args.mjs';
 import { loadAgentFlagOrError, loadSkillFlagOrError } from './lib/load-agent.mjs';
 import { loadRulesFlagOrError } from './lib/load-rules.mjs';
 import { loadCases, envCaseDirs } from './lib/load-cases.mjs';
-import { invokeAgent } from './lib/invoke-agent.mjs';
+import { ambientInstructions, runAgent } from './lib/claude-cli.mjs';
 import { checkAssertions } from './lib/assertions.mjs';
 import { judge } from './lib/judge.mjs';
 import { gradeFromParts } from './lib/grade.mjs';
-import { aggregateCase, skippedCase, overallExitCode, formatReport, sweepCostUsd } from './lib/report.mjs';
+import { aggregateCase, overallExitCode, formatReport, sweepCostUsd } from './lib/report.mjs';
 import { createSpendCap } from './lib/spend-cap.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -31,11 +31,11 @@ async function gradeRun(caseDef, agentsFlagCache) {
     if (r.error) return gradeFromParts({ invocation: { status: 'infra_error', reason: r.error } });
     agentsFlagCache[caseDef.agent] = r.flag;
   }
-  const invocation = await invokeAgent({ agentsFlag: agentsFlagCache[caseDef.agent], name: caseDef.agent, input: caseDef.input });
+  const invocation = await runAgent({ agentsJson: agentsFlagCache[caseDef.agent], name: caseDef.agent, input: caseDef.input });
   // Each run's costUsd covers the agent under test plus the judge, when one ran. capUsd is
   // what the --max-total-usd cap charges, which counts an unpriced call at its ceiling.
   const priced = (grade, judgeResult = { costUsd: 0, capUsd: 0 }) =>
-    ({ ...grade, costUsd: invocation.costUsd + judgeResult.costUsd, capUsd: invocation.capUsd + judgeResult.capUsd });
+    ({ ...grade, model: invocation.model, costUsd: invocation.costUsd + judgeResult.costUsd, capUsd: invocation.capUsd + judgeResult.capUsd });
   if (invocation.status !== 'ok') return priced(gradeFromParts({ invocation }));
   const assertion = checkAssertions(invocation.text, caseDef.assert);
   if (!assertion.pass) return priced(gradeFromParts({ invocation, assertion }));
@@ -65,17 +65,19 @@ async function main() {
   if (opts.maxTotalUsd !== undefined && !(opts.maxTotalUsd > 0)) {
     console.error('--max-total-usd needs a positive dollar amount'); process.exit(2);
   }
+  const ambient = ambientInstructions();
+  if (ambient) {
+    console.error(`every agent would load ${ambient}; set TMPDIR to a folder outside it`); process.exit(2);
+  }
   const cap = createSpendCap(opts.maxTotalUsd);
   // A capped sweep runs one call at a time. In parallel, every run already in flight when
   // the total crosses the cap would also finish and bill, so the overshoot would grow with
   // CONCURRENCY instead of stopping at one run.
   const concurrency = cap.limited ? 1 : CONCURRENCY;
   const agentsFlagCache = {};
-  const reports = cases.filter(c => c.skipped).map(skippedCase);
-  for (const r of reports) console.log(`${r.status.padEnd(12)} ${r.id}`);
-  const toRun = cases.filter(c => !c.skipped);
+  const reports = [];
   let started = 0;
-  for (const c of toRun) {
+  for (const c of cases) {
     if (!cap.allows()) break;
     started++;
     const k = effectiveK(c, opts);
@@ -98,10 +100,12 @@ async function main() {
   }
   console.log('\n' + formatReport(reports));
   console.log(`\nsweep cost: $${sweepCostUsd(reports).toFixed(4)} (sum of each case's costUsd in --json)`);
+  const models = new Set(reports.flatMap(r => r._runs.map(run => run.model)).filter(Boolean));
+  console.log(`models under test: ${[...models].join(', ') || 'none answered'}`);
   if (opts.json) writeFileSync(opts.json, JSON.stringify(reports, null, 2));
   if (cap.stopped) {
     console.log(`stopped: spent $${cap.spent.toFixed(4)}, reaching the --max-total-usd cap of $${opts.maxTotalUsd}; ` +
-      `${toRun.length - started} case(s) not started`);
+      `${cases.length - started} case(s) not started`);
     process.exit(EXIT_SPEND_CAP);
   }
   process.exit(overallExitCode(reports));

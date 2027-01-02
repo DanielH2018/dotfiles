@@ -20,6 +20,17 @@ test('non-success subtype is infra_error', () => {
   assert.match(r.reason, /error_max_turns/);
 });
 
+test('an error with no message is named by its subtype', () => {
+  const r = classifyRun({ is_error: true, subtype: 'error_max_budget_usd' });
+  assert.match(r.reason, /error_max_budget_usd/);
+});
+
+test('model is the one that billed the most, and null when none did', () => {
+  const modelUsage = { 'claude-helper': { costUSD: 0.001 }, 'claude-main': { costUSD: 0.02 } };
+  assert.strictEqual(classifyRun({ is_error: false, subtype: 'success', result: 'x', modelUsage }).model, 'claude-main');
+  assert.strictEqual(classifyRun({ is_error: true, subtype: 'timeout' }).model, null);
+});
+
 test('missing/undefined result is infra_error', () => {
   const r = classifyRun({});
   assert.strictEqual(r.status, 'infra_error');
