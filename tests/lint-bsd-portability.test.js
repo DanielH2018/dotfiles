@@ -22,7 +22,6 @@ const { scratch } = require('./lib/tmp');
 const { repoPath } = require('./lib/paths');
 
 const SCRIPT = repoPath('bin', 'lint-bsd-portability');
-const hookConfig = fs.readFileSync(repoPath('.pre-commit-config.yaml'), 'utf8');
 
 function run(args) {
   return spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repoPath(), encoding: 'utf8' });
@@ -245,20 +244,4 @@ test('--list reaches the templates, the githooks and the extensionless scripts',
   // it -- assert the two that must stay out.
   assert.ok(!listed.includes('home/.chezmoitemplates/linux-install.sh'));
   assert.ok(!listed.some((f) => f.startsWith('home/.chezmoiscripts/os-linux/')));
-});
-
-test('the pre-commit hook admits every file the script scans', () => {
-  // `files:` and the script's own list are maintained separately and drift in the direction
-  // that loses coverage: a new extensionless script lands in a directory the pattern does not
-  // name, the manual run keeps checking it, and the commit hook silently stops.
-  const block = hookConfig.match(/entry: bin\/lint-bsd-portability[\s\S]*?files: (\(.*\))$/m);
-  assert.ok(block, 'could not find the bsd-portability hook\'s files: pattern');
-  const re = new RegExp(block[1]);
-
-  const listed = run(['--list']).stdout.split('\n').filter(Boolean);
-  const missed = listed.filter((f) => !re.test(f));
-  assert.deepStrictEqual(missed, [],
-    'these are scanned by bin/lint-bsd-portability but not matched by the hook\'s files: '
-    + 'pattern, so they are checked only on a manual run. Widen the alternation in '
-    + '.pre-commit-config.yaml.');
 });

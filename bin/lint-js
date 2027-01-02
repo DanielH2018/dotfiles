@@ -40,9 +40,7 @@ fi
 
 if [ "$#" -eq 0 ]; then
   # No arguments means a manual run; prek always passes the matched files. Extensionless
-  # scripts are found by shebang rather than by name, so this stays correct as they are
-  # added or renamed — the hook's own `files:` list still has to be updated by hand, which
-  # is why the two disagree only in the direction of this one checking more.
+  # scripts are found by shebang rather than by name.
   extra=""
   for f in $(git ls-files); do
     case "${f##*/}" in

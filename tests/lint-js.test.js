@@ -6,16 +6,14 @@
 //   2. oxlint selects files by extension and refuses anything else, so the
 //      `#!/usr/bin/env node` scripts with no extension — including bin/gen-hooks, itself a
 //      push gate — are only reached through the temp-copy path in bin/lint-js.
-//   3. prek reaches one of those scripts only if the hook's `files:` names it. That list is
-//      rendered by bin/gen-lint-files from the tree's shebangs, and the last test asserts
-//      the rendered pattern admits every node script that census reports. (The +x bit the
-//      shebang typing also needs is tests/lint-gate-coverage.test.js's, over the same census.)
+//   3. prek reaches one of those scripts only when it is executable in git, since it types
+//      an extensionless file by shebang. tests/lint-gate-coverage.test.js asserts that bit.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const { scratch } = require('./lib/tmp');
 const { repoPath } = require('./lib/paths');
 
@@ -98,36 +96,6 @@ test('.oxlintrc.json is valid and loaded by oxlint', { skip }, () => {
   // config's disabled rules would flag proves it parsed and applied.
   const f = fixture('control.js', 'const re = /\\x1b\\[[0-9;]*m/;\nmodule.exports = re;\n');
   assert.strictEqual(runLint([f]).status, 0, 'no-control-regex should be off per .oxlintrc.json');
-});
-
-test('the oxlint files: pattern admits every extensionless node script in the tree', { skip: false }, () => {
-  // The property, not the spelling: whatever alternation bin/gen-lint-files renders, the
-  // RegExp it becomes must accept every path the same census tags `node`. Asserting the
-  // line's shape instead (a literal after `^(`) failed on a directory-grouped rendering and
-  // pinned the generator to a flat one (#534). The marker is the anchor because
-  // injectFilesPatterns() guarantees the files: line sits directly under it.
-  const block = hookConfig.match(/# gen-lint-files: oxlint\n\s*files: (\(.*\))$/m);
-  assert.ok(block, 'could not find the oxlint hook\'s files: pattern under its generator marker');
-  const re = new RegExp(block[1]);
-
-  // The census the generator itself renders from, spawned through node because the pre-push
-  // gate's shell has no node on PATH for the shebang to resolve.
-  const nodeScripts = execFileSync('node', [repoPath('bin', 'gen-lint-files'), '--list'], { cwd: repoPath(), encoding: 'utf8' })
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => line.split(' '))
-    .filter(([, kind]) => kind === 'node')
-    .map(([, , file]) => file);
-  // Non-vacuity: an empty census, or a renamed dialect tag, would make the loop below pass
-  // over nothing. gen-hooks is itself a push gate; gen-lint-files renders this very line.
-  for (const f of ['bin/gen-hooks', 'bin/gen-lint-files']) {
-    assert.ok(nodeScripts.includes(f), `the census no longer reports ${f} as a node script`);
-  }
-
-  const missed = nodeScripts.filter((f) => !re.test(f));
-  assert.deepStrictEqual(missed, [],
-    'these are extensionless node scripts the oxlint hook\'s files: pattern does not admit, so '
-    + 'the gate never sees them. Run bin/gen-lint-files and commit the result.');
 });
 
 test('the hook runs through bin/lint-js, not oxlint directly', { skip: false }, () => {

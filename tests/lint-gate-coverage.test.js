@@ -11,51 +11,33 @@
 // were invisible to shellcheck the same way — which is how
 // a malformed `shellcheck` directive reached main in #179 with a green gate.
 //
-// A gate needs two conditions of an extensionless script: a +x bit, and a name in the
-// hook's `files:`. This file asserts the first. The second is no longer asserted here
-// because it is no longer hand-maintained: bin/gen-lint-files renders every `files:`
-// list from the same census, and tests/gen-lint-files.test.js runs its --check.
+// This file asserts that every extensionless script has the bit.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const lib = require('../bin/gen-lint-files-lib.js');
 const { repoPath } = require('./lib/paths');
 
-let entries;
-try {
-  entries = execFileSync('git', ['ls-files', '-s'], { cwd: repoPath(), encoding: 'utf8' })
+const SHEBANG = /^#!.*\b(bash|zsh|ksh|dash|sh|python[0-9.]*|node)\b/;
+
+function firstLine(file) {
+  try {
+    return fs.readFileSync(repoPath(file), 'utf8').split('\n', 1)[0];
+  } catch {
+    return '';
+  }
+}
+
+test('every extensionless script is executable in git, or its linter cannot see it', () => {
+  const scripts = execFileSync('git', ['ls-files', '-s'], { cwd: repoPath(), encoding: 'utf8' })
     .split('\n')
     .filter(Boolean)
-    .map((line) => {
-      const [meta, file] = line.split('\t');
-      let first = '';
-      if (!path.basename(file).includes('.')) {
-        try {
-          const fd = fs.openSync(repoPath(file), 'r');
-          const buf = Buffer.alloc(200);
-          const n = fs.readSync(fd, buf, 0, 200, 0);
-          fs.closeSync(fd);
-          first = buf.subarray(0, n).toString('utf8').split('\n')[0];
-        } catch {
-          first = '';
-        }
-      }
-      return { mode: meta.split(' ')[0], file, firstLine: first };
-    });
-} catch {
-  entries = null;
-}
-const skip = entries ? false : 'git ls-files unavailable';
-
-test('every extensionless script is executable in git, or its linter cannot see it',
-  { skip }, () => {
-    const found = lib.census(entries);
-    assert.ok(found.length > 10, `expected to find the repo's scripts, saw ${found.length}`);
-    const unreadable = found.filter((s) => s.mode !== '100755');
-    assert.deepStrictEqual(unreadable.map((s) => s.file), [],
-      'these carry a shebang but are not executable in git, so shellcheck/ruff/oxlint skip '
-      + 'them entirely. Fix with: git update-index --chmod=+x <file>');
-  });
+    .map((line) => ({ mode: line.split(' ')[0], file: line.split('\t')[1] }))
+    .filter(({ file }) => !path.basename(file).includes('.') && SHEBANG.test(firstLine(file)));
+  assert.ok(scripts.length > 10, `expected to find the repo's scripts, saw ${scripts.length}`);
+  assert.deepStrictEqual(scripts.filter((s) => s.mode !== '100755').map((s) => s.file), [],
+    'these carry a shebang but are not executable in git, so shellcheck/ruff/oxlint skip '
+    + 'them entirely. Fix with: git update-index --chmod=+x <file>');
+});

@@ -79,9 +79,7 @@ const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
 // The only suppression mechanism, deliberately — a single path list with a reason per entry,
-// the same shape as RUFF_BACKLOG in tests/lint-gate-coverage.test.js. An inline marker was
-// considered and dropped: nothing in the tree can use one anyway, since the WSL hits sit on a
-// line ending in `\`.
+// not an inline marker.
 //
 // Applied to arguments as well as to the derived list. prek passes explicit filenames, so an
 // exclusion that only ran on the no-argument path would leave the commit hook flagging files
@@ -243,10 +241,6 @@ function main(args) {
     });
   }
 
-  // The hook in .pre-commit-config.yaml has to name this same set by hand, since `files:` and
-  // `types:` are ANDed and a .sh.tmpl types as text, not shell. --list is what
-  // tests/lint-bsd-portability.test.js compares the hook's pattern against, so the two cannot
-  // drift apart unnoticed.
   if (args[0] === '--list') {
     const listed = scannable().filter((f) => !excluded(f));
     if (listed.length > 0) process.stdout.write(`${listed.join('\n')}\n`);

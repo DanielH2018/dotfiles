@@ -1,8 +1,7 @@
 'use strict';
 // Pure, deterministic logic for `bin/gen-hooks`. No fs/process access lives here: the
 // wrapper lists home/private_dot_claude/hooks/ and reads each file, then hands the text in
-// as plain objects, so every function below is a total function of its arguments
-// (gen-lint-files-lib.js's precedent).
+// as plain objects, so every function below is a total function of its arguments.
 //
 // What this generates, and why. The `hooks` block of settings.base.json used to be
 // hand-written JSON, and nothing asserted that every hook file on disk was registered in it:

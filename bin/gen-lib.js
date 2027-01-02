@@ -2,11 +2,6 @@
 // Shared plumbing for the bin/gen-* generators: splicing a rendered block into the slot a
 // file declares, and the regenerate-and-diff report behind each generator's `--check`.
 //
-// gen-hooks, gen-lint-files and the since-deleted gen-skill-router each carried their own
-// copy of both (#563).
-// The copies had already drifted apart in how they reported a missing marker, and a fix to
-// one never reached the other two.
-//
 // No fs access lives here except process output in reportCheck. The splice is a total
 // function of its arguments, like the rest of the *-lib.js files.
 
@@ -59,7 +54,7 @@ function firstDiffLine(a, b) {
 
 // The `--check` verdict for one generated file. Prints the up-to-date line on stdout, or the
 // out-of-date line plus the first differing line on stderr, and returns whether the file was
-// up to date. The caller decides the exit code, because gen-lint-files checks two files
+// up to date. The caller decides the exit code, because gen-launchd checks every plist
 // before exiting.
 //
 //   tool      the generator name, as in `bin/<tool>`

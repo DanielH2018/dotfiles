@@ -15,9 +15,8 @@ target-version = "py39"
 # claude-worktree's floor is 3.10 (tests/python-suites.test.js says why), where a PEP 604
 # union runs without `from __future__ import annotations`, so FA102 does not apply to it.
 per-file-target-version = { "home/dot_local/share/claude-worktree/**" = "py310" }
-# `extend-include` (the extensionless Python scripts) lives in ruff.toml, which ruff
-# discovers first and which `extend`s this file. bin/gen-lint-files renders it from the
-# tree; a copy here drifted to 1 name of 11 before it moved.
+# A bare `ruff check .` skips the scripts without an extension. `prek run ruff-check
+# --all-files` types them by shebang and checks them too.
 
 [tool.ruff.lint]
 # PTH (pathlib) intentionally left out of select: os.path is load-bearing
