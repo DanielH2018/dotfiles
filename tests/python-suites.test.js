@@ -2,11 +2,12 @@
 // has: standalone files runnable as `python3 test_x.py`, and pytest projects
 // that need their own dependencies. Deterministic; skips cleanly when the
 // runner it needs is absent.
-const { test } = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { promisify } = require('node:util');
 const { skipUnless } = require('./lib/probe');
 const { REPO, srcPath } = require('./lib/paths');
 
@@ -234,7 +235,7 @@ const PYTEST_PROJECTS = [
   { root: VAULT_TOOLING, dir: 'vault-index', deps: ['pytest>=8.0', 'duckdb>=1.1.0'], env: { PYTHONPATH: '.' } },
   // claude-guard is 3.15-only by design (spec: docs/specs/2026-09-06-claude-guard-design.md),
   // so it names its interpreter; uv fetches a managed 3.15 on a cold machine.
-  { root: SHARE, dir: 'claude-guard', deps: ['pytest>=8.0', 'hypothesis>=6.170'], env: { PYTHONPATH: '.' }, python: '3.15' },
+  { root: SHARE, dir: 'claude-guard', deps: ['pytest>=8.0', 'hypothesis>=6.170', 'pytest-xdist>=3.6'], env: { PYTHONPATH: '.' }, python: '3.15', args: ['-n', '4'] },
   // cc-wait runs under the same managed 3.15 (spec: docs/specs/2026-10-04-cc-wait-design.md).
   { root: SHARE, dir: 'cc-wait', deps: ['pytest>=8.0'], env: { PYTHONPATH: '.' }, python: '3.15' },
   // The artifact server runs under the managed 3.15 on a workstation and the image's 3.15 in
@@ -246,25 +247,26 @@ const PYTEST_PROJECTS = [
   { root: SHARE, dir: 'claude-worktree', deps: ['pytest>=8.0'], env: { PYTHONPATH: '.' } },
 ];
 
-for (const project of PYTEST_PROJECTS) {
-  test(`pytest: ${project.dir}`, { skip: skipPytest }, () => {
-    const withFlags = project.deps.flatMap((dep) => ['--with', dep]);
-    const pythonFlags = project.python ? ['--python', project.python] : [];
-    try {
-      execFileSync('uv', ['run', '--no-project', ...pythonFlags, ...withFlags, 'pytest', '-p', 'no:cacheprovider', '-q'], {
-        cwd: path.join(project.root, project.dir),
-        env: { ...process.env, ...project.env },
-        stdio: 'pipe',
-      });
-    } catch (err) {
-      // `stdio: pipe` keeps a green run quiet, but it also swallows the report
-      // on a red one — without this the failure names the project and nothing
-      // else, which is not enough to act on. pytest already ran -q.
-      const output = [err.stdout, err.stderr].filter(Boolean).join('').trim();
-      throw new Error(`pytest failed in ${project.dir}\n${output}`);
-    }
-  });
-}
+// Concurrent, because one after another they took most of the gate's wall time.
+describe('pytest projects', { concurrency: true }, () => {
+  for (const project of PYTEST_PROJECTS) {
+    test(`pytest: ${project.dir}`, { skip: skipPytest }, async () => {
+      const withFlags = project.deps.flatMap((dep) => ['--with', dep]);
+      const pythonFlags = project.python ? ['--python', project.python] : [];
+      try {
+        await promisify(execFile)('uv', ['run', '--no-project', ...pythonFlags, ...withFlags, 'pytest', '-p', 'no:cacheprovider', '-q', ...(project.args || [])], {
+          cwd: path.join(project.root, project.dir),
+          env: { ...process.env, ...project.env },
+          maxBuffer: 1 << 28,
+        });
+      } catch (err) {
+        // Without the captured report the failure names the project and nothing else.
+        const output = [err.stdout, err.stderr].filter(Boolean).join('').trim();
+        throw new Error(`pytest failed in ${project.dir}\n${output || err}`);
+      }
+    });
+  }
+});
 
 // The core's stages end each `match` in `assert_never`, which only a type checker reads: a new
 // word or effect that a stage forgot is an error here and nothing at run time.

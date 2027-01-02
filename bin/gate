@@ -92,11 +92,13 @@ run() { # run "<label>" <cmd...>
 # node --test prints a line per test: about 65KB on a run where nothing is wrong. The gate prints
 # the failures and the counts, and keeps the full output in the git directory.
 UNIT_LOG="$(git rev-parse --absolute-git-dir)/gate-unit.log"
+# More files at once than there are cores, because most tests wait on a child process.
+# node's own default is one fewer than the cores.
 # Invoked indirectly, as `run <label> node_tests ...`, so no call site is visible here: SC2329
 # fires for the function and SC2317 for every command in its body.
 # shellcheck disable=SC2329,SC2317
 node_tests() { # node_tests <test files...>
-  node --test \
+  node --test --test-concurrency="$(($(getconf _NPROCESSORS_ONLN) + 4))" \
     --test-reporter="$ROOT/bin/lib/failures-reporter.js" --test-reporter-destination=stdout \
     --test-reporter=spec --test-reporter-destination="$UNIT_LOG" "$@"
   rc=$?
