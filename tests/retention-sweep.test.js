@@ -1,17 +1,12 @@
 // Tests for M12 slices 1-2: the retention manifest data file + the sweeper
 // (executable_retention-sweep, a single-file Python script).
 //
-// Slice 1's guarantee was that no delete code path existed at all, asserted structurally.
-// Slice 2 introduces exactly one, so the structural assertions change shape rather than
-// disappearing: what is now pinned is that the delete path is *reachable only* under
-// --apply, only for the four rows the spec names (G2, G12, G16, G17), and only for a
-// plain file — and that rotate/truncate/move still do not exist anywhere (spec §7: they
-// are slice 3).
+// The structural tests pin where the delete and rewrite primitives live, and the source
+// lists that decide which rows reach them.
 //
 // The behavioural half matters more than the structural half here, because "it deleted
 // the wrong thing" is the failure that costs something. Each gate — the flag, the row
-// set, the grace floor, pid liveness, the live-sibling proof — gets a fixture that
-// survives when the gate holds.
+// set, the grace floor, pid liveness — gets a fixture that survives when the gate holds.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
@@ -183,45 +178,29 @@ test('the only files the sweeper writes are the run marker, the measurements fil
 
 // The row set is the blast radius. Reading it from the manifest would mean adding a row
 // could grant itself a delete path; keeping it in the source means widening it is a
-// reviewable edit. Rotation gets its own, separate row set for the same reason, and
-// staying out of APPLY_ROWS is what keeps --apply alone from ever touching it.
-test('the acting and rotating row sets are source literals covering their rules and no others', () => {
+// reviewable edit. Rewriting gets its own, separate row set for the same reason.
+test('the removal and rewrite row sets are source literals covering their rules and no others', () => {
   const src = fs.readFileSync(SWEEP, 'utf8');
+  const rowsOf = (name) => {
+    const m = src.match(new RegExp(`^${name} = "([^"]*)"`, 'm'));
+    assert.ok(m, `${name} literal not found`);
+    assert.strictEqual((codeOf(SWEEP).match(new RegExp(`^${name}\\s*=`, 'gm')) || []).length, 1, `${name} must be assigned exactly once, from the literal`);
+    return m[1].trim().split(/\s+/).sort();
+  };
 
-  const m = src.match(/^APPLY_ROWS = "([^"]*)"/m);
-  assert.ok(m, 'APPLY_ROWS literal not found');
-  const rows = m[1].trim().split(/\s+/).sort();
-  assert.deepStrictEqual(rows,
-    ['G1', 'G12', 'G14', 'G15', 'G16', 'G17', 'G2', 'G20', 'G21', 'G3', 'G4', 'G5', 'G6', 'G7'].sort());
-
-  // The rotate/truncate rows must never be reachable through --apply alone.
-  for (const deferred of ['G8', 'G9', 'G10', 'G11', 'G13']) {
-    assert.ok(!rows.includes(deferred), `${deferred} is a rotate/truncate row and must not act under --apply alone`);
-  }
-  assert.strictEqual((codeOf(SWEEP).match(/^APPLY_ROWS\s*=/gm) || []).length, 1, 'the row set must be assigned exactly once, from the literal');
-
-  const mr = src.match(/^ROTATE_ROWS = "([^"]*)"/m);
-  assert.ok(mr, 'ROTATE_ROWS literal not found');
-  const rotateRows = mr[1].trim().split(/\s+/).sort();
-  assert.deepStrictEqual(rotateRows, ['G10', 'G13', 'G19', 'G22', 'G8', 'G9'].sort());
-  assert.ok(!rotateRows.includes('G11'),
-    'G11 stays cwd-skipped at runtime for every rule and must not gain a rotate row');
-  assert.strictEqual((codeOf(SWEEP).match(/^ROTATE_ROWS\s*=/gm) || []).length, 1, 'the rotate row set must be assigned exactly once, from the literal');
+  assert.deepStrictEqual(rowsOf('APPLY_ROWS'),
+    ['G1', 'G14', 'G15', 'G17', 'G2', 'G20', 'G21', 'G3', 'G4', 'G5', 'G6', 'G7'].sort());
+  assert.deepStrictEqual(rowsOf('REWRITE_ROWS'), ['G13', 'G19', 'G22', 'G8'].sort());
 });
 
 // --- Manifest shape ----------------------------------------------------------------
 
-// G18 (cmdparse-shadow.jsonl, the M02 census sink) left with its writer: claude-guard slice 6
-// deleted block-dangerous-bash.sh, so nothing appends to that log any more and the row is
-// gone rather than renumbered. G20 and G21 replaced the SessionStart artifact prune hook.
-test('manifest has all 23 rows (the 19-row spec table plus G19-G22, minus G18) with required schema fields', () => {
+// A row whose writer is gone leaves the manifest, and the other ids are not renumbered.
+test('manifest has its 18 rows with the required schema fields', () => {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
-  assert.strictEqual(manifest.length, 23);
-  const ids = manifest.map((r) => r.id).sort();
-  const expected = ['N1', 'N2', ...Array.from({ length: 22 }, (_, i) => `G${i + 1}`)]
-    .filter((id) => id !== 'G18')
-    .sort();
-  assert.deepStrictEqual(ids, expected);
+  const expected = ['N1', 'N2', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G13', 'G14', 'G15', 'G17',
+    'G19', 'G20', 'G21', 'G22'];
+  assert.deepStrictEqual(manifest.map((r) => r.id).sort(), expected.sort());
   for (const row of manifest) {
     for (const field of ['path', 'kind', 'rule', 'owner', 'finding']) {
       assert.ok(field in row, `row ${row.id} missing required field ${field}`);
@@ -339,25 +318,23 @@ const deadPidRow = (id, glob) => ({
   cap: 'kill -0 fails', grace: '1h', owner: 'retention-sweep', finding: 'test',
 });
 
-test('--apply prunes a dead-pid file, and each of the three filename shapes is understood', { skip }, () => {
+test('--apply prunes a dead-pid file, and both filename shapes are understood', { skip }, () => {
   const root = scratch(os.tmpdir(), 'retention-apply-');
   const week = 7 * 86400 * 1000;
   const session = aged(path.join(root, 'sessions', `${DEAD_PID}.json`), '{}', week);
-  const fzfport = aged(path.join(root, `.agentview-fzfport.${DEAD_PID}`), '4321', week);
   const tmpjson = aged(path.join(root, `.claude.json.tmp.${DEAD_PID}.a1b2`), '{}', week);
 
   const m = manifestFile(root, [
     deadPidRow('G2', path.join(root, 'sessions', '*.json')),
-    deadPidRow('G16', path.join(root, '.agentview-fzfport.*')),
     deadPidRow('G17', path.join(root, '.claude.json.tmp.*')),
   ]);
 
   const out = runSweep(m, ['--apply']);
   assert.match(out, /retention-sweep — APPLY/);
-  for (const f of [session, fzfport, tmpjson]) {
+  for (const f of [session, tmpjson]) {
     assert.ok(!fs.existsSync(f), `${path.basename(f)} should have been pruned`);
   }
-  assert.match(out, /Pruned 3 entries/);
+  assert.match(out, /Pruned 2 entries/);
 });
 
 test('without --apply the same dead-pid fixtures are only reported', { skip }, () => {
@@ -433,49 +410,6 @@ test('a symlink matching the glob is reported, never followed or removed', { ski
   runSweep(m, ['--apply']);
   assert.ok(fs.existsSync(outside), 'the symlink target must never be removed');
   assert.ok(fs.lstatSync(link).isSymbolicLink(), 'the symlink itself must be left alone');
-});
-
-// --- G12: the stale duplicate ---------------------------------------------------------
-
-const stale12 = (root, glob) => ({
-  id: 'G12', path: glob, kind: 'file', rule: 'prune-stale-duplicate',
-  cap: 'age>48h + mtime frozen + live sibling exists', grace: null,
-  owner: 'retention-sweep (manual, slice 2)', finding: 'test',
-});
-
-test('the stale duplicate is pruned only once a newer live sibling proves it stale', { skip }, () => {
-  const root = scratch(os.tmpdir(), 'retention-dup-');
-  const target = aged(path.join(root, 'home', 'permissions.json'), 'stale', 6 * 86400 * 1000);
-  const sibling = aged(path.join(root, 'proj', 'permissions.json'), 'live', 0);
-  const m = manifestFile(root, [stale12(root, target)]);
-
-  const out = runSweep(m, ['--apply'], { RETENTION_SIBLING_CANDIDATES: sibling });
-  assert.ok(!fs.existsSync(target), 'the stale duplicate should have been pruned');
-  assert.ok(fs.existsSync(sibling), 'the live sibling must never be touched');
-  assert.match(out, /live sibling is/);
-});
-
-test('with no newer sibling the duplicate is kept — staleness must be proven, not assumed', { skip }, () => {
-  const root = scratch(os.tmpdir(), 'retention-dup-nosib-');
-  const target = aged(path.join(root, 'home', 'permissions.json'), 'stale', 6 * 86400 * 1000);
-  // The only candidate is OLDER than the target, so nothing proves the target superseded.
-  const sibling = aged(path.join(root, 'proj', 'permissions.json'), 'older', 9 * 86400 * 1000);
-  const m = manifestFile(root, [stale12(root, target)]);
-
-  const out = runSweep(m, ['--apply'], { RETENTION_SIBLING_CANDIDATES: sibling });
-  assert.ok(fs.existsSync(target), 'without proof the duplicate must survive');
-  assert.match(out, /no live sibling is newer/);
-});
-
-test('a duplicate younger than 48h is kept even with a newer sibling', { skip }, () => {
-  const root = scratch(os.tmpdir(), 'retention-dup-young-');
-  const target = aged(path.join(root, 'home', 'permissions.json'), 'recent', 3600 * 1000);
-  const sibling = aged(path.join(root, 'proj', 'permissions.json'), 'live', 0);
-  const m = manifestFile(root, [stale12(root, target)]);
-
-  const out = runSweep(m, ['--apply'], { RETENTION_SIBLING_CANDIDATES: sibling });
-  assert.ok(fs.existsSync(target), 'a duplicate inside the 48h window must survive');
-  assert.match(out, /newer than 48h/);
 });
 
 // --- Slice 3: age rules, empty dirs, containment, the lock, the marker ----------------
@@ -574,26 +508,7 @@ test('an unparseable cap refuses to act rather than falling back to a default', 
   assert.match(out, /cap not understood: fourteen days/);
 });
 
-// The critical constraint on this slice: the hourly timer already passes --apply, so
-// rotate-size/truncate-lines must not become automatic just by being implemented. They
-// only earn --apply's automatic reach once they have their own supervised --rotate runs,
-// the same way the removal rules earned --apply in slice 2.
-test('--apply alone leaves a rotate-size row completely untouched, even 2x over cap', { skip }, () => {
-  const root = scratch(os.tmpdir(), 'retention-deferred-');
-  const log = path.join(root, 'sessions.log');
-  fs.writeFileSync(log, 'x'.repeat(2_000_000));
-  const m = manifestFile(root, [{
-    id: 'G8', path: log, kind: 'file', rule: 'rotate-size', cap: '1MB, keep 3 gen',
-    grace: null, owner: 'retention-sweep', finding: 'test',
-  }]);
-
-  const out = runSweep(m, ['--apply'], { RETENTION_STATE_DIR: root });
-  assert.strictEqual(fs.statSync(log).size, 2_000_000, '--apply alone must not rotate anything');
-  assert.ok(!fs.existsSync(`${log}.1`), 'no rotation generation may be created');
-  assert.match(out, /\[dry-run\] G8/);
-});
-
-// --- Slice 4: rotate-size and truncate-lines, gated behind --apply --rotate ----------
+// --- Slice 4: rotate-size and truncate-lines ------------------------------------------
 
 const rotateRow = (id, glob, cap) => ({
   id, path: glob, kind: 'file', rule: 'rotate-size',
@@ -605,31 +520,65 @@ const truncateRow = (id, glob, cap) => ({
 });
 const countLines = (p) => fs.readFileSync(p, 'utf8').split('\n').filter((l) => l.length).length;
 
-test('rotate-size: --apply --rotate is required together; --rotate alone (no --apply) does nothing', { skip }, () => {
+test('rotate-size: a dry run leaves an over-cap log alone, --apply rotates it', { skip }, () => {
   const root = scratch(os.tmpdir(), 'retention-rotate-gate-');
   const log = path.join(root, 'sessions.log');
   fs.writeFileSync(log, 'x'.repeat(2_000_000));
   const m = manifestFile(root, [rotateRow('G8', log, '1MB, keep 3 gen')]);
 
-  const out = runSweep(m, ['--rotate']);
-  assert.strictEqual(fs.statSync(log).size, 2_000_000, '--rotate without --apply must not rotate');
+  const out = runSweep(m);
   assert.ok(!fs.existsSync(`${log}.1`), 'no rotation generation may be created');
   assert.match(out, /\[dry-run\] G8/);
 
-  const out2 = runSweep(m, ['--apply', '--rotate']);
-  assert.match(out2, /\[rotate\] G8/);
+  const out2 = runSweep(m, ['--apply']);
+  assert.match(out2, /\[apply\] G8: .*rotated=1 moved=2000000/);
+  assert.match(out2, /Rotated\/truncated 1 entries/);
   assert.strictEqual(fs.statSync(log).size, 0, 'the current file must be fresh after rotation');
-  assert.ok(fs.existsSync(`${log}.1`), 'the rotated generation must exist');
   assert.strictEqual(fs.statSync(`${log}.1`).size, 2_000_000, 'no data lost in the rotated generation');
 });
 
-test('rotate-size leaves a file under cap untouched even with --apply --rotate', { skip }, () => {
+// The manifest decides a row's rule, and the source list decides what the row may do.
+test('a row acts only under the kind of rule its source list covers', { skip }, () => {
+  const root = scratch(os.tmpdir(), 'retention-kinds-');
+  const content = 'a\nb\nc\n';
+  const removalId = aged(path.join(root, 'removal.log'), content, 40 * 86400 * 1000);
+  const rewriteId = aged(path.join(root, 'rewrite.log'), content, 40 * 86400 * 1000);
+  const m = manifestFile(root, [
+    truncateRow('G2', removalId, 'keep last 1'),
+    ageRow('G8', rewriteId, '14d'),
+  ]);
+
+  runSweep(m, ['--apply']);
+  assert.strictEqual(fs.readFileSync(removalId, 'utf8'), content, 'a removal row may not rewrite');
+  assert.ok(fs.existsSync(rewriteId), 'a rewrite row may not remove');
+});
+
+// Only the log rows: the manifest's /tmp rows name the real /tmp, whatever HOME is.
+test('plain --apply caps every log the real manifest names, in a fixture home', { skip }, () => {
+  const root = scratch(os.tmpdir(), 'retention-logs-');
+  const rows = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'))
+    .filter((r) => ['rotate-size', 'truncate-lines'].includes(r.rule));
+  // Past every cap: 2MB for the size rows, 200000 lines for the line rows.
+  const content = '123456789\n'.repeat(200_000);
+  const logs = rows.map((r) => {
+    assert.ok(r.path.startsWith('~/'), `${r.id} must sit under the home directory`);
+    return aged(path.join(root, r.path.slice(2)), content);
+  });
+
+  runSweep(manifestFile(root, rows), ['--apply']);
+
+  rows.forEach((r, i) => {
+    assert.ok(fs.statSync(logs[i]).size < content.length, `${r.id} was left over its cap`);
+  });
+});
+
+test('rotate-size leaves a file under cap untouched even with --apply', { skip }, () => {
   const root = scratch(os.tmpdir(), 'retention-rotate-undercap-');
   const log = path.join(root, 'sessions.log');
   fs.writeFileSync(log, 'small');
   const m = manifestFile(root, [rotateRow('G8', log, '1MB, keep 3 gen')]);
 
-  const out = runSweep(m, ['--apply', '--rotate']);
+  const out = runSweep(m, ['--apply']);
   assert.ok(!fs.existsSync(`${log}.1`), 'a file under cap must not be rotated');
   assert.strictEqual(fs.readFileSync(log, 'utf8'), 'small');
   assert.match(out, /under cap=1MB, keep 3 gen/);
@@ -644,7 +593,7 @@ test('rotate-size shifts generations and drops the oldest', { skip }, () => {
   fs.writeFileSync(`${log}.3`, 'gen3-content-must-be-dropped\n');
   const m = manifestFile(root, [rotateRow('G8', log, '1MB, keep 3 gen')]);
 
-  runSweep(m, ['--apply', '--rotate']);
+  runSweep(m, ['--apply']);
   assert.strictEqual(fs.statSync(log).size, 0, 'the current file must be fresh');
   assert.strictEqual(fs.readFileSync(`${log}.1`, 'utf8'), 'x'.repeat(2_000_000), 'the old current became .1');
   assert.strictEqual(fs.readFileSync(`${log}.2`, 'utf8'), 'gen1-content\n', 'the old .1 shifted to .2');
@@ -666,7 +615,7 @@ test('rotate-size: no data loss -- line count across current + .1 equals the pre
   const preLineCount = countLines(log);
   const m = manifestFile(root, [rotateRow('G8', log, '1MB, keep 3 gen')]);
 
-  runSweep(m, ['--apply', '--rotate']);
+  runSweep(m, ['--apply']);
   const curLines = fs.existsSync(log) ? countLines(log) : 0;
   const g1Lines = countLines(`${log}.1`);
   assert.strictEqual(curLines, 0, 'the current file must be fresh/empty after rotation');
@@ -675,12 +624,12 @@ test('rotate-size: no data loss -- line count across current + .1 equals the pre
 
 test('rotate-size preserves the file mode across rotation', { skip }, () => {
   const root = scratch(os.tmpdir(), 'retention-rotate-mode-');
-  const log = path.join(root, 'daemon.log');
+  const log = path.join(root, 'sessions.log');
   fs.writeFileSync(log, 'x'.repeat(1_500_000));
   fs.chmodSync(log, 0o600);
-  const m = manifestFile(root, [rotateRow('G9', log, '1MB, keep 3 gen')]);
+  const m = manifestFile(root, [rotateRow('G8', log, '1MB, keep 3 gen')]);
 
-  runSweep(m, ['--apply', '--rotate']);
+  runSweep(m, ['--apply']);
   assert.strictEqual(fs.statSync(log).mode & 0o777, 0o600, 'the fresh current file must keep the original mode');
   assert.strictEqual(fs.statSync(`${log}.1`).mode & 0o777, 0o600, 'the rotated generation must keep the original mode');
 });
@@ -691,13 +640,13 @@ test('an unparseable rotate-size cap refuses to act rather than falling back to 
   fs.writeFileSync(log, 'x'.repeat(2_000_000));
   const m = manifestFile(root, [rotateRow('G8', log, 'one megabyte')]);
 
-  const out = runSweep(m, ['--apply', '--rotate']);
+  const out = runSweep(m, ['--apply']);
   assert.strictEqual(fs.statSync(log).size, 2_000_000, 'an unparseable cap must mean no rotation');
   assert.ok(!fs.existsSync(`${log}.1`));
   assert.match(out, /cap not understood: one megabyte/);
 });
 
-test('truncate-lines: --apply alone leaves a 2x-over-cap file untouched; --apply --rotate truncates it', { skip }, () => {
+test('truncate-lines: a dry run leaves an over-cap file alone, --apply truncates it', { skip }, () => {
   const root = scratch(os.tmpdir(), 'retention-truncate-gate-');
   const log = path.join(root, 'history.jsonl');
   const lines = Array.from({ length: 4000 }, (_, i) => `{"n":${i}}`);
@@ -705,12 +654,12 @@ test('truncate-lines: --apply alone leaves a 2x-over-cap file untouched; --apply
   const before = fs.readFileSync(log, 'utf8');
   const m = manifestFile(root, [truncateRow('G13', log, 'keep last 2000')]);
 
-  const out1 = runSweep(m, ['--apply']);
-  assert.strictEqual(fs.readFileSync(log, 'utf8'), before, '--apply alone must not truncate');
+  const out1 = runSweep(m);
+  assert.strictEqual(fs.readFileSync(log, 'utf8'), before, 'a dry run must not truncate');
   assert.match(out1, /\[dry-run\] G13/);
 
-  const out2 = runSweep(m, ['--apply', '--rotate']);
-  assert.match(out2, /\[rotate\] G13/);
+  const out2 = runSweep(m, ['--apply']);
+  assert.match(out2, /\[apply\] G13: .*rotated=1/);
   assert.strictEqual(countLines(log), 2000, 'must keep exactly the last 2000 lines');
 });
 
@@ -722,7 +671,7 @@ test('truncate-lines keeps exactly the last N lines and preserves mode', { skip 
   fs.chmodSync(log, 0o600);
   const m = manifestFile(root, [truncateRow('G13', log, 'keep last 5000')]);
 
-  runSweep(m, ['--apply', '--rotate']);
+  runSweep(m, ['--apply']);
   const kept = fs.readFileSync(log, 'utf8').split('\n').filter((l) => l.length);
   assert.strictEqual(kept.length, 5000, 'must keep exactly the last 5000 lines');
   assert.strictEqual(kept[0], '{"n":1000}', 'must keep the tail, not the head');
@@ -732,12 +681,12 @@ test('truncate-lines keeps exactly the last N lines and preserves mode', { skip 
 
 test('truncate-lines leaves a file under cap untouched', { skip }, () => {
   const root = scratch(os.tmpdir(), 'retention-truncate-undercap-');
-  const log = path.join(root, 'reap-origin.log');
+  const log = path.join(root, 'skill-usage.jsonl');
   const content = Array.from({ length: 10 }, (_, i) => `l${i}`).join('\n') + '\n';
   fs.writeFileSync(log, content);
-  const m = manifestFile(root, [truncateRow('G10', log, 'keep last 2000')]);
+  const m = manifestFile(root, [truncateRow('G19', log, 'keep last 2000')]);
 
-  const out = runSweep(m, ['--apply', '--rotate']);
+  const out = runSweep(m, ['--apply']);
   assert.strictEqual(fs.readFileSync(log, 'utf8'), content, 'a file under cap must be untouched');
   assert.match(out, /under cap=keep last 2000/);
 });
@@ -749,7 +698,7 @@ test('an unparseable truncate-lines cap refuses to act rather than falling back 
   fs.writeFileSync(log, content);
   const m = manifestFile(root, [truncateRow('G13', log, 'a lot')]);
 
-  const out = runSweep(m, ['--apply', '--rotate']);
+  const out = runSweep(m, ['--apply']);
   assert.strictEqual(fs.readFileSync(log, 'utf8'), content, 'an unparseable cap must mean no truncation');
   assert.match(out, /cap not understood: a lot/);
 });

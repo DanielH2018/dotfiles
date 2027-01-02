@@ -8,8 +8,9 @@ Slice 3 turns this from a hand-run tool into an unattended one, so the containme
 that mattered in slice 2 matters more here:
 
   1. Acting still requires --apply. The default is a pure report.
-  2. A row acts only if it is in APPLY_ROWS below — a source literal, never derived
-     from the manifest, so adding a manifest row cannot grant itself a delete path.
+  2. A row acts only if it is listed below for its kind of rule: APPLY_ROWS may
+     remove, REWRITE_ROWS may rotate or truncate. Both are source literals, never
+     derived from the manifest, so a manifest edit cannot grant a row either path.
   3. Every removal must resolve to a path *underneath its own glob's literal prefix*.
      That prefix comes from the manifest entry being processed, so a rule can only
      ever reach inside the directory it names. Symlinks are refused outright.
@@ -21,31 +22,18 @@ that mattered in slice 2 matters more here:
 The grace floor sits under all of it: nothing younger than its row's grace is
 eligible, whatever else is true of it.
 
-SCOPE: removal rules act under --apply, via APPLY_ROWS, same as before. rotate-size
-and truncate-lines rewrite a file a live process may hold open, a different failure
-mode from removing a stale one, so they do not inherit --apply's automation for free.
-They get a second, explicit flag, --rotate, and a second source-level row set,
-ROTATE_ROWS. --apply alone must never rotate or truncate anything: acting on a
-ROTATE_ROWS row requires --apply AND --rotate together. The hourly timer passes
---apply only, so rotation stays manual until it earns its own supervised run and a
-separate, deliberate decision to add --rotate to the timer unit.
-
-ROTATE_ROWS covers G8, G9, G10, G13, G19, G22. G11 is excluded on purpose: its glob contains the
-literal "cwd" marker and is skipped for every rule, unconditionally, before any row set
-is consulted (see the cwd check in the sweep loop) — it is out of scope for every
-sweeper mode, not specifically for rotation.
+SCOPE: --apply removes for the removal rules, and rotates or truncates for the
+rotate-size and truncate-lines rules. The hourly timer passes --apply, so the log caps
+hold without a hand-run.
 
 There is no log file on purpose. stdout goes to the systemd journal, which is already
-rotated; a hand-rolled ~/.claude/logs/retention-sweep.log would be a new unbounded
-path, and the rotation rule that would have capped it is exactly what this slice
-defers. The run marker below is a fixed-size file, overwritten each run.
+rotated. The run marker below is a fixed-size file, overwritten each run.
 
 On kill -0 and pid reuse: for a *deletion* decision the failure directions are safe.
 A live same-user process always answers "alive", so a live session's file is never
 pruned. A reused pid answers "alive" and the stale file survives to the next run. A
 pid inherited by another user's process answers "dead" (EPERM), but reuse means the
-original exited, so the file it named really is stale. This is NOT the origin
-reaper's problem, which sends SIGTERM and does need identity.sh's (pid, procStart).
+original exited, so the file it named really is stale.
 
 Three optional row fields narrow what a row may remove. G20 and G21 (the artifacts and
 their state registry) use them to keep every rule the SessionStart prune hook had:
@@ -57,10 +45,10 @@ their state registry) use them to keep every rule the SessionStart prune hook ha
               Read from the environment, then from ~/.claude/settings.json's env
               block, so a timer that never sees the session's env still honours it.
 
-Test seams: RETENTION_MANIFEST, RETENTION_SIBLING_CANDIDATES (G12's live-sibling
-search list), RETENTION_STATE_DIR (run marker and measurements), RETENTION_LOCK,
-RETENTION_SYSNAME (the uname -s the host label branches on), RETENTION_UID (the
-owner whose entries the sweep may remove; the effective uid by default), ARTIFACT_SCUTIL.
+Test seams: RETENTION_MANIFEST, RETENTION_STATE_DIR (run marker and measurements),
+RETENTION_LOCK, RETENTION_SYSNAME (the uname -s the host label branches on),
+RETENTION_UID (the owner whose entries the sweep may act on; the effective uid by
+default), ARTIFACT_SCUTIL.
 """  # noqa: E501
 
 from __future__ import annotations
@@ -80,20 +68,17 @@ import time
 
 PROG = "retention-sweep"
 
-# Every row the sweeper may act on: the removal rules only. N1/N2 are native or
-# self-managed; G8/G9/G10/G11/G13 are rotate/truncate, gated separately below.
-# Membership is tested against the whitespace-separated tokens of this literal, so a
-# manifest id can never match by being a substring of it.
-APPLY_ROWS = " G1 G2 G3 G4 G5 G6 G7 G12 G14 G15 G16 G17 G20 G21 "
+# The rows that may remove. Membership is tested against the whitespace-separated tokens
+# of this literal, so a manifest id can never match by being a substring of it.
+APPLY_ROWS = " G1 G2 G3 G4 G5 G6 G7 G14 G15 G17 G20 G21 "
+
+# The rows that may rotate or truncate, and the rules that do it.
+REWRITE_ROWS = " G8 G13 G19 G22 "
+REWRITE_RULES = ("rotate-size", "truncate-lines")
 
 # The names a row's `keep` list may use. A source literal for the same reason as
 # APPLY_ROWS, and an unknown name refuses the whole row rather than being ignored.
 KEEP_RULES = ("executable", "pinned", "starred")
-
-# The rotate/truncate rows. A source literal, same reasoning as APPLY_ROWS: reading it
-# from the manifest would mean a manifest edit could grant itself a rewrite path. Acting
-# on a row here additionally requires --rotate, on top of --apply.
-ROTATE_ROWS = " G8 G9 G10 G13 G19 G22 "
 
 # A grace the parser cannot read makes nothing eligible. Ten digits of seconds is
 # three decades, which no mtime is older than.
@@ -275,9 +260,7 @@ def pid_from_path(path: str) -> int | None:
     stays pure policy data. A name matching no known shape yields no pid and is never
     pruned."""
     base = path.rsplit("/", 1)[-1]
-    if base.startswith(".agentview-fzfport."):
-        p = base[len(".agentview-fzfport.") :]
-    elif base.startswith(".claude.json.tmp."):
+    if base.startswith(".claude.json.tmp."):
         # contents never opened
         p = base[len(".claude.json.tmp.") :].split(".", 1)[0]
     elif base.endswith(".json"):
@@ -308,31 +291,6 @@ def glob_expand(pattern: str) -> list[str]:
         relative /= "*"
     found = pathlib.Path(path.anchor).glob(str(relative))
     return sorted({str(p) for p in found}, key=os.fsencode)
-
-
-def _logical_cwd() -> str:
-    pwd = os.environ.get("PWD", "")
-    with contextlib.suppress(OSError):
-        if pwd.startswith("/") and os.path.samefile(pwd, "."):
-            return pwd
-    return os.getcwd()
-
-
-def live_sibling_newer_than(target_mtime: int) -> str | None:
-    """G12 only. Candidates are an explicit, bounded list — never a filesystem walk."""
-    cands = os.environ.get("RETENTION_SIBLING_CANDIDATES", "")
-    if not cands:
-        project = os.environ.get("CLAUDE_PROJECT_DIR", "")
-        log = ".claude/logs/permissions.json"
-        cands = f"{project}/{log}:{_logical_cwd()}/{log}"
-    for field in cands.split(":"):
-        for c in glob_expand(field):
-            if not c or not os.path.isfile(c):
-                continue
-            m = file_mtime(c)
-            if m is not None and m > target_mtime:
-                return c
-    return None
 
 
 # --- containment ----------------------------------------------------------------------
@@ -412,11 +370,11 @@ def remove_tree(path: str) -> bool:
 
 # --- rotate/truncate primitives -------------------------------------------------------
 # Rotation and truncation rewrite a file a live process may hold open — a different
-# failure mode from removing a stale one. Both primitives are rename-then-create-fresh:
-# the original inode is never opened for in-place writing, so the worst case of a race
-# with a concurrent writer is a few interleaved lines landing in the old segment, never
-# data loss. These two functions and write_measurements are the only place os.replace
-# appears in this script — a structural test pins that.
+# failure mode from removing a stale one. Neither opens the original for writing:
+# rotation renames it and creates a fresh one, and truncation renames a trimmed copy
+# over it, so a line appended between that copy and the rename is lost. These two
+# functions and write_measurements are the only place os.replace appears in this
+# script — a structural test pins that.
 
 
 def rotate_by_size(f: str, gens: int) -> bool:
@@ -661,7 +619,6 @@ def remove_empty_dirs(prefix: str) -> None:
 
 def sweep(cfg: dict) -> int:
     apply_ = cfg["apply"]
-    rotate = cfg["rotate"]
     now = cfg["now"]
     home = cfg["home"]
     manifest_path = cfg["manifest"]
@@ -706,14 +663,9 @@ def sweep(cfg: dict) -> int:
             )
             continue
 
-        acting = apply_ and id_ in APPLY_ROWS.split()
-        rotating = apply_ and rotate and id_ in ROTATE_ROWS.split()
-        if acting:
-            tag = "[apply]"
-        elif rotating:
-            tag = "[rotate]"
-        else:
-            tag = "[dry-run]"
+        rewrite = rule in REWRITE_RULES
+        acting = apply_ and id_ in (REWRITE_ROWS if rewrite else APPLY_ROWS).split()
+        tag = "[apply]" if acting else "[dry-run]"
 
         count = bytes_ = pruned = pruned_bytes = 0
         oldest_days: int | None = None
@@ -729,7 +681,7 @@ def sweep(cfg: dict) -> int:
         age_cap = age_cap_seconds(cap)
         if not isinstance(keep, list) or any(k not in KEEP_RULES for k in keep):
             refusal = f"keep not understood: {json.dumps(keep)}"
-        elif "starred" in keep and (acting or rotating):
+        elif "starred" in keep and acting:
             loaded, refusal = load_stars(cfg)
             stars = loaded or set()
         cap_env = row_field(row, "cap_env")
@@ -746,8 +698,6 @@ def sweep(cfg: dict) -> int:
 
         for g in row_globs(row):
             expanded = home + g[1:] if g.startswith("~") else g
-            if "cwd" in expanded:
-                continue  # G11: per-cwd, not a fixed glob
             prefix = glob_prefix(expanded)
             prefixes.append(prefix)
             for f in glob_expand(expanded):
@@ -764,7 +714,7 @@ def sweep(cfg: dict) -> int:
                     if oldest_days is None or age_days > oldest_days:
                         oldest_days = age_days
 
-                if not (acting or rotating):
+                if not acting:
                     continue
                 if refusal:
                     kept_reason = refusal
@@ -808,18 +758,6 @@ def sweep(cfg: dict) -> int:
                     if pid_is_live(pid):
                         kept_reason = f"pid {pid} is alive"
                         continue
-                elif rule == "prune-stale-duplicate":
-                    if now - mtime < 48 * 3600:
-                        kept_reason = "newer than 48h"
-                        continue
-                    sibling = live_sibling_newer_than(mtime)
-                    if sibling is None:
-                        kept_reason = (
-                            "no live sibling is newer — "
-                            "cannot prove it is the stale copy"
-                        )
-                        continue
-                    _out(f"  {id_}: live sibling is {sibling}")
                 elif rule == "prune-age":
                     n = age_cap
                     if n is None:
@@ -843,9 +781,6 @@ def sweep(cfg: dict) -> int:
                         pruned += 1
                     continue
                 elif rule == "rotate-size":
-                    if not rotating:
-                        kept_reason = "rotate rows require --apply --rotate"
-                        continue
                     n = rotate_size_bytes(cap)
                     gens = rotate_gens(cap)
                     if n is None:
@@ -862,9 +797,6 @@ def sweep(cfg: dict) -> int:
                         errors += 1
                     continue
                 elif rule == "truncate-lines":
-                    if not rotating:
-                        kept_reason = "rotate rows require --apply --rotate"
-                        continue
                     n = truncate_lines_n(cap)
                     if n is None:
                         kept_reason = f"cap not understood: {cap}"
@@ -903,7 +835,7 @@ def sweep(cfg: dict) -> int:
                 pruned += 1
                 pruned_bytes += b
 
-        if acting and files_only and not refusal:
+        if acting and files_only and not (rewrite or refusal):
             for prefix in prefixes:
                 remove_empty_dirs(prefix)
 
@@ -912,20 +844,18 @@ def sweep(cfg: dict) -> int:
             f"oldest_age_days={'n/a' if oldest_days is None else oldest_days}"
         )
         if acting:
-            line += f" pruned={pruned} reclaimed={pruned_bytes}"
+            if rewrite:
+                # "moved" not "reclaimed": rotation relocates bytes to a numbered
+                # generation, and truncation drops only the trimmed lines.
+                line += f" rotated={pruned} moved={pruned_bytes}"
+                total_rotated += pruned
+                total_rotated_bytes += pruned_bytes
+            else:
+                line += f" pruned={pruned} reclaimed={pruned_bytes}"
+                total_pruned += pruned
+                total_bytes += pruned_bytes
             if pruned < count and kept_reason:
                 line += f' kept_example="{kept_reason}"'
-            total_pruned += pruned
-            total_bytes += pruned_bytes
-        elif rotating:
-            # "moved" not "reclaimed": rotation relocates bytes to a numbered
-            # generation (or, for truncate-lines, drops only the trimmed lines) rather
-            # than freeing them outright.
-            line += f" rotated={pruned} moved={pruned_bytes}"
-            if pruned < count and kept_reason:
-                line += f' kept_example="{kept_reason}"'
-            total_rotated += pruned
-            total_rotated_bytes += pruned_bytes
         _out(f"{line} ({finding})")
 
         measure_updates.append(
@@ -938,14 +868,13 @@ def sweep(cfg: dict) -> int:
     _out()
     if apply_:
         _out(
+            f"Rotated/truncated {total_rotated} entries, "
+            f"moved {total_rotated_bytes} bytes."
+        )
+        _out(
             f"Pruned {total_pruned} entries, reclaimed {total_bytes} bytes, "
             f"{errors} error(s)."
         )
-        if rotate:
-            _out(
-                f"Rotated/truncated {total_rotated} entries, "
-                f"moved {total_rotated_bytes} bytes."
-            )
         with contextlib.suppress(OSError):
             os.makedirs(cfg["state_dir"], exist_ok=True)
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -978,12 +907,10 @@ def main(argv: list[str]) -> int:
         encoding="utf-8", errors="surrogateescape", line_buffering=True
     )
 
-    apply_ = rotate = False
+    apply_ = False
     for arg in argv:
         if arg == "--apply":
             apply_ = True
-        elif arg == "--rotate":
-            rotate = True
         elif arg in ("-h", "--help"):
             _out((__doc__ or "").rstrip("\n"))
             return 0
@@ -1011,7 +938,6 @@ def main(argv: list[str]) -> int:
 
     cfg = {
         "apply": apply_,
-        "rotate": rotate,
         "home": home,
         "manifest": manifest,
         "state_dir": state_dir,

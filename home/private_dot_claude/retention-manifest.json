@@ -110,50 +110,6 @@
     "notes": "625,900B / 5471 lines"
   },
   {
-    "id": "G9",
-    "path": "~/.claude/daemon.log",
-    "kind": "file",
-    "rule": "rotate-size",
-    "cap": "1MB, keep 3 gen",
-    "grace": null,
-    "owner": "retention-sweep",
-    "finding": "A19-12",
-    "notes": "70,653B / 1065 lines"
-  },
-  {
-    "id": "G10",
-    "path": "~/.local/state/reap-origin.log",
-    "kind": "file",
-    "rule": "truncate-lines",
-    "cap": "keep last 2000",
-    "grace": null,
-    "owner": "retention-sweep",
-    "finding": "A5-24",
-    "notes": "2,714B / 21 lines"
-  },
-  {
-    "id": "G11",
-    "path": "<cwd>/.claude/logs/permissions.json",
-    "kind": "file",
-    "rule": "rotate-size",
-    "cap": "5MB",
-    "grace": null,
-    "owner": "retention-sweep",
-    "finding": "A19-04",
-    "notes": "live ask-log, opaque blob (single JSON doc, not JSONL); path is per-cwd, e.g. /home/daniel/dev/.claude/logs/permissions.json; 3,557,646B / 40201 \"lines\""
-  },
-  {
-    "id": "G12",
-    "path": "~/.claude/logs/permissions.json",
-    "kind": "file",
-    "rule": "prune-stale-duplicate",
-    "cap": "age>48h + mtime frozen + live sibling exists",
-    "grace": null,
-    "owner": "retention-sweep (manual, slice 2)",
-    "finding": "A19-11",
-    "notes": "stale duplicate of a per-cwd live log; 1,559,174B / 17844 lines, mtime frozen since Jul 23"
-  },
-  {
     "id": "G13",
     "path": "~/.claude/history.jsonl",
     "kind": "file",
@@ -187,17 +143,6 @@
     "notes": "daniel-owned, known prefixes only; 132 files, 860K total /tmp today (was 2339/47M on 07-29); explicit /tmp prefix allowlist, never a bare /tmp walk"
   },
   {
-    "id": "G16",
-    "path": "~/.agentview-fzfport.*",
-    "kind": "file-glob",
-    "rule": "prune-dead-pid",
-    "cap": "kill -0 fails",
-    "grace": "1h",
-    "owner": "retention-sweep",
-    "finding": "A19-10, A8-42",
-    "notes": "23 files, unchanged since audit, all dead pids"
-  },
-  {
     "id": "G17",
     "path": "~/.claude.json.tmp.*",
     "kind": "file-glob",
@@ -217,7 +162,7 @@
     "grace": null,
     "owner": "retention-sweep",
     "finding": null,
-    "notes": "one line per Skill/Agent tool call, appended by executable_skill-usage-log.sh; same shape and cap as G13 (history.jsonl). Not from an audit finding -- added with the hook itself, since an unbounded per-invocation log is the exact failure mode G13/G8 already exist to cap."
+    "notes": "one line per Skill/Agent tool call, appended by executable_skill-usage-log.py; same shape and cap as G13 (history.jsonl). Not from an audit finding -- added with the hook itself, since an unbounded per-invocation log is the exact failure mode G13/G8 already exist to cap."
   },
   {
     "id": "G22",

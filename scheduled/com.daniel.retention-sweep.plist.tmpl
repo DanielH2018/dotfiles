@@ -9,8 +9,9 @@
   ~/.claude/artifacts here: manifest rows G20 and G21 replaced the SessionStart hook
   prune-artifacts.sh.
 
-  Acting covers every APPLY_ROWS row, not only the artifact rows. That includes G14 and
-  G15, which prune known /tmp prefixes older than a day.
+  Acting covers every APPLY_ROWS and REWRITE_ROWS row, not only the artifact rows. That
+  includes G14 and G15, which prune known /tmp prefixes older than a day, and the log
+  rows, which rotate or truncate.
 
   Definition only. Like its siblings it lives outside `home/`, so chezmoi never deploys it
   and the job runs only on a machine that activates it by hand.
